@@ -13,8 +13,9 @@ Status in this document reflects the operator-provided verified Cloudflare state
 ## Pending
 
 - **`PLATFORM_ADMIN_UIDS`:** owner must supply the Firebase UID(s). Set as a Pages variable in each environment where API routes will be used. Never commit real UID values to Git.
-- **Merge PR #1 to `main`:** pending until approved and merged.
-- **Production deployment:** pending; production has never been deployed.
+- **Merge PR #1 to `main`: DONE.** Merge commit `43a40fa1e6d16de70aaaa508d2426c9444e00a46`.
+- **GitHub Pages deployment:** DONE at merge commit `43a40fa1e6d16de70aaaa508d2426c9444e00a46`; Vite build and deploy succeeded in [GitHub Actions run 49606246593](https://github.com/HYNOVAENTERPRISES/HYNOVA-ENTERPRISES/actions/runs/49606246593). The repository CNAME identifies `https://hynovaenterprises.com` as its GitHub Pages URL.
+- **Cloudflare Pages production deployment:** status and URL are not available from the authorized GitHub records; verify in the Cloudflare dashboard before domain cutover. Do not infer a Cloudflare deployment from the GitHub Pages run.
 - **SMS provider configuration:** status was not included in the verified environment state. Set one complete real provider configuration before enabling OTP delivery.
 - **Custom domains:** pending; do not add them until the launch owner approves the DNS cutover documented in `DNS_CUTOVER.md`.
 - **Smoke test credentials:** configure GitHub Actions secret `PRODUCTION_SMOKE_SESSION_TOKEN` and variable `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` for a tenant test account before deployment.
@@ -67,10 +68,10 @@ The public Firebase web configuration in `firebase-applet-config.json` is CASE A
 
 ## Post-deploy smoke test
 
-The production smoke workflow listens for a successful GitHub `production` deployment status. If the deployment integration does not emit that event, run the workflow manually with the deployed Pages URL. Configure the GitHub Actions secret `PRODUCTION_SMOKE_SESSION_TOKEN` with a short-lived session for a test account and the Actions variable `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` with that account's tenant ID. The script checks a tenant-scoped quotes read and requires an unauthenticated staff worksheets request to return 401. It fails on missing settings, wrong tenant context, or unexpected HTTP status. Never print or commit the session token.
+The production smoke workflow listens for a successful GitHub `production` deployment status. The GitHub Pages deployment used environment `github-pages`, so its status event did not run this smoke check. If the Cloudflare integration does not emit a `production` deployment status, run the workflow manually with the deployed Pages URL. Configure the GitHub Actions secret `PRODUCTION_SMOKE_SESSION_TOKEN` with a short-lived session for a test account and the Actions variable `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` with that account's tenant ID. The script checks a tenant-scoped quotes read and requires an unauthenticated staff worksheets request to return 401. It fails on missing settings, wrong tenant context, or unexpected HTTP status. Never print or commit the session token.
 
 ## Production release and domain cutover
 
-After approval, merge PR #1 to `main`. Confirm the resulting production build and deployment before asking the domain owner to perform the cutover. Do not make DNS changes from this repository task. Follow `DNS_CUTOVER.md` only after explicit cutover approval, and preserve every mail record listed there.
+PR #1 has been merged to `main`. The GitHub Pages build/deploy succeeded, but that does not confirm Cloudflare Pages status. Confirm the Cloudflare Pages production deployment separately before asking the domain owner to perform the cutover. Do not make DNS changes from this repository task. Follow `DNS_CUTOVER.md` only after explicit cutover approval, and preserve every mail record listed there.
 
 Known blockers for public launch are listed in `KNOWN_GAPS.md`.
