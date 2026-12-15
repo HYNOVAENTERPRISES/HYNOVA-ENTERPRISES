@@ -245,7 +245,7 @@ const AdminMapCenterController: React.FC<{ coords: GeoCoordinate; zoom: number }
 };
 
 export const AdminLocationMapTab: React.FC = () => {
-  const apiKey = (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || 'AIzaSyAAwaPM3xLQrgvFDga5BSEq3lCd1HftD7s';
+  const apiKey = (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || '';
 
   // Load records from local storage or use seeds
   const [records, setRecords] = useState<HynovaLocationRecord[]>(() => {
@@ -483,7 +483,7 @@ export const AdminLocationMapTab: React.FC = () => {
             )}
 
             {/* Google Map or InteractiveKenyaTileMap */}
-            {!FEATURE_FLAGS.ENABLE_GOOGLE_MAPS_LOCATION_PICKER || isBillingError ? (
+            {!FEATURE_FLAGS.ENABLE_GOOGLE_MAPS_LOCATION_PICKER || isBillingError || !apiKey ? (
               <InteractiveKenyaTileMap
                 coords={currentCoords}
                 zoom={13}

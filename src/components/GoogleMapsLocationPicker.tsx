@@ -155,8 +155,8 @@ export const GoogleMapsLocationPicker: React.FC<GoogleMapsLocationPickerProps> =
   subtitle = 'Tell us where you need the installation, or share your location with us on WhatsApp so we can understand your project requirements.',
   showRecipientToggle = true,
 }) => {
-  // Check feature flag for Google Maps and Geolocation
-  const isMapsEnabled = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS_LOCATION_PICKER;
+  const apiKey = (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || '';
+  const isMapsEnabled = FEATURE_FLAGS.ENABLE_GOOGLE_MAPS_LOCATION_PICKER && Boolean(apiKey);
 
   const [selectedCounty, setSelectedCounty] = useState<string>(initialCounty);
   const normalizedCounty = GoogleMapsEngineService.normalizeCounty(selectedCounty);
@@ -462,7 +462,6 @@ export const GoogleMapsLocationPicker: React.FC<GoogleMapsLocationPickerProps> =
   // =========================================================================
   // RESTORATION MODE: GOOGLE MAPS INTERACTIVE PICKER (Activated via Flag)
   // =========================================================================
-  const apiKey = (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || 'AIzaSyAAwaPM3xLQrgvFDga5BSEq3lCd1HftD7s';
   const [mapZoom, setMapZoom] = useState<number>(13);
   const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid'>('roadmap');
 
