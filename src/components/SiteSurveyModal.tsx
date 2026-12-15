@@ -5,8 +5,6 @@ import {
   ShieldCheck, 
   Wrench, 
   Calendar, 
-  Clock, 
-  CheckCircle2, 
   ArrowRight, 
   Navigation, 
   FileText, 
@@ -20,17 +18,14 @@ import {
 import { KENYAN_COUNTIES } from '../data/mockData';
 import { GoogleMapsEngineService, LocationCalculationResult } from '../services/googleMapsEngine';
 import { calculateVatBreakdown } from '../data/pricingEngine';
-import { SiteSurveyRequest, HynovaReceipt, HynovaLocationRecord } from '../types';
+import { HynovaLocationRecord } from '../types';
 import { GoogleMapsLocationPicker } from './GoogleMapsLocationPicker';
-import { googleSheetsOps } from '../services/googleSheetsService';
-import { getAccessToken } from '../services/authService';
 
 interface SiteSurveyModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialCounty?: string;
   initialInterest?: string;
-  onSurveyBooked?: (survey: SiteSurveyRequest, receipt: HynovaReceipt) => void;
 }
 
 export const SiteSurveyModal: React.FC<SiteSurveyModalProps> = ({
@@ -38,7 +33,6 @@ export const SiteSurveyModal: React.FC<SiteSurveyModalProps> = ({
   onClose,
   initialCounty = 'Nairobi',
   initialInterest = 'Hybrid Solar & CCTV Security',
-  onSurveyBooked,
 }) => {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -54,12 +48,8 @@ export const SiteSurveyModal: React.FC<SiteSurveyModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmedLocation, setConfirmedLocation] = useState<HynovaLocationRecord | null>(null);
 
-  // Step in survey booking: 1: Parameter & Maps Calculation, 2: M-Pesa Payment, 3: Confirmation
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-  const [mpesaPromptSent, setMpesaPromptSent] = useState(false);
-  const [bookedSurvey, setBookedSurvey] = useState<SiteSurveyRequest | null>(null);
-  const [generatedReceipt, setGeneratedReceipt] = useState<HynovaReceipt | null>(null);
+  // Step in survey booking: 1: Parameter & Maps Calculation, 2: Payment information
+  const [step, setStep] = useState<1 | 2>(1);
 
   // Dynamic Google Maps Logistics Calculation
   const [logistics, setLogistics] = useState<LocationCalculationResult>(() =>
@@ -102,119 +92,6 @@ export const SiteSurveyModal: React.FC<SiteSurveyModalProps> = ({
     setStep(2);
   };
 
-  const handleSimulateMpesaPayment = () => {
-    setIsProcessingPayment(true);
-    setMpesaPromptSent(true);
-
-    setTimeout(() => {
-      setIsProcessingPayment(false);
-
-      const transCode = `QHY${Math.floor(10000000 + Math.random() * 90000000)}`;
-      const receiptNo = `HYN-REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-      const projectRef = `HYN-PRJ-${Math.floor(1000 + Math.random() * 9000)}`;
-
-      const newSurvey: SiteSurveyRequest = {
-        id: `SRV-${Date.now().toString(36)}`,
-        customerName,
-        customerPhone,
-        county: `${selectedCounty} County`,
-        addressOrTown: addressOrTown || `${selectedCounty} Central`,
-        propertyType,
-        systemInterest,
-        zone: logistics.zone,
-        distanceKm: logistics.technicianDistanceKm,
-        surveyFeeKES: subtotalKES,
-        vatAmountKES,
-        totalFeeKES: totalSurveyFee,
-        paymentStatus: 'PAID',
-        paymentMethod: 'Safaricom M-Pesa Express',
-        mpesaReceiptNumber: transCode,
-        assignedTechnician: logistics.matchedTechnician ? {
-          id: logistics.matchedTechnician.id,
-          name: logistics.matchedTechnician.name,
-          phone: logistics.matchedTechnician.phone,
-          rank: logistics.matchedTechnician.rank,
-          distanceKm: logistics.technicianDistanceKm,
-          rating: logistics.matchedTechnician.rating,
-        } : undefined,
-        surveyStatus: 'SCHEDULED',
-        preferredDate,
-        preferredTimeSlot,
-        notes,
-        createdAt: new Date().toISOString(),
-        locationRecord: confirmedLocation || undefined,
-      };
-
-      const newReceipt: HynovaReceipt = {
-        receiptNumber: receiptNo,
-        customerName,
-        customerPhone,
-        projectReference: projectRef,
-        itemDescription: `Mandatory Physical Site Survey & Engineering Verification (${logistics.zone})`,
-        subtotalKES,
-        vatAmountKES,
-        amountPaidKES: totalSurveyFee,
-        date: new Date().toISOString().split('T')[0],
-        paymentMethod: 'Safaricom M-Pesa',
-        transactionCode: transCode,
-        status: 'PAID',
-        paymentType: 'SITE_SURVEY_FEE',
-      };
-
-      setBookedSurvey(newSurvey);
-      setGeneratedReceipt(newReceipt);
-      setStep(3);
-
-      // Synchronize directly into authoritative HYNOVA OPS Google Sheets operational layer
-      try {
-        const addedCustomer = googleSheetsOps.addCustomer({
-          purchaserName: customerName,
-          purchaserPhone: customerPhone,
-          purchaserEmail: '',
-          installationRecipient: `${customerName} (Self)`,
-          installationLocation: confirmedLocation?.fullAddress || addressOrTown || `${selectedCounty} County`,
-          propertyType: propertyType,
-        });
-
-        const addedSurvey = googleSheetsOps.addSiteSurvey({
-          customerId: addedCustomer.customerId,
-          siteLocation: confirmedLocation?.fullAddress || addressOrTown || `${selectedCounty} County`,
-          distanceKm: logistics.technicianDistanceKm,
-          siteComplexity: 'Standard',
-          assessingTechnician: logistics.matchedTechnician ? logistics.matchedTechnician.name : 'Awaiting Assignment',
-          engineeringFindingsSummary: `Site assessment confirmed for ${preferredDate} (${preferredTimeSlot}). Focus: ${systemInterest}. Pin: [${confirmedLocation?.lat?.toFixed(4)}, ${confirmedLocation?.lng?.toFixed(4)}]`,
-        });
-
-        getAccessToken().then(token => {
-          if (token) {
-            googleSheetsOps.appendRowToGoogleSheet(
-              'Site_Surveys',
-              [
-                addedSurvey.surveyId,
-                addedSurvey.customerId,
-                addedSurvey.siteLocation,
-                addedSurvey.distanceKm,
-                addedSurvey.siteComplexity,
-                addedSurvey.surveyFeeKES,
-                addedSurvey.assessingTechnician,
-                addedSurvey.surveyStatus,
-                addedSurvey.engineeringFindingsSummary,
-                addedSurvey.associatedJobId
-              ],
-              token
-            ).catch(err => console.warn('Background sheet append note:', err));
-          }
-        });
-      } catch (err) {
-        console.warn('Local sheet sync note:', err);
-      }
-
-      if (onSurveyBooked) {
-        onSurveyBooked(newSurvey, newReceipt);
-      }
-    }, 2200);
-  };
-
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div 
@@ -244,15 +121,12 @@ export const SiteSurveyModal: React.FC<SiteSurveyModalProps> = ({
         {/* Step Flow Content */}
         <div className="p-6 sm:p-8 space-y-6">
           {/* Progress Indicators */}
-          <div className="grid grid-cols-3 gap-2 text-center text-xs font-bold border-b border-[#EEECEC] pb-4">
+          <div className="grid grid-cols-2 gap-2 text-center text-xs font-bold border-b border-[#EEECEC] pb-4">
             <div className={`p-2 rounded-xl transition-colors ${step === 1 ? 'bg-[#C01E25] text-white' : 'bg-[#EEECEC] text-[#5C4D50]'}`}>
               1. Location & Survey Specs
             </div>
             <div className={`p-2 rounded-xl transition-colors ${step === 2 ? 'bg-[#C01E25] text-white' : 'bg-[#EEECEC] text-[#5C4D50]'}`}>
               2. M-Pesa Survey Fee
-            </div>
-            <div className={`p-2 rounded-xl transition-colors ${step === 3 ? 'bg-[#25D366] text-white' : 'bg-[#EEECEC] text-[#5C4D50]'}`}>
-              3. Survey Confirmed
             </div>
           </div>
 
@@ -421,34 +295,24 @@ export const SiteSurveyModal: React.FC<SiteSurveyModalProps> = ({
                 </div>
               </div>
 
-              {/* M-Pesa STK Push Box */}
+              {/* Payment availability */}
               <div className="p-6 rounded-2xl bg-gradient-to-br from-[#25D366]/15 via-white to-[#25D366]/10 border border-[#25D366]/40 space-y-4 text-center">
                 <div>
                   <span className="text-xs font-bold text-[#128C7E] uppercase tracking-wider block">
-                    Safaricom M-Pesa Express STK Push
+                    M-Pesa payment is not available yet
                   </span>
                   <p className="text-xs text-[#5C4D50] mt-1">
-                    An instant payment prompt will be sent to <strong>{customerPhone}</strong> for <strong>KES {totalSurveyFee.toLocaleString()}</strong>.
+                    Cloudflare preview is not connected to Safaricom payments. No payment has been taken, and this survey is not booked.
                   </p>
                 </div>
-
-                {isProcessingPayment ? (
-                  <div className="p-4 rounded-xl bg-white border border-[#25D366] text-xs font-bold text-[#128C7E] flex items-center justify-center gap-2 animate-pulse">
-                    <Clock className="w-4 h-4 animate-spin text-[#128C7E]" />
-                    <span>Sending M-Pesa STK Push to {customerPhone}... Please enter PIN</span>
-                  </div>
-                ) : (
-                  <button
-                    onClick={handleSimulateMpesaPayment}
-                    className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#25D366]/25 transition-all cursor-pointer mx-auto"
-                  >
-                    <span>Send M-Pesa STK Prompt (KES {totalSurveyFee.toLocaleString()})</span>
-                  </button>
-                )}
-
-                <div className="text-[11px] text-[#5C4D50] pt-2">
-                  Or pay via Paybill: <strong>400200</strong> • Account: <strong>HYN-{customerPhone.slice(-4)}</strong>
-                </div>
+                <a
+                  href={`https://wa.me/254727547310?text=${encodeURIComponent('Please confirm site survey availability and payment options.')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex px-6 py-3 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-white font-black text-sm transition-all"
+                >
+                  Contact HYNOVA to arrange
+                </a>
               </div>
 
               <div className="flex justify-between items-center text-xs">
@@ -463,73 +327,6 @@ export const SiteSurveyModal: React.FC<SiteSurveyModalProps> = ({
             </div>
           )}
 
-          {/* STEP 3: CONFIRMATION & RECEIPT READY */}
-          {step === 3 && bookedSurvey && generatedReceipt && (
-            <div className="space-y-6 text-center">
-              <div className="w-16 h-16 rounded-full bg-[#25D366]/20 text-[#128C7E] flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-10 h-10 text-[#25D366]" />
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-xs font-bold text-[#C01E25] uppercase tracking-wider">
-                  Booking Confirmed & Tax Receipt Issued
-                </span>
-                <h3 className="text-2xl font-black text-[#1E1B1C]">
-                  Certified Site Survey Scheduled!
-                </h3>
-                <p className="text-xs text-[#5C4D50] max-w-md mx-auto">
-                  Payment of <strong>KES {totalSurveyFee.toLocaleString()}</strong> verified. Receipt <strong>#{generatedReceipt.receiptNumber}</strong> generated.
-                </p>
-              </div>
-
-              {/* Lead Technician Card */}
-              {logistics.matchedTechnician ? (
-                <div className="bg-[#EEECEC]/40 p-4 rounded-2xl border border-[#EEECEC] text-xs text-left max-w-md mx-auto flex items-center gap-3">
-                  <img
-                    src={logistics.matchedTechnician.avatar}
-                    alt={logistics.matchedTechnician.name}
-                    className="w-12 h-12 rounded-2xl object-cover border-2 border-[#C01E25] shrink-0"
-                  />
-                  <div>
-                    <span className="text-[10px] text-[#8F7B7F] uppercase font-bold block">Assigned Lead Technician</span>
-                    <div className="font-extrabold text-sm text-[#1E1B1C]">{logistics.matchedTechnician.name}</div>
-                    <div className="text-[#5C4D50]">
-                      Scheduled: <strong>{preferredDate} ({preferredTimeSlot})</strong>
-                    </div>
-                    <div className="text-[#C01E25] font-bold text-[11px] mt-0.5">
-                      Direct Line: {logistics.matchedTechnician.phone}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-[#EEECEC]/40 p-4 rounded-2xl border border-[#EEECEC] text-xs text-left max-w-md mx-auto flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#C01E25]/10 text-[#C01E25] border-2 border-[#C01E25] shrink-0 flex items-center justify-center font-black text-sm">
-                    HYN
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-[#8F7B7F] uppercase font-bold block">Field Technician Status</span>
-                    <div className="font-extrabold text-sm text-[#1E1B1C]">Awaiting Technician Assignment</div>
-                    <div className="text-[#5C4D50]">
-                      Preferred Slot: <strong>{preferredDate} ({preferredTimeSlot})</strong>
-                    </div>
-                    <div className="text-emerald-700 font-bold text-[11px] mt-0.5">
-                      Our dispatch coordinator will contact {customerPhone}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#C01E25] hover:bg-[#a1181e] text-white font-bold text-xs cursor-pointer shadow-md transition-colors"
-                >
-                  Done & View Dashboard
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

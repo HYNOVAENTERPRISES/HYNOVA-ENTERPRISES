@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import { HynovaDatabase } from './database';
 
-const OTP_SECRET_SALT = process.env.OTP_SECRET_SALT || 'hynova_prod_salt_2026_x87y21';
+const OTP_SECRET_SALT = process.env.OTP_SECRET_SALT;
+if (!OTP_SECRET_SALT) {
+  throw new Error('OTP_SECRET_SALT must be configured in the server environment.');
+}
 const RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
 const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_ATTEMPTS = 3;

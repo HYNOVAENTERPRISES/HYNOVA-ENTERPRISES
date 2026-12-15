@@ -1,6 +1,7 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
-  getAuth, 
+  initializeAuth,
+  inMemoryPersistence,
   signInWithPopup, 
   GoogleAuthProvider, 
   onAuthStateChanged, 
@@ -11,7 +12,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 // Reuse existing Firebase app instance if already initialized
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const auth = getAuth(app);
+export const auth = initializeAuth(app, { persistence: inMemoryPersistence });
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive',
@@ -52,7 +53,7 @@ export const initAuth = (
 };
 
 // Must be called from a button click or user interaction
-export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+export const googleSignIn = async (): Promise<{ user: User; accessToken: string; idToken: string } | null> => {
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -62,7 +63,11 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     }
 
     cachedAccessToken = credential.accessToken;
-    return { user: result.user, accessToken: cachedAccessToken };
+    return {
+      user: result.user,
+      accessToken: cachedAccessToken,
+      idToken: await result.user.getIdToken()
+    };
   } catch (error: any) {
     console.error('HYNOVA Google Workspace Sign In Error:', error);
     throw error;

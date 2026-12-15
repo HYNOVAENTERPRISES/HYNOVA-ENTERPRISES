@@ -1,0 +1,35 @@
+name: Production smoke
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Production Pages URL (used when triggering manually)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'deployment_status' &&
+       github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment == 'production')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm install --legacy-peer-deps
+      - name: Verify production tenant isolation and staff authorization
+        run: npx tsx scripts/smoke-production.ts
+        env:
+          PRODUCTION_SMOKE_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.base_url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+          PRODUCTION_SMOKE_SESSION_TOKEN: ${{ secrets.PRODUCTION_SMOKE_SESSION_TOKEN }}
+          PRODUCTION_SMOKE_EXPECTED_TENANT_ID: ${{ vars.PRODUCTION_SMOKE_EXPECTED_TENANT_ID }}
