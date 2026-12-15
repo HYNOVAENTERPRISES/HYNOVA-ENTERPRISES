@@ -18,7 +18,7 @@
         {
           "binding": "DB",
           "database_name": "hynova-enterprises-production",
-          "database_id": "REPLACE_WITH_PRODUCTION_D1_ID"
+          "database_id": "a31791dd-cdb8-4ad4-9761-61ae53b64792"
         }
       ]
     }

@@ -1,7 +1,8 @@
--- This stable tenant_id is the value to set as PLATFORM_ORGANIZATION_ID after applying this migration.
+-- This row already exists in both hynova-enterprises-preview and hynova-enterprises-production.
+-- PLATFORM_ORGANIZATION_ID must equal this tenant_id: hynova-platform.
 INSERT OR IGNORE INTO tenants (tenant_id, tenant_type, name, status, created_at)
 VALUES (
-  'ten_hynova_service_organization',
+  'hynova-platform',
   'organization',
   'HYNOVA Enterprises',
   'active',

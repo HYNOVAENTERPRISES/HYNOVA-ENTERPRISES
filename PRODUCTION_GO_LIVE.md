@@ -1,98 +1,76 @@
-# Production go-live runbook
+# Production go-live status and runbook
 
-This runbook prepares the HYNOVA Pages project for production. It does not perform Cloudflare, DNS, or deployment actions.
+Status in this document reflects the operator-provided verified Cloudflare state supplied for this task. No Cloudflare API was used to recheck it.
 
-## Ordered production D1 commands
+## Completed
 
-Run these from the repository root, using an authenticated Wrangler session for the intended Cloudflare account and project.
+- **Production D1 created:** `hynova-enterprises-production`, ID `a31791dd-cdb8-4ad4-9761-61ae53b64792`.
+- **Migration 0001 applied:** already applied to production and preview. Both databases have 13 tables and 15 indexes.
+- **Platform organization seeded:** `hynova-platform` exists in both databases with type `organization`, name `HYNOVA Enterprises`, and status `active`.
+- **Production Pages variables/binding configured:** `DB`, `FIREBASE_PROJECT_ID`, `PLATFORM_ORGANIZATION_ID=hynova-platform`, and `OTP_SECRET_SALT` are reported set.
+- `wrangler.jsonc` points the production D1 binding at the existing production database ID and preserves the preview D1 binding.
 
-1. Create the production database:
+## Pending
 
-   ```sh
-   npx wrangler d1 create hynova-enterprises-production
-   ```
+- **`PLATFORM_ADMIN_UIDS`:** owner must supply the Firebase UID(s). Set as a Pages variable in each environment where API routes will be used. Never commit real UID values to Git.
+- **Merge PR #1 to `main`:** pending until approved and merged.
+- **Production deployment:** pending; production has never been deployed.
+- **SMS provider configuration:** status was not included in the verified environment state. Set one complete real provider configuration before enabling OTP delivery.
+- **Custom domains:** pending; do not add them until the launch owner approves the DNS cutover documented in `DNS_CUTOVER.md`.
+- **Smoke test credentials:** configure GitHub Actions secret `PRODUCTION_SMOKE_SESSION_TOKEN` and variable `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` for a tenant test account before deployment.
 
-2. Copy the returned database UUID into `env.production.d1_databases[0].database_id` in `wrangler.jsonc`, replacing `REPLACE_WITH_PRODUCTION_D1_ID`. This is a required manual step; do not apply migrations while the placeholder remains.
+## Do not rerun the applied database setup
 
-3. Apply the schema migration to the remote production database:
+**Do not execute migration 0001 on either database.** It is already applied and is not safe to reapply because its tables already exist.
 
-   ```sh
-   npx wrangler d1 execute hynova-enterprises-production --remote --file=migrations/0001_cloudflare_multitenancy.sql
-   ```
+The HYNOVA organization row is already present in both databases as `hynova-platform`. Migration 0002 is an idempotent insert documenting that stable value, but it has already been seeded operationally; there is no need to execute it for this cutover. Its `INSERT OR IGNORE` is a verified no-op against the supplied database state because the primary key already exists.
 
-4. Seed the HYNOVA platform organization only after 0001 succeeds:
+## Required runtime settings
 
-   ```sh
-   npx wrangler d1 execute hynova-enterprises-production --remote --file=migrations/0002_seed_platform_organization.sql
-   ```
+The Pages Function preflight at `functions/api/[[path]].ts:1259-1266` checks these required settings before dispatching any API route:
 
-   The seed is idempotent and may be run again safely. Afterward, set `PLATFORM_ORGANIZATION_ID` to the inserted stable tenant ID documented in the seed migration. Do not guess or substitute another ID.
+| Name | Secret? | Production status | Preview status | Code consumption |
+| --- | --- | --- | --- | --- |
+| `DB` | D1 binding, not a secret | **DONE** | Binding declared in Wrangler; operator state says preview exists | `functions/api/[[path]].ts:21-22,475` |
+| `FIREBASE_PROJECT_ID` | No | **DONE** | **DONE** | `functions/api/[[path]].ts:155,182-183` |
+| `PLATFORM_ADMIN_UIDS` | No; sensitive owner-provided allowlist | **PENDING** | Confirm/set for Preview if using API there | `functions/api/[[path]].ts:162,667,737` |
+| `OTP_SECRET_SALT` | Yes | **DONE** | **DONE** | `functions/api/[[path]].ts:489,495-496,539` |
+| `PLATFORM_ORGANIZATION_ID` | No | **DONE: hynova-platform** | Set to `hynova-platform` if not already present | `functions/api/[[path]].ts:456-462` |
+| One SMS provider group | Provider tokens/API keys are secrets | **PENDING verification/configuration** | **PENDING verification/configuration** | `functions/api/[[path]].ts:267-300,527,577-581` |
 
-## Environment variables and bindings
+The preflight also requires a complete SMS provider group: Twilio Verify (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`), Twilio Programmable SMS (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`), or Africa's Talking (`AT_API_KEY`, `AT_USERNAME`). Do not use example values in Pages settings.
 
-Set application variables in Cloudflare Pages **Settings → Variables and Secrets**, for both **Preview** and **Production** as appropriate below. Values marked secret must use the secret setting. Use the Wrangler D1 binding for `DB`, not a text variable.
+If `PLATFORM_ADMIN_UIDS` is absent or empty, the preflight responds with HTTP 503 **before routing every Pages Function request**. This blocks all API paths, including Google staff sign-in at `POST /api/auth/google/session`, tenant-scoped customer reads at `GET /api/customer/quotes`, staff operational reads at `GET /api/sheets/worksheets`, and organization creation at `POST /api/admin/organizations`. Static page assets can still load, but API-backed login and features cannot work. Once configured, unauthenticated requests to the staff route must still return HTTP 401.
 
-| Name | Secret? | Environments | Code consumption |
+Other environment variables read by code:
+
+| Name | Secret? | Environment | Code consumption |
 | --- | --- | --- | --- |
-| `FIREBASE_PROJECT_ID` | No | Preview and Production | `functions/api/[[path]].ts:155,182-183` verifies Firebase ID token audience and issuer |
-| `PLATFORM_ADMIN_UIDS` | No (sensitive allowlist) | Preview and Production | `functions/api/[[path]].ts:138` platform-admin authorization |
-| `OTP_SECRET_SALT` | Yes | Preview and Production | `functions/api/[[path]].ts:489,495-496,539` OTP hashing and rate-limit buckets |
-| `PLATFORM_ORGANIZATION_ID` | No | Preview and Production | `functions/api/[[path]].ts:456-462` resolves active service organization |
-| `DB` | No; D1 resource binding | Preview and Production | `functions/api/[[path]].ts:21-22,475`; declared in `wrangler.jsonc` |
-| `TWILIO_ACCOUNT_SID` | No; account identifier | Preview and Production if Twilio is selected | `functions/api/[[path]].ts:267-286` |
-| `TWILIO_AUTH_TOKEN` | Yes | Preview and Production if Twilio is selected | `functions/api/[[path]].ts:267-286` |
-| `TWILIO_VERIFY_SERVICE_SID` | No; service identifier | Preview and Production for Twilio Verify | `functions/api/[[path]].ts:267-271,527,577-581` |
-| `TWILIO_PHONE_NUMBER` | No; sender number | Preview and Production for Twilio Programmable SMS | `functions/api/[[path]].ts:282-289` |
-| `AT_API_KEY` | Yes | Preview and Production if Africa's Talking is selected | `functions/api/[[path]].ts:296-300` |
-| `AT_USERNAME` | No | Preview and Production if Africa's Talking is selected | `functions/api/[[path]].ts:296-300` |
-| `GEMINI_API_KEY` | Yes | Preview and Production to enable Gemini AI; optional for core API | `functions/api/[[path]].ts:893,899`; legacy Node path `server.ts:289,292` |
-| `GEMINI_MODEL` | No | Preview and Production, optional override | `functions/api/[[path]].ts:899` |
-| `VITE_API_BASE_URL` | No | Build time; leave empty for same-origin Pages API | `src/services/apiConfig.ts:8-9` |
-| `VITE_GOOGLE_MAPS_API_KEY` | No; public browser key | GitHub Pages build workflow only; not read by the Pages API | `.github/workflows/deploy.yml:27-29` |
-| `NODE_ENV` | No | Local/legacy Node runtime and CI only; not a Pages setting | `server.ts:77,738,757`; `src/server/phoneVerification.ts:105`; `scripts/verify-production-deploy.ts:63-65` |
-| `HYNOVA_TEST_MODE` | No | Tests only; never enable in production | `src/server/phoneVerification.ts:105`; `scripts/test-multi-tenant-security.ts:10`; `scripts/verify-production-deploy.ts:62-99` |
+| `TWILIO_ACCOUNT_SID` | No; identifier | Preview/Production if using Twilio | `functions/api/[[path]].ts:267-286`; legacy Node `src/server/phoneVerification.ts:89,180` |
+| `TWILIO_AUTH_TOKEN` | Yes | Preview/Production if using Twilio | `functions/api/[[path]].ts:267-286`; legacy Node `src/server/phoneVerification.ts:89,181` |
+| `TWILIO_VERIFY_SERVICE_SID` | No; identifier | Preview/Production for Verify | `functions/api/[[path]].ts:267-271,527,577-581` |
+| `TWILIO_PHONE_NUMBER` | No | Preview/Production for Twilio SMS | `functions/api/[[path]].ts:282-289` |
+| `AT_API_KEY` | Yes | Preview/Production if using Africa's Talking | `functions/api/[[path]].ts:296-300` |
+| `AT_USERNAME` | No | Preview/Production if using Africa's Talking | `functions/api/[[path]].ts:296-300` |
+| `GEMINI_API_KEY` | Yes | Optional Preview/Production AI feature | `functions/api/[[path]].ts:893,899`; legacy `server.ts:289,292` |
+| `GEMINI_MODEL` | No | Optional Preview/Production override | `functions/api/[[path]].ts:899` |
+| `VITE_API_BASE_URL` | No | Build-time; empty for same-origin Pages | `src/services/apiConfig.ts:8-9` |
+| `VITE_GOOGLE_MAPS_API_KEY` | Public browser-key name; do not put an unrestricted value in builds | Existing GitHub Pages workflow only | `.github/workflows/deploy.yml:27-29`; no direct Pages API read |
+| `NODE_ENV` | No | Local/legacy Node and CI only | `server.ts:77,738,757`; `src/server/phoneVerification.ts:105`; `scripts/verify-production-deploy.ts:63-65` |
+| `HYNOVA_TEST_MODE` | No | Tests only; never Production | `src/server/phoneVerification.ts:105`; `scripts/test-multi-tenant-security.ts:10`; `scripts/verify-production-deploy.ts:62-99` |
 | `DISABLE_HMR` | No | Local Vite development only | `vite.config.ts:16-20` |
+| `PRODUCTION_SMOKE_BASE_URL` | No | GitHub Actions smoke workflow | `scripts/smoke-production.ts:2-6` |
+| `PRODUCTION_SMOKE_SESSION_TOKEN` | Yes; short-lived session credential | GitHub Actions secret for smoke workflow | `scripts/smoke-production.ts:2-6` |
+| `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` | No | GitHub Actions variable for smoke workflow | `scripts/smoke-production.ts:2-6` |
 
-At least one complete SMS provider configuration is required by the runtime preflight: Twilio Verify (account SID, auth token, Verify service SID), Twilio Programmable SMS (account SID, auth token, phone number), or Africa's Talking (API key and username). Choose the provider you actually operate; do not set fake values in Cloudflare.
+The public Firebase web configuration in `firebase-applet-config.json` is CASE A and contains no service-account material. In Google Cloud Console, restrict its API key to approved HTTP referrers and the Identity Toolkit API (plus only APIs the client actually needs). Verify Firebase Security Rules deny cross-tenant Firestore/Storage reads and writes; a public web key does not authorize data access.
 
-The Gemini endpoint returns a service-unavailable response when `GEMINI_API_KEY` is absent; the core API can otherwise start without Gemini. The runtime preflight rejects requests with HTTP 503 and the names of missing required settings when any core setting or an SMS provider is missing.
+## Post-deploy smoke test
 
-## Firebase and data access controls
+The production smoke workflow listens for a successful GitHub `production` deployment status. If the deployment integration does not emit that event, run the workflow manually with the deployed Pages URL. Configure the GitHub Actions secret `PRODUCTION_SMOKE_SESSION_TOKEN` with a short-lived session for a test account and the Actions variable `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` with that account's tenant ID. The script checks a tenant-scoped quotes read and requires an unauthenticated staff worksheets request to return 401. It fails on missing settings, wrong tenant context, or unexpected HTTP status. Never print or commit the session token.
 
-`firebase-applet-config.json` is CASE A: it contains only public Firebase web configuration fields. The web API key is a public project identifier, not a server credential. In Google Cloud Console, restrict the key to the production and approved preview HTTP referrers, and restrict its API access to the Identity Toolkit API and only other APIs the client actually uses.
+## Production release and domain cutover
 
-Before enabling production Firebase features, verify Firebase Security Rules deny cross-tenant reads and writes for Firestore and Storage data. Test rules with users from separate tenants; never rely on the public web API key as authorization. The Pages D1 API enforces tenant scoping separately.
+After approval, merge PR #1 to `main`. Confirm the resulting production build and deployment before asking the domain owner to perform the cutover. Do not make DNS changes from this repository task. Follow `DNS_CUTOVER.md` only after explicit cutover approval, and preserve every mail record listed there.
 
-## Custom-domain cutover
-
-After the production Pages build is ready and the first production deployment has been deliberately initiated by an authorized operator:
-
-1. In Cloudflare Pages, open project `hynova-enterprises` → **Custom domains**.
-2. Add `hynovaenterprises.com` and complete Cloudflare's domain validation for the existing zone.
-3. Add `www.hynovaenterprises.com` as a second custom domain and complete validation.
-4. Review the exact web records Cloudflare requests for the apex and `www`; confirm the Pages routes and HTTPS certificates are active before directing customer traffic.
-5. Verify both hostnames serve the production build and API routes, then monitor authentication and OTP delivery.
-
-No DNS changes are included in this repository work. During the cutover, preserve all mail-related DNS records listed below. Flattening or proxying those records breaks email and OTP delivery.
-
-### DNS records: DO NOT TOUCH
-
-- MX `smtp.google.com`
-- The SPF TXT record
-- The `google._domainkey` DKIM TXT record
-- The `_dmarc` TXT record
-- The `send` and `rsend` CNAME records
-
-Do not flatten, proxy, delete, rename, or repoint these records. Flattening these mail records breaks email and OTP delivery.
-
-## Manual Cloudflare checklist remaining
-
-- [ ] Create `hynova-enterprises-production` and replace the production D1 ID placeholder in `wrangler.jsonc`.
-- [ ] Apply migrations 0001 then 0002 to production D1; set `PLATFORM_ORGANIZATION_ID` to the stable seeded tenant ID.
-- [ ] Set production `FIREBASE_PROJECT_ID`, the real authorized `PLATFORM_ADMIN_UIDS`, `OTP_SECRET_SALT`, and one real SMS-provider configuration as Pages variables/secrets.
-- [ ] Set optional production Gemini configuration if AI endpoints should be enabled.
-- [ ] Verify the Pages production branch is `main`, production deployments are enabled, and the Pages build uses `npm run build:pages` with output directory `dist`.
-- [ ] Review Firebase referrer/API restrictions and test cross-tenant Firebase Security Rules.
-- [ ] After approval to release, deploy production and complete the apex/`www` custom-domain cutover without touching protected mail DNS records.
-
-Known gaps left unchanged: M-Pesa is not implemented; Google Sheets synchronization is disabled; the customer portal's mock projects, invoices, and messages are not migrated to live data.
+Known blockers for public launch are listed in `KNOWN_GAPS.md`.

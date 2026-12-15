@@ -1,7 +1,7 @@
-# Copy and fill only for local development. All values below are empty or fake.
+# Example values only. Never put real secrets or owner-supplied UIDs here.
 FIREBASE_PROJECT_ID=replace-with-firebase-project-id
-PLATFORM_ADMIN_UIDS=replace-with-authorized-firebase-uids
-OTP_SECRET_SALT=replace-with-a-random-local-only-secret
+PLATFORM_ADMIN_UIDS=replace-with-owner-supplied-firebase-uid
+OTP_SECRET_SALT=replace-with-random-local-only-secret
 PLATFORM_ORGANIZATION_ID=replace-with-seeded-tenant-id
 GEMINI_API_KEY=fake-gemini-key
 GEMINI_MODEL=gemini-2.5-flash
@@ -16,5 +16,8 @@ VITE_GOOGLE_MAPS_API_KEY=fake-public-browser-key
 NODE_ENV=development
 HYNOVA_TEST_MODE=true
 DISABLE_HMR=false
-# D1 is a Wrangler binding rather than a .dev.vars value:
+PRODUCTION_SMOKE_BASE_URL=https://example.invalid
+PRODUCTION_SMOKE_SESSION_TOKEN=fake-session-token
+PRODUCTION_SMOKE_EXPECTED_TENANT_ID=replace-with-smoke-account-tenant-id
+# D1 is a Wrangler binding, not a .dev.vars value:
 # DB=FAKE_ONLY_CONFIGURE_THE_D1_BINDING_IN_WRANGLER
