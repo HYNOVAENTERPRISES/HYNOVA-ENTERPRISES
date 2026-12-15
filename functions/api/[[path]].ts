@@ -41,6 +41,31 @@ interface UserRow {
   email: string | null;
   display_name: string | null;
 }
+const missingRuntimeConfiguration = (env: Env): string[] => {
+  const missing: string[] = [];
+  if (!env.DB) missing.push('DB (Cloudflare D1 binding)');
+  if (!env.FIREBASE_PROJECT_ID?.trim()) missing.push('FIREBASE_PROJECT_ID');
+  if (!env.PLATFORM_ADMIN_UIDS?.split(',').some((uid) => uid.trim())) missing.push('PLATFORM_ADMIN_UIDS');
+  if (!env.OTP_SECRET_SALT?.trim()) missing.push('OTP_SECRET_SALT');
+  if (!env.PLATFORM_ORGANIZATION_ID?.trim()) missing.push('PLATFORM_ORGANIZATION_ID');
+
+  const hasTwilioVerify = Boolean(
+    env.TWILIO_ACCOUNT_SID?.trim()
+    && env.TWILIO_AUTH_TOKEN?.trim()
+    && env.TWILIO_VERIFY_SERVICE_SID?.trim()
+  );
+  const hasTwilioSms = Boolean(
+    env.TWILIO_ACCOUNT_SID?.trim()
+    && env.TWILIO_AUTH_TOKEN?.trim()
+    && env.TWILIO_PHONE_NUMBER?.trim()
+  );
+  const hasAfricasTalking = Boolean(env.AT_API_KEY?.trim() && env.AT_USERNAME?.trim());
+  if (!hasTwilioVerify && !hasTwilioSms && !hasAfricasTalking) {
+    missing.push('SMS provider (Twilio Verify, Twilio SMS, or Africa\'s Talking)');
+  }
+  return missing;
+};
+
 
 interface AuthContext {
   user: UserRow;
@@ -1231,6 +1256,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 export const onRequest = async (context: { request: Request; env: Env }): Promise<Response> => {
   const originHeaders = getOriginHeaders(context.request);
   try {
+    const missing = missingRuntimeConfiguration(context.env);
+    if (missing.length > 0) {
+      return json({
+        success: false,
+        error: 'Required runtime configuration is missing.',
+        missing
+      }, 503, originHeaders);
+    }
     const response = await handleRequest(context.request, context.env);
     originHeaders.forEach((value, key) => {
       if (!response.headers.has(key)) response.headers.set(key, value);
