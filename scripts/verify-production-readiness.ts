@@ -55,7 +55,7 @@ async function runTestSuite() {
   // Quotation below KES 5,000 rejection
   let quoteRejected = false;
   try {
-    googleSheetsOps.addQuote({
+    await googleSheetsOps.addQuote({
       purchaserName: 'Under Budget Test',
       projectScope: 'Minor Cable Fix',
       hardwareSubtotalKES: 1000,
@@ -198,7 +198,7 @@ async function runTestSuite() {
   // 3. Price Consistency Between Recommendation and Quotation
   console.log('\n--- TEST 3: RECOMMENDATION-TO-QUOTATION PRICE CONSISTENCY ---');
   const activeSolution = sampleRec.hynovaRecommendedTier;
-  const createdQuote = googleSheetsOps.addQuote({
+  const createdQuote = googleSheetsOps.buildQuotePreview({
     purchaserName: 'Audit Test Client',
     projectScope: `${sampleRec.scopeCategory} [${activeSolution.tierLabel}]: ${activeSolution.headline}`,
     hardwareSubtotalKES: activeSolution.hardwareSubtotalExclVatKES,

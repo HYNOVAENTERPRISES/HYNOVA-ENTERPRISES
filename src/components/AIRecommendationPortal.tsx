@@ -40,7 +40,6 @@ import { GoogleMapsEngineService } from '../services/googleMapsEngine';
 import { SiteSurveyModal } from './SiteSurveyModal';
 import { GoogleMapsLocationPicker } from './GoogleMapsLocationPicker';
 import { googleSheetsOps } from '../services/googleSheetsService';
-import { getAccessToken } from '../services/authService';
 import { getApiUrl } from '../services/apiConfig';
 
 interface AIRecommendationPortalProps {
@@ -73,6 +72,8 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   const [clientPhone, setClientPhone] = useState('');
   const [leadSuccessMsg, setLeadSuccessMsg] = useState(false);
   const [createdQuoteRef, setCreatedQuoteRef] = useState<string | null>(null);
+  const [leadSaveError, setLeadSaveError] = useState<string | null>(null);
+  const [isSavingLead, setIsSavingLead] = useState(false);
 
   // AI Loading & Result state
   const [isGenerating, setIsGenerating] = useState(false);
@@ -205,15 +206,14 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
       ? recommendation?.middlePriceTier 
       : recommendation?.hynovaRecommendedTier;
 
-  const handleSaveToCRM = (e: React.FormEvent) => {
+  const handleSaveToCRM = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSolution || !recommendation) return;
 
-    setLeadSuccessMsg(true);
-
+    setLeadSaveError(null);
+    setIsSavingLead(true);
     try {
-      // 1. Add customer to HYNOVA OPS sheet store
-      googleSheetsOps.addCustomer({
+      await googleSheetsOps.addCustomer({
         purchaserName: clientName || 'Prospective Client',
         purchaserPhone: clientPhone || '+254 7XX XXX XXX',
         purchaserEmail: '',
@@ -222,8 +222,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
         propertyType: propertyType,
       });
 
-      // 2. Add quote to Quote_Estimator sheet store with exact active solution BOM figures
-      const addedQuote = googleSheetsOps.addQuote({
+      const addedQuote = await googleSheetsOps.addQuote({
         purchaserName: clientName || 'Prospective Client',
         projectScope: `${recommendation.packageName} [${activeSolution.tierLabel}]: ${activeSolution.headline}`,
         hardwareSubtotalKES: activeSolution.hardwareSubtotalExclVatKES,
@@ -232,45 +231,23 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
       });
 
       setCreatedQuoteRef(addedQuote.quoteRef);
-
-      // 3. Append to Google Sheets if user has OAuth token
-      getAccessToken().then(token => {
-        if (token) {
-          googleSheetsOps.appendRowToGoogleSheet(
-            'Quote_Estimator',
-            [
-              addedQuote.quoteRef,
-              addedQuote.purchaserName,
-              addedQuote.quoteDate,
-              addedQuote.salesRep,
-              addedQuote.projectScope,
-              addedQuote.validity,
-              addedQuote.terms,
-              addedQuote.hardwareSubtotalKES,
-              addedQuote.labourKES,
-              addedQuote.vatKES,
-              addedQuote.grandTotalKES,
-              addedQuote.status
-            ],
-            token
-          ).catch(err => console.warn('Background quote append note:', err));
-        }
-      });
+      setLeadSuccessMsg(true);
+      if (onLeadCaptured) {
+        onLeadCaptured({
+          name: clientName || 'Client Inquiry',
+          phone: clientPhone,
+          county,
+          budgetKES,
+          propertyType,
+          goals,
+          packageName: `${recommendation.packageName} (${activeSolution.tierLabel})`,
+          timestamp: new Date().toISOString(),
+        });
+      }
     } catch (err) {
-      console.warn('Local quote sync note:', err);
-    }
-
-    if (onLeadCaptured) {
-      onLeadCaptured({
-        name: clientName || 'Client Inquiry',
-        phone: clientPhone,
-        county,
-        budgetKES,
-        propertyType,
-        goals,
-        packageName: `${recommendation.packageName} (${activeSolution.tierLabel})`,
-        timestamp: new Date().toISOString(),
-      });
+      setLeadSaveError(err instanceof Error ? err.message : 'Could not save your quote.');
+    } finally {
+      setIsSavingLead(false);
     }
   };
 
@@ -1083,6 +1060,12 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                       </div>
                     </div>
                   ) : (
+                    <>
+                    {leadSaveError && (
+                      <p role="alert" className="sm:col-span-3 text-xs font-semibold text-[#C01E25]">
+                        {leadSaveError}
+                      </p>
+                    )}
                     <form onSubmit={handleSaveToCRM} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <input
                         type="text"
@@ -1102,12 +1085,14 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                       />
                       <button
                         type="submit"
+                        disabled={isSavingLead}
                         className="bg-[#C01E25] hover:bg-[#a1181e] text-white text-xs font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Lock Quote ({activeSolution.tierLabel})</span>
+                        <span>{isSavingLead ? 'Saving…' : `Lock Quote (${activeSolution.tierLabel})`}</span>
                       </button>
                     </form>
+                    </>
                   )}
                 </div>
 

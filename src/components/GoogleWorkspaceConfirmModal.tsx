@@ -1,12 +1,11 @@
 import React from 'react';
-import { AlertCircle, FileSpreadsheet, Check, X, ShieldAlert } from 'lucide-react';
+import { AlertCircle, Database, Check, X } from 'lucide-react';
 
 interface GoogleWorkspaceConfirmModalProps {
   isOpen: boolean;
   title: string;
   description: string;
-  targetSheetName: string;
-  spreadsheetId?: string;
+  targetCollection: string;
   rowPreview?: { label: string; value: string }[];
   onConfirm: () => void;
   onCancel: () => void;
@@ -17,8 +16,7 @@ export const GoogleWorkspaceConfirmModal: React.FC<GoogleWorkspaceConfirmModalPr
   isOpen,
   title,
   description,
-  targetSheetName,
-  spreadsheetId = '1-KKutYrmmc_SHTuaH5QYUUYdJXaSo4kJiibsskrBXzY',
+  targetCollection,
   rowPreview = [],
   onConfirm,
   onCancel,
@@ -32,12 +30,12 @@ export const GoogleWorkspaceConfirmModal: React.FC<GoogleWorkspaceConfirmModalPr
         {/* Header */}
         <div className="flex items-start gap-3 mb-4">
           <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
-            <FileSpreadsheet className="w-5 h-5" />
+            <Database className="w-5 h-5" />
           </div>
           <div>
             <h3 className="text-lg font-bold text-gray-900">{title}</h3>
             <p className="text-xs text-gray-500 mt-0.5">
-              HYNOVA OPS Google Spreadsheet: <span className="font-mono text-gray-700">{spreadsheetId.substring(0, 10)}...</span> (Worksheet: <span className="font-semibold text-emerald-700">{targetSheetName}</span>)
+              Cloudflare D1 collection: <span className="font-semibold text-emerald-700">{targetCollection}</span>
             </p>
           </div>
         </div>
@@ -46,7 +44,7 @@ export const GoogleWorkspaceConfirmModal: React.FC<GoogleWorkspaceConfirmModalPr
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-4 flex items-start gap-2 text-xs text-amber-800">
           <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-600" />
           <div>
-            <p className="font-semibold">Google Workspace Data Mutation Confirmation</p>
+            <p className="font-semibold">Cloudflare D1 Data Mutation Confirmation</p>
             <p className="mt-0.5 text-amber-700">{description}</p>
           </div>
         </div>
@@ -54,7 +52,7 @@ export const GoogleWorkspaceConfirmModal: React.FC<GoogleWorkspaceConfirmModalPr
         {/* Preview of data being committed */}
         {rowPreview.length > 0 && (
           <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 mb-5 max-h-48 overflow-y-auto">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">Record Preview to be Appended</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2">Record Preview</p>
             <dl className="grid grid-cols-2 gap-2 text-xs">
               {rowPreview.map((item, idx) => (
                 <div key={idx} className="border-b border-gray-100 pb-1">
@@ -86,12 +84,12 @@ export const GoogleWorkspaceConfirmModal: React.FC<GoogleWorkspaceConfirmModalPr
             {isConfirming ? (
               <>
                 <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Writing to Spreadsheet...
+                Saving to Cloudflare D1...
               </>
             ) : (
               <>
                 <Check className="w-3.5 h-3.5" />
-                Confirm & Write to Sheet
+                Confirm & Save Record
               </>
             )}
           </button>

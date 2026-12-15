@@ -28,7 +28,6 @@ import {
 import { 
   googleSheetsOps, 
   SPREADSHEET_ID, 
-  SPREADSHEET_NAME,
   SheetCustomer,
   SheetJob,
   SheetSiteSurvey,
@@ -37,18 +36,12 @@ import {
   SheetTechnician,
   SheetQuote
 } from '../services/googleSheetsService';
-import { initAuth, googleSignIn, getAccessToken, logout } from '../services/authService';
-import { GoogleSignInButton } from './GoogleSignInButton';
 import { GoogleWorkspaceConfirmModal } from './GoogleWorkspaceConfirmModal';
-import { User } from 'firebase/auth';
 
 export const GoogleSheetsOpsTab: React.FC = () => {
-  // Authentication & Google Workspace Connection State
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [isSigningIn, setIsSigningIn] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncFailed, setSyncFailed] = useState(false);
 
   // Active Worksheet View (18 tabs)
   const [activeSheetTab, setActiveSheetTab] = useState<
@@ -80,12 +73,12 @@ export const GoogleSheetsOpsTab: React.FC = () => {
   const [confirmModalData, setConfirmModalData] = useState<{
     title: string;
     description: string;
-    targetSheetName: string;
+    targetCollection: string;
     rowPreview: { label: string; value: string }[];
   }>({
     title: '',
     description: '',
-    targetSheetName: '',
+    targetCollection: '',
     rowPreview: [],
   });
   const [isExecutingMutation, setIsExecutingMutation] = useState(false);
@@ -112,66 +105,20 @@ export const GoogleSheetsOpsTab: React.FC = () => {
   const [simQty, setSimQty] = useState(4);
   const [simComplexity, setSimComplexity] = useState<'Low' | 'Medium' | 'High'>('Low');
 
-  // Listen to Firebase Auth state
-  useEffect(() => {
-    const unsubscribe = initAuth(
-      (user, token) => {
-        setCurrentUser(user);
-        setAccessToken(token);
-        if (token) {
-          handleAutoSync(token, user.email || undefined);
-        }
-      },
-      () => {
-        setCurrentUser(null);
-        setAccessToken(null);
-      }
-    );
-    return () => {
-      if (typeof unsubscribe === 'function') unsubscribe();
-    };
-  }, []);
-
-  const handleAutoSync = async (token: string, email?: string) => {
-    setIsSyncing(true);
-    const res = await googleSheetsOps.syncWithGoogleSheets(token, email);
-    setIsSyncing(false);
-    if (res.success) {
-      setSyncNotice('Synchronized live with HYNOVA OPS spreadsheet!');
-      setTimeout(() => setSyncNotice(null), 5000);
-    }
-  };
-
-  const handleGoogleConnect = async () => {
-    setIsSigningIn(true);
-    try {
-      const res = await googleSignIn();
-      if (res) {
-        setCurrentUser(res.user);
-        setAccessToken(res.accessToken);
-        await handleAutoSync(res.accessToken, res.user.email || undefined);
-      }
-    } catch (err: any) {
-      console.error('Google Workspace Auth error:', err);
-      setSyncNotice(`Google Workspace connection failed: ${err.message || 'Check permissions'}`);
-    } finally {
-      setIsSigningIn(false);
-    }
-  };
-
   const handleManualSync = async () => {
-    if (!accessToken) {
-      handleGoogleConnect();
-      return;
-    }
     setIsSyncing(true);
-    const res = await googleSheetsOps.syncWithGoogleSheets(accessToken, currentUser?.email || undefined);
+    const res = await googleSheetsOps.syncWithCloudflareD1();
     setIsSyncing(false);
+    setSyncFailed(!res.success);
     setSyncNotice(res.message);
     setTimeout(() => setSyncNotice(null), 6000);
   };
 
-  // Submit Add Customer with mandatory Google Workspace confirmation modal
+  useEffect(() => {
+    void handleManualSync();
+  }, []);
+
+  // Submit Add Customer with an explicit confirmation modal
   const handleInitiateAddCustomer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustPurchaserName || !newCustPhone) return;
@@ -180,9 +127,9 @@ export const GoogleSheetsOpsTab: React.FC = () => {
     const newId = googleSheetsOps.getNextCustomerId();
 
     setConfirmModalData({
-      title: `Append Customer ${newId} to Customers Worksheet?`,
-      description: `This operation will append a new row to the authoritative 'Customers' worksheet in HYNOVA OPS spreadsheet (ID: ${SPREADSHEET_ID}). Support for Purchaser ≠ Installation Recipient is active.`,
-      targetSheetName: 'Customers',
+      title: `Register Customer ${newId}?`,
+      description: 'This operation stores the customer in the organization data registry in Cloudflare D1.',
+      targetCollection: 'Customers',
       rowPreview: [
         { label: 'Customer ID', value: newId },
         { label: 'Purchaser Name', value: newCustPurchaserName },
@@ -196,8 +143,7 @@ export const GoogleSheetsOpsTab: React.FC = () => {
     });
 
     setPendingAction(() => async () => {
-      // 1. Update in-memory business layer
-      const created = googleSheetsOps.addCustomer({
+      const created = await googleSheetsOps.addCustomer({
         purchaserName: newCustPurchaserName,
         purchaserPhone: newCustPhone,
         purchaserEmail: newCustEmail,
@@ -206,24 +152,6 @@ export const GoogleSheetsOpsTab: React.FC = () => {
         propertyType: newCustPropertyType,
       });
 
-      // 2. If Google OAuth token is present, append directly to Google Sheet
-      if (accessToken) {
-        await googleSheetsOps.appendRowToGoogleSheet(
-          'Customers',
-          [
-            created.customerId,
-            created.purchaserName,
-            created.purchaserPhone,
-            created.purchaserEmail,
-            created.installationRecipient,
-            created.installationLocation,
-            created.propertyType,
-            created.createdDate,
-          ],
-          accessToken
-        );
-      }
-
       setNewCustomerModalOpen(false);
       setNewCustPurchaserName('');
       setNewCustPhone('');
@@ -231,22 +159,23 @@ export const GoogleSheetsOpsTab: React.FC = () => {
       setNewCustRecipient('');
       setIsRecipientDifferent(false);
       setNewCustLocation('');
-      setSyncNotice(`Customer ${created.customerId} successfully added to Customers worksheet!`);
+      setSyncFailed(false);
+      setSyncNotice(`Customer ${created.customerId} saved to Cloudflare D1.`);
       setTimeout(() => setSyncNotice(null), 5000);
     });
 
     setConfirmModalOpen(true);
   };
 
-  // Submit Add Job with mandatory Google Workspace confirmation modal
+  // Submit Add Job with an explicit confirmation modal
   const handleInitiateAddJob = (e: React.FormEvent) => {
     e.preventDefault();
     const newJobId = googleSheetsOps.getNextJobId();
 
     setConfirmModalData({
-      title: `Register Field Installation ${newJobId} in Jobs Worksheet?`,
-      description: `This operation registers an authoritative project record in 'Jobs' worksheet in HYNOVA OPS spreadsheet. Economic variables (Hardware, Labour, Survey fee, 16% VAT) will be calculated and appended.`,
-      targetSheetName: 'Jobs',
+      title: `Register Field Installation ${newJobId}?`,
+      description: 'This operation stores the field installation under the selected organization in Cloudflare D1.',
+      targetCollection: 'Jobs',
       rowPreview: [
         { label: 'Job ID', value: newJobId },
         { label: 'Customer ID', value: newJobCustId },
@@ -259,37 +188,16 @@ export const GoogleSheetsOpsTab: React.FC = () => {
     });
 
     setPendingAction(() => async () => {
-      const createdJob = googleSheetsOps.addJob({
+      const createdJob = await googleSheetsOps.addJob({
         customerId: newJobCustId,
         serviceId: newJobSrvId,
         hardwareValueKES: newJobHwValue,
         labourValueKES: newJobLabourValue,
       });
 
-      if (accessToken) {
-        await googleSheetsOps.appendRowToGoogleSheet(
-          'Jobs',
-          [
-            createdJob.jobId,
-            createdJob.customerId,
-            createdJob.serviceId,
-            createdJob.hardwareValueKES,
-            createdJob.labourValueKES,
-            createdJob.logisticsValueKES,
-            createdJob.surveyFeeKES,
-            createdJob.subtotalExclVatKES,
-            createdJob.vatAmountKES,
-            createdJob.totalBilledKES,
-            createdJob.crewSize,
-            createdJob.estDays,
-            createdJob.lifecycleStatus,
-          ],
-          accessToken
-        );
-      }
-
       setNewJobModalOpen(false);
-      setSyncNotice(`Job ${createdJob.jobId} created and synced with Jobs worksheet!`);
+      setSyncFailed(false);
+      setSyncNotice(`Job ${createdJob.jobId} saved to Cloudflare D1.`);
       setTimeout(() => setSyncNotice(null), 5000);
     });
 
@@ -303,7 +211,8 @@ export const GoogleSheetsOpsTab: React.FC = () => {
       await pendingAction();
     } catch (err: any) {
       console.error('Mutation failed:', err);
-      setSyncNotice(`Operation error: ${err.message || 'Failed to update Google Sheet'}`);
+      setSyncFailed(true);
+      setSyncNotice(`Operation error: ${err.message || 'Cloudflare D1 update failed'}`);
     } finally {
       setIsExecutingMutation(false);
       setConfirmModalOpen(false);
@@ -328,20 +237,14 @@ export const GoogleSheetsOpsTab: React.FC = () => {
                 Authoritative Operations Layer
               </span>
               <span className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/10 text-gray-300">
-                18 Interconnected Worksheets
+                Cloudflare D1 • Selected Organization
               </span>
             </div>
 
-            <h2 className="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
-              {SPREADSHEET_NAME}
-              <span className="text-xs font-mono font-normal text-gray-400 bg-black/40 px-2 py-0.5 rounded border border-white/10">
-                ID: {SPREADSHEET_ID}
-              </span>
-            </h2>
+            <h2 className="text-2xl font-extrabold text-white tracking-tight">HYNOVA Operations Registry</h2>
 
             <p className="text-sm text-gray-300 mt-1 max-w-2xl">
-              Connected directly to Google Spreadsheet. Contains pricing engine, hardware catalog,
-              labour economics (50% technician pool), field jobs, dispatch, and registers.
+              Operational records are loaded from Cloudflare D1 using your active HYNOVA organization session.
             </p>
           </div>
 
@@ -354,31 +257,8 @@ export const GoogleSheetsOpsTab: React.FC = () => {
               className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center gap-2 border border-white/15"
             >
               <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
-              Open in Google Sheets
+              Open legacy Google Sheet
             </a>
-
-            {currentUser ? (
-              <div className="flex items-center gap-2 bg-emerald-950/60 border border-emerald-500/40 px-3.5 py-2 rounded-xl">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <div className="text-left">
-                  <p className="text-[10px] text-emerald-300 font-bold uppercase">Connected Account</p>
-                  <p className="text-xs text-white font-medium truncate max-w-[150px]">{currentUser.email}</p>
-                </div>
-                <button
-                  onClick={logout}
-                  className="ml-2 text-[10px] text-gray-400 hover:text-white underline"
-                >
-                  Disconnect
-                </button>
-              </div>
-            ) : (
-              <GoogleSignInButton
-                onClick={handleGoogleConnect}
-                isLoading={isSigningIn}
-                text="Sign in to Sync Sheets"
-                className="bg-white text-gray-800"
-              />
-            )}
 
             <button
               onClick={handleManualSync}
@@ -386,16 +266,18 @@ export const GoogleSheetsOpsTab: React.FC = () => {
               className="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 shadow-lg shadow-emerald-900/30 transition-all flex items-center gap-2 disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              {isSyncing ? 'Syncing...' : 'Sync Live Data'}
+              {isSyncing ? 'Loading...' : 'Reload D1 Records'}
             </button>
           </div>
         </div>
 
         {/* Sync status notice */}
         {syncNotice && (
-          <div className="mt-4 p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 text-xs flex items-center justify-between animate-fade-in">
+          <div className={`mt-4 p-3 rounded-xl border text-xs flex items-center justify-between animate-fade-in ${syncFailed ? 'bg-red-950/80 border-red-500/40 text-red-200' : 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'}`}>
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              {syncFailed
+                ? <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0" />
+                : <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />}
               <span>{syncNotice}</span>
             </div>
             <button onClick={() => setSyncNotice(null)} className="text-gray-400 hover:text-white">
@@ -405,7 +287,7 @@ export const GoogleSheetsOpsTab: React.FC = () => {
         )}
       </div>
 
-      {/* 2. WORKSHEETS NAVIGATION BAR (18 Worksheets) */}
+      {/* 2. Operations registry navigation */}
       <div className="bg-white rounded-2xl p-2 border border-gray-200 shadow-sm overflow-x-auto">
         <div className="flex items-center gap-1.5 min-w-max">
           {[
@@ -562,7 +444,7 @@ export const GoogleSheetsOpsTab: React.FC = () => {
                   Product_Catalog — Authoritative Hardware & Equipment Registry
                 </h3>
                 <p className="text-xs text-gray-500 mt-1">
-                  Unique SKU, pricing excl. VAT, 16% VAT calculation, and total inclusive prices directly synced from the spreadsheet.
+                  Catalog pricing and 16% VAT calculations are available; operational customer and job records are stored in Cloudflare D1.
                 </p>
               </div>
               <div className="relative">
@@ -1013,7 +895,7 @@ export const GoogleSheetsOpsTab: React.FC = () => {
                 </div>
                 <h4 className="font-bold text-gray-900 text-sm">Strict Authoritative State: 0 Technicians</h4>
                 <p className="text-xs text-gray-500 leading-relaxed">
-                  The Technicians worksheet currently contains 0 records. In accordance with strict source-of-truth governance, 0 technicians are active, available, or assignable across all 47 counties.
+                  No technician records are loaded for this organization in Cloudflare D1.
                 </p>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                   <span>Dispatch & Assignment: Pending Worksheet Entry</span>
@@ -1276,7 +1158,7 @@ export const GoogleSheetsOpsTab: React.FC = () => {
                 Executive_Dashboard — Real-Time Operations & GMV Analytics
               </h3>
               <p className="text-xs text-gray-500 mt-1">
-                Aggregated business intelligence computed directly from the operational worksheets.
+                Aggregated business intelligence from records loaded for the selected D1 organization.
               </p>
             </div>
 
@@ -1555,13 +1437,12 @@ export const GoogleSheetsOpsTab: React.FC = () => {
         </div>
       )}
 
-      {/* 6. MANDATORY GOOGLE WORKSPACE MUTATION CONFIRMATION MODAL */}
+      {/* 6. D1 record confirmation modal */}
       <GoogleWorkspaceConfirmModal
         isOpen={confirmModalOpen}
         title={confirmModalData.title}
         description={confirmModalData.description}
-        targetSheetName={confirmModalData.targetSheetName}
-        spreadsheetId={SPREADSHEET_ID}
+        targetCollection={confirmModalData.targetCollection}
         rowPreview={confirmModalData.rowPreview}
         onConfirm={handleExecuteConfirmedMutation}
         onCancel={() => {

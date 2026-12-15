@@ -53,7 +53,7 @@ export const initAuth = (
 };
 
 // Must be called from a button click or user interaction
-export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+export const googleSignIn = async (): Promise<{ user: User; accessToken: string; idToken: string } | null> => {
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -63,7 +63,11 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     }
 
     cachedAccessToken = credential.accessToken;
-    return { user: result.user, accessToken: cachedAccessToken };
+    return {
+      user: result.user,
+      accessToken: cachedAccessToken,
+      idToken: await result.user.getIdToken()
+    };
   } catch (error: any) {
     console.error('HYNOVA Google Workspace Sign In Error:', error);
     throw error;

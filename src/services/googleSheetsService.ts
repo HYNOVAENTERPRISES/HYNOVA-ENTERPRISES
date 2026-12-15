@@ -27,7 +27,7 @@
  * 18. Support
  */
 
-import { getApiUrl } from './apiConfig';
+import { getApiUrl, getAuthHeaders } from './apiConfig';
 
 export const SPREADSHEET_ID = '1-KKutYrmmc_SHTuaH5QYUUYdJXaSo4kJiibsskrBXzY';
 export const SPREADSHEET_NAME = 'HYNOVA OPS';
@@ -739,25 +739,38 @@ class GoogleSheetsOpsStore {
   public controlPanel: ControlPanelConfig = { ...INITIAL_CONTROL_PANEL };
   public products: SheetProduct[] = [...INITIAL_PRODUCT_CATALOG];
   public services: SheetService[] = [...INITIAL_SERVICES];
-  public customers: SheetCustomer[] = [...INITIAL_CUSTOMERS];
-  public jobs: SheetJob[] = [...INITIAL_JOBS];
-  public siteSurveys: SheetSiteSurvey[] = [...INITIAL_SITE_SURVEYS];
+  public customers: SheetCustomer[] = [];
+  public jobs: SheetJob[] = [];
+  public siteSurveys: SheetSiteSurvey[] = [];
   public labourEngine: SheetLabourEngineEntry[] = [...INITIAL_LABOUR_ENGINE];
-  public technicians: SheetTechnician[] = [...INITIAL_TECHNICIANS];
-  public quotes: SheetQuote[] = [...INITIAL_QUOTES];
-  public dispatches: SheetDispatch[] = [...INITIAL_DISPATCH];
-  public orders: SheetOrder[] = [...INITIAL_ORDERS];
-  public signoffs: SheetSignoff[] = [...INITIAL_SIGNOFF];
-  public payments: SheetTechnicianPayment[] = [...INITIAL_PAYMENTS];
-  public maintenance: SheetMaintenance[] = [...INITIAL_MAINTENANCE];
-  public warranties: SheetWarranty[] = [...INITIAL_WARRANTY];
-  public support: SheetSupportTicket[] = [...INITIAL_SUPPORT];
+  public technicians: SheetTechnician[] = [];
+  public quotes: SheetQuote[] = [];
+  public dispatches: SheetDispatch[] = [];
+  public orders: SheetOrder[] = [];
+  public signoffs: SheetSignoff[] = [];
+  public payments: SheetTechnicianPayment[] = [];
+  public maintenance: SheetMaintenance[] = [];
+  public warranties: SheetWarranty[] = [];
+  public support: SheetSupportTicket[] = [];
 
   public lastSynced: Date | null = null;
   public isConnectedToGoogle: boolean = false;
   public authenticatedUserEmail: string | null = null;
   public currentUserRole: string = 'ADMIN';
   public syncError: string | null = null;
+
+  private async createApiRecord<T>(endpoint: string, value: unknown, key: string): Promise<T> {
+    const response = await fetch(getApiUrl(endpoint), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(value)
+    });
+    const result = await response.json() as { success?: boolean; error?: string; [key: string]: unknown };
+    if (!response.ok || !result.success || !result[key]) {
+      throw new Error(result.error || `Could not save record to ${endpoint}.`);
+    }
+    return result[key] as T;
+  }
 
   // Generate standard HYNOVA IDs
   public getNextCustomerId(): string {
@@ -822,7 +835,7 @@ class GoogleSheetsOpsStore {
   }
 
   // Add technician record to the Technicians worksheet (Section 16: Future Technician Additions)
-  public addTechnician(data: Omit<SheetTechnician, 'technicianId'>): SheetTechnician {
+  public async addTechnician(data: Omit<SheetTechnician, 'technicianId'>): Promise<SheetTechnician> {
     const newTech: SheetTechnician = {
       technicianId: this.getNextTechnicianId(),
       fullName: data.fullName.trim(),
@@ -838,21 +851,9 @@ class GoogleSheetsOpsStore {
       rating: data.rating || 5.0,
       activeJobs: data.activeJobs || 0
     };
-    this.technicians.unshift(newTech);
-
-    // Call backend API in background
-    if (typeof window !== 'undefined') {
-      fetch(getApiUrl('/api/technicians/create'), {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'x-hynova-role': this.currentUserRole
-        },
-        body: JSON.stringify(newTech)
-      }).catch(err => console.warn('Background technician create sync:', err));
-    }
-
-    return newTech;
+    const saved = await this.createApiRecord<SheetTechnician>('/api/technicians/create', newTech, 'technician');
+    this.technicians.unshift(saved);
+    return saved;
   }
 
   // Labour calculation respecting Labour_Engine and Control_Panel
@@ -894,7 +895,7 @@ class GoogleSheetsOpsStore {
   }
 
   // Add customer - Synchronizes through secure HYNOVA Backend API
-  public addCustomer(data: Omit<SheetCustomer, 'customerId' | 'createdDate'>): SheetCustomer {
+  public async addCustomer(data: Omit<SheetCustomer, 'customerId' | 'createdDate'>): Promise<SheetCustomer> {
     const newCustomer: SheetCustomer = {
       customerId: this.getNextCustomerId(),
       purchaserName: data.purchaserName,
@@ -905,22 +906,13 @@ class GoogleSheetsOpsStore {
       propertyType: data.propertyType,
       createdDate: new Date().toISOString().split('T')[0]
     };
-    this.customers.unshift(newCustomer);
-
-    // Call backend API in background for verified server-side persistence
-    if (typeof window !== 'undefined') {
-      fetch(getApiUrl('/api/sheets/customer/register'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newCustomer)
-      }).catch(err => console.warn('Background customer register sync:', err));
-    }
-
-    return newCustomer;
+    const saved = await this.createApiRecord<SheetCustomer>('/api/sheets/customer/register', newCustomer, 'customer');
+    this.customers.unshift(saved);
+    return saved;
   }
 
   // Add site survey - Synchronizes through secure HYNOVA Backend API
-  public addSiteSurvey(data: {
+  public async addSiteSurvey(data: {
     customerId: string;
     siteLocation: string;
     distanceKm?: number;
@@ -928,7 +920,7 @@ class GoogleSheetsOpsStore {
     assessingTechnician?: string;
     engineeringFindingsSummary?: string;
     associatedJobId?: string;
-  }): SheetSiteSurvey {
+  }): Promise<SheetSiteSurvey> {
     const newSurvey: SheetSiteSurvey = {
       surveyId: this.getNextSurveyId(),
       customerId: data.customerId,
@@ -941,22 +933,12 @@ class GoogleSheetsOpsStore {
       engineeringFindingsSummary: data.engineeringFindingsSummary || 'Customer requested on-site verification and Bill of Quantities sizing.',
       associatedJobId: data.associatedJobId || 'Pending'
     };
-    this.siteSurveys.unshift(newSurvey);
-
-    // Call backend API in background
-    if (typeof window !== 'undefined') {
-      fetch(getApiUrl('/api/sheets/site-survey/book'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSurvey)
-      }).catch(err => console.warn('Background survey book sync:', err));
-    }
-
-    return newSurvey;
+    const saved = await this.createApiRecord<SheetSiteSurvey>('/api/sheets/site-survey/book', newSurvey, 'survey');
+    this.siteSurveys.unshift(saved);
+    return saved;
   }
 
-  // Add quote - Synchronizes through secure HYNOVA Backend API
-  public addQuote(data: {
+  public buildQuotePreview(data: {
     purchaserName: string;
     projectScope: string;
     hardwareSubtotalKES: number;
@@ -985,25 +967,25 @@ class GoogleSheetsOpsStore {
       grandTotalKES: grandTotal,
       status: 'Active Quote'
     };
-    this.quotes.unshift(newQuote);
-
-    // Call backend API in background
-    if (typeof window !== 'undefined') {
-      const sessionToken = sessionStorage.getItem('hynova_session_token');
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
-      fetch(getApiUrl('/api/sheets/quote/create'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(newQuote)
-      }).catch(err => console.warn('Background quote sync:', err));
-    }
-
     return newQuote;
   }
 
+  // Persist quotes through the authenticated HYNOVA API.
+  public async addQuote(data: {
+    purchaserName: string;
+    projectScope: string;
+    hardwareSubtotalKES: number;
+    labourKES: number;
+    terms?: string;
+  }): Promise<SheetQuote> {
+    const newQuote = this.buildQuotePreview(data);
+    const saved = await this.createApiRecord<SheetQuote>('/api/sheets/quote/create', newQuote, 'quote');
+    this.quotes.unshift(saved);
+    return saved;
+  }
+
   // Add job - Synchronizes through secure HYNOVA Backend API
-  public addJob(data: {
+  public async addJob(data: {
     customerId: string;
     serviceId: string;
     hardwareValueKES: number;
@@ -1012,7 +994,7 @@ class GoogleSheetsOpsStore {
     surveyFeeKES?: number;
     crewSize?: number;
     estDays?: number;
-  }): SheetJob {
+  }): Promise<SheetJob> {
     const logistics = data.logisticsValueKES || 3000;
     const survey = data.surveyFeeKES || this.controlPanel.baseSiteSurveyFee;
     const subtotal = data.hardwareValueKES + data.labourValueKES + logistics + survey;
@@ -1034,80 +1016,45 @@ class GoogleSheetsOpsStore {
       estDays: data.estDays || 2,
       lifecycleStatus: 'Scheduled'
     };
-    this.jobs.unshift(newJob);
-
-    // Call backend API in background
-    fetch(getApiUrl('/api/sheets/job/create'), {
-      method: 'POST',
-      headers: { 
-        'Content-Type': 'application/json',
-        'x-hynova-role': this.currentUserRole
-      },
-      body: JSON.stringify(newJob)
-    }).catch(err => console.warn('Background job sync:', err));
-
-    return newJob;
+    const saved = await this.createApiRecord<SheetJob>('/api/sheets/job/create', newJob, 'job');
+    this.jobs.unshift(saved);
+    return saved;
   }
 
   // PRODUCTION ARCHITECTURE: SECURE BACKEND API SYNCHRONIZATION
   // Routes synchronization through HYNOVA backend server
-  public async syncWithGoogleSheets(accessToken: string, userEmail?: string): Promise<{ success: boolean; message: string }> {
+  public async syncWithCloudflareD1(): Promise<{ success: boolean; message: string }> {
     try {
       this.syncError = null;
 
-      // 1. Sync through backend API endpoint
-      const backendSyncRes = await fetch(getApiUrl('/api/sheets/sync'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
-          'x-google-token': accessToken,
-          'x-user-email': userEmail || '',
-          'x-hynova-role': this.currentUserRole
-        }
-      });
-
-      if (backendSyncRes.ok) {
-        const syncData = await backendSyncRes.json();
-        this.isConnectedToGoogle = Boolean(syncData.isConnectedToGoogle);
-      }
-
-      // 2. Refresh active worksheets from backend
+      // D1 is the authenticated operational source; Google OAuth is not identity.
       const worksheetsRes = await fetch(getApiUrl('/api/sheets/worksheets'), {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'x-google-token': accessToken,
-          'x-hynova-role': this.currentUserRole
-        }
+        headers: getAuthHeaders()
       });
-
-      if (worksheetsRes.ok) {
-        const wsJson = await worksheetsRes.json();
-        if (wsJson.data) {
-          if (wsJson.data.controlPanel) this.controlPanel = { ...this.controlPanel, ...wsJson.data.controlPanel };
-          if (wsJson.data.products?.length) this.products = wsJson.data.products;
-          if (wsJson.data.services?.length) this.services = wsJson.data.services;
-          if (wsJson.data.customers?.length) this.customers = wsJson.data.customers;
-          if (wsJson.data.jobs?.length) this.jobs = wsJson.data.jobs;
-          if (wsJson.data.siteSurveys?.length) this.siteSurveys = wsJson.data.siteSurveys;
-          if (wsJson.data.technicians?.length) this.technicians = wsJson.data.technicians;
-          if (wsJson.data.quotes?.length) this.quotes = wsJson.data.quotes;
-          if (wsJson.data.dispatches?.length) this.dispatches = wsJson.data.dispatches;
-          if (wsJson.data.orders?.length) this.orders = wsJson.data.orders;
-          if (wsJson.data.signoffs?.length) this.signoffs = wsJson.data.signoffs;
-          if (wsJson.data.payments?.length) this.payments = wsJson.data.payments;
-          if (wsJson.data.maintenance?.length) this.maintenance = wsJson.data.maintenance;
-          if (wsJson.data.warranties?.length) this.warranties = wsJson.data.warranties;
-          if (wsJson.data.support?.length) this.support = wsJson.data.support;
-        }
+      const wsJson = await worksheetsRes.json() as { success?: boolean; error?: string; data?: Record<string, unknown> };
+      if (!worksheetsRes.ok || !wsJson.success || !wsJson.data) {
+        throw new Error(wsJson.error || 'Could not load operational records.');
       }
+      const data = wsJson.data;
+      if (Array.isArray(data.customers)) this.customers = data.customers as SheetCustomer[];
+      if (Array.isArray(data.jobs)) this.jobs = data.jobs as SheetJob[];
+      if (Array.isArray(data.siteSurveys)) this.siteSurveys = data.siteSurveys as SheetSiteSurvey[];
+      if (Array.isArray(data.technicians)) this.technicians = data.technicians as SheetTechnician[];
+      if (Array.isArray(data.quotes)) this.quotes = data.quotes as SheetQuote[];
+      if (Array.isArray(data.dispatches)) this.dispatches = data.dispatches as SheetDispatch[];
+      if (Array.isArray(data.orders)) this.orders = data.orders as SheetOrder[];
+      if (Array.isArray(data.signoffs)) this.signoffs = data.signoffs as SheetSignoff[];
+      if (Array.isArray(data.payments)) this.payments = data.payments as SheetTechnicianPayment[];
+      if (Array.isArray(data.maintenance)) this.maintenance = data.maintenance as SheetMaintenance[];
+      if (Array.isArray(data.warranties)) this.warranties = data.warranties as SheetWarranty[];
+      if (Array.isArray(data.support)) this.support = data.support as SheetSupportTicket[];
 
-      this.isConnectedToGoogle = true;
-      this.authenticatedUserEmail = userEmail || 'Connected Google Workspace User';
+      this.isConnectedToGoogle = false;
+      this.authenticatedUserEmail = null;
       this.lastSynced = new Date();
       return {
         success: true,
-        message: `Successfully connected to HYNOVA OPS spreadsheet (ID: ${SPREADSHEET_ID}) via secure HYNOVA Backend API. All 18 registers synchronized.`
+        message: 'HYNOVA operational records loaded from the authenticated Cloudflare D1 account.'
       };
     } catch (err: any) {
       this.syncError = err.message || 'Error communicating with HYNOVA Backend Sheets Service';
@@ -1119,40 +1066,6 @@ class GoogleSheetsOpsStore {
     }
   }
 
-  // SECURE BACKEND-ROUTED WRITE OPERATION
-  // Prevents direct untrusted browser writes; routes through HYNOVA backend with role validation
-  public async appendRowToGoogleSheet(
-    sheetName: string,
-    rowValues: any[],
-    accessToken: string
-  ): Promise<boolean> {
-    try {
-      const res = await fetch(getApiUrl('/api/sheets/privileged/append-row'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
-          'x-google-token': accessToken,
-          'x-hynova-role': this.currentUserRole
-        },
-        body: JSON.stringify({
-          sheetName,
-          rowValues
-        })
-      });
-
-      if (!res.ok) {
-        const errorJson = await res.json().catch(() => ({}));
-        throw new Error(errorJson.error || `Failed to append row to ${sheetName}`);
-      }
-
-      this.lastSynced = new Date();
-      return true;
-    } catch (err) {
-      console.error(`Error appending row to Google Sheets tab ${sheetName}:`, err);
-      throw err;
-    }
-  }
 }
 
 export const googleSheetsOps = new GoogleSheetsOpsStore();
