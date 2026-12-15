@@ -25,9 +25,9 @@ export function getApiUrl(endpoint: string): string {
 }
 
 /**
- * Standard headers for authenticated API requests
+ * Authenticated requests carry a Firebase ID token and opaque D1 session token.
  */
-export function getAuthHeaders(additionalHeaders: Record<string, string> = {}): Record<string, string> {
+export async function getAuthHeaders(additionalHeaders: Record<string, string> = {}): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...additionalHeaders,
@@ -35,9 +35,10 @@ export function getAuthHeaders(additionalHeaders: Record<string, string> = {}): 
 
   if (typeof window !== 'undefined') {
     const sessionToken = sessionStorage.getItem('hynova_session_token');
-    if (sessionToken) {
-      headers['Authorization'] = `Bearer ${sessionToken}`;
-    }
+    const { auth } = await import('./authService');
+    const idToken = await auth.currentUser?.getIdToken();
+    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+    if (sessionToken) headers['X-Session-Token'] = sessionToken;
   }
 
   return headers;

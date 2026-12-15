@@ -762,7 +762,7 @@ class GoogleSheetsOpsStore {
   private async createApiRecord<T>(endpoint: string, value: unknown, key: string): Promise<T> {
     const response = await fetch(getApiUrl(endpoint), {
       method: 'POST',
-      headers: getAuthHeaders(),
+      headers: await getAuthHeaders(),
       body: JSON.stringify(value)
     });
     const result = await response.json() as { success?: boolean; error?: string; [key: string]: unknown };
@@ -1029,7 +1029,7 @@ class GoogleSheetsOpsStore {
 
       // D1 is the authenticated operational source; Google OAuth is not identity.
       const worksheetsRes = await fetch(getApiUrl('/api/sheets/worksheets'), {
-        headers: getAuthHeaders()
+        headers: await getAuthHeaders()
       });
       const wsJson = await worksheetsRes.json() as { success?: boolean; error?: string; data?: Record<string, unknown> };
       if (!worksheetsRes.ok || !wsJson.success || !wsJson.data) {

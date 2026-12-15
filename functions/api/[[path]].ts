@@ -23,15 +23,8 @@ interface Env {
   FIREBASE_PROJECT_ID: string;
   PLATFORM_ADMIN_UIDS?: string;
   PLATFORM_ORGANIZATION_ID?: string;
-  OTP_SECRET_SALT?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
-  TWILIO_ACCOUNT_SID?: string;
-  TWILIO_AUTH_TOKEN?: string;
-  TWILIO_VERIFY_SERVICE_SID?: string;
-  TWILIO_PHONE_NUMBER?: string;
-  AT_API_KEY?: string;
-  AT_USERNAME?: string;
 }
 
 interface UserRow {
@@ -46,23 +39,8 @@ const missingRuntimeConfiguration = (env: Env): string[] => {
   if (!env.DB) missing.push('DB (Cloudflare D1 binding)');
   if (!env.FIREBASE_PROJECT_ID?.trim()) missing.push('FIREBASE_PROJECT_ID');
   if (!env.PLATFORM_ADMIN_UIDS?.split(',').some((uid) => uid.trim())) missing.push('PLATFORM_ADMIN_UIDS');
-  if (!env.OTP_SECRET_SALT?.trim()) missing.push('OTP_SECRET_SALT');
   if (!env.PLATFORM_ORGANIZATION_ID?.trim()) missing.push('PLATFORM_ORGANIZATION_ID');
 
-  const hasTwilioVerify = Boolean(
-    env.TWILIO_ACCOUNT_SID?.trim()
-    && env.TWILIO_AUTH_TOKEN?.trim()
-    && env.TWILIO_VERIFY_SERVICE_SID?.trim()
-  );
-  const hasTwilioSms = Boolean(
-    env.TWILIO_ACCOUNT_SID?.trim()
-    && env.TWILIO_AUTH_TOKEN?.trim()
-    && env.TWILIO_PHONE_NUMBER?.trim()
-  );
-  const hasAfricasTalking = Boolean(env.AT_API_KEY?.trim() && env.AT_USERNAME?.trim());
-  if (!hasTwilioVerify && !hasTwilioSms && !hasAfricasTalking) {
-    missing.push('SMS provider (Twilio Verify, Twilio SMS, or Africa\'s Talking)');
-  }
   return missing;
 };
 
@@ -88,9 +66,6 @@ interface FirebaseClaims {
 
 const FIREBASE_JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-const OTP_TTL_MS = 10 * 60 * 1000;
-const OTP_RESEND_MS = 60 * 1000;
-const OTP_MAX_ATTEMPTS = 3;
 let cachedJwks: JsonWebKey[] | null = null;
 let jwksExpiresAt = 0;
 
@@ -230,8 +205,9 @@ const getFirebaseClaims = async (request: Request, env: Env): Promise<FirebaseCl
 };
 
 const getSessionAuth = async (request: Request, env: Env): Promise<AuthContext | null> => {
-  const token = getBearerToken(request) || getCookieToken(request);
-  if (!token || token.split('.').length === 3) return null;
+  const claims = await getFirebaseClaims(request, env);
+  const token = request.headers.get('x-session-token') || getCookieToken(request);
+  if (!claims || !token || token.split('.').length === 3) return null;
 
   const tokenHash = await sha256(token);
   const row = await env.DB.prepare(`
@@ -241,11 +217,11 @@ const getSessionAuth = async (request: Request, env: Env): Promise<AuthContext |
     JOIN users u ON u.user_id = s.user_id
     LEFT JOIN tenant_memberships tm
       ON tm.tenant_id = s.tenant_id AND tm.user_id = s.user_id AND tm.status = 'active'
-    WHERE s.token_hash = ?
+    WHERE s.token_hash = ? AND u.firebase_uid = ?
       AND (s.tenant_id IS NULL OR EXISTS (
         SELECT 1 FROM tenants t WHERE t.tenant_id = s.tenant_id AND t.status = 'active'
       ))
-  `).bind(tokenHash).first<UserRow & { tenant_id: string | null; role: string | null; expires_at: number }>();
+  `).bind(tokenHash, claims.sub).first<UserRow & { tenant_id: string | null; role: string | null; expires_at: number }>();
   if (!row) return null;
   if (row.expires_at <= Date.now()) {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
@@ -254,12 +230,7 @@ const getSessionAuth = async (request: Request, env: Env): Promise<AuthContext |
 
   const platformAdmin = Boolean(row.firebase_uid && getPlatformAdminUids(env).has(row.firebase_uid));
   if (!platformAdmin && !row.role) return null;
-  return {
-    user: row,
-    tenantId: row.tenant_id,
-    role: row.role || (platformAdmin ? 'ADMIN' : null),
-    platformAdmin
-  };
+  return { user: row, tenantId: row.tenant_id, role: row.role || (platformAdmin ? 'ADMIN' : null), platformAdmin };
 };
 
 const createSession = async (
@@ -274,119 +245,6 @@ const createSession = async (
     VALUES (?, ?, ?, ?, ?, ?)
   `).bind(`ses_${randomHex(16)}`, await sha256(sessionToken), userId, tenantId, expiresAt, new Date().toISOString()).run();
   return { sessionToken, expiresAt };
-};
-
-const normalizePhone = (raw: unknown): string | null => {
-  if (typeof raw !== 'string') return null;
-  let phone = raw.trim().replace(/[\s\-().]/g, '');
-  if (/^0[17]\d{8}$/.test(phone)) phone = `+254${phone.slice(1)}`;
-  else if (/^254\d{9}$/.test(phone)) phone = `+${phone}`;
-  else if (!phone.startsWith('+')) phone = `+${phone}`;
-  return /^\+[1-9]\d{6,14}$/.test(phone) ? phone : null;
-};
-
-const otpHash = (phone: string, code: string, salt: string): Promise<string> =>
-  sha256(`${code}:${phone}:${salt}`);
-
-const sendSms = async (phone: string, code: string, env: Env): Promise<{ provider: string; requestId: string }> => {
-  if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SERVICE_SID) {
-    const response = await fetch(`https://verify.twilio.com/v2/Services/${env.TWILIO_VERIFY_SERVICE_SID}/Verifications`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}`,
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: new URLSearchParams({ To: phone, Channel: 'sms' })
-    });
-    const data = await response.json() as { sid?: string; message?: string };
-    if (!response.ok || !data.sid) throw new Error(data.message || `Twilio Verify returned HTTP ${response.status}`);
-    return { provider: 'TWILIO_VERIFY', requestId: data.sid };
-  }
-
-  const message = `Your HYNOVA security verification code is: ${code}. Valid for 10 minutes.`;
-  if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER) {
-    const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}`,
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: new URLSearchParams({ From: env.TWILIO_PHONE_NUMBER, To: phone, Body: message })
-    });
-    const data = await response.json() as { sid?: string; message?: string };
-    if (!response.ok || !data.sid) throw new Error(data.message || `Twilio SMS returned HTTP ${response.status}`);
-    return { provider: 'TWILIO_SMS', requestId: data.sid };
-  }
-
-  if (env.AT_API_KEY && env.AT_USERNAME) {
-    const response = await fetch('https://api.africastalking.com/version1/messaging', {
-      method: 'POST',
-      headers: { apiKey: env.AT_API_KEY, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: new URLSearchParams({ username: env.AT_USERNAME, to: phone, message })
-    });
-    const data = await response.json() as {
-      SMSMessageData?: { Recipients?: Array<{ status?: string; messageId?: string }> };
-    };
-    const recipient = data.SMSMessageData?.Recipients?.[0];
-    if (!response.ok || recipient?.status !== 'Success') throw new Error(recipient?.status || `Africa's Talking returned HTTP ${response.status}`);
-    return { provider: 'AFRICAS_TALKING', requestId: recipient.messageId || `req_${randomHex(8)}` };
-  }
-
-  throw new Error('No live SMS provider is configured');
-};
-
-const createCustomerSession = async (env: Env, phone: string, name?: string, email?: string) => {
-  const existingUser = await env.DB.prepare('SELECT * FROM users WHERE phone = ?').bind(phone).first<UserRow>();
-  const userId = existingUser?.user_id || `usr_${randomHex(16)}`;
-  const user = existingUser || {
-    user_id: userId,
-    firebase_uid: null,
-    phone,
-    email: email || null,
-    display_name: name || null
-  };
-
-  if (!existingUser) {
-    await env.DB.prepare(`
-      INSERT INTO users (user_id, phone, email, display_name, created_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(phone) DO NOTHING
-    `).bind(userId, phone, email || null, name || null, new Date().toISOString()).run();
-  } else if (name || email) {
-    await env.DB.prepare(`
-      UPDATE users SET display_name = COALESCE(?, display_name), email = COALESCE(?, email)
-      WHERE user_id = ?
-    `).bind(name || null, email || null, userId).run();
-  }
-
-  const persistedUser = await env.DB.prepare('SELECT * FROM users WHERE phone = ?').bind(phone).first<UserRow>();
-  if (!persistedUser) throw new Error('Could not create or load customer identity');
-
-  let membership = await env.DB.prepare(`
-    SELECT tm.tenant_id FROM tenant_memberships tm
-    JOIN tenants t ON t.tenant_id = tm.tenant_id
-    WHERE tm.user_id = ? AND tm.role = 'CUSTOMER' AND tm.status = 'active'
-      AND t.tenant_type = 'customer' AND t.status = 'active'
-  `).bind(persistedUser.user_id).first<{ tenant_id: string }>();
-
-  if (!membership) {
-    const tenantId = `ten_c_${persistedUser.user_id}`;
-    const now = new Date().toISOString();
-    await env.DB.batch([
-      env.DB.prepare(`
-        INSERT OR IGNORE INTO tenants (tenant_id, tenant_type, name, created_at)
-        VALUES (?, 'customer', ?, ?)
-      `).bind(tenantId, persistedUser.display_name || phone, now),
-      env.DB.prepare(`
-        INSERT OR IGNORE INTO tenant_memberships (tenant_id, user_id, role, created_at)
-        VALUES (?, ?, 'CUSTOMER', ?)
-      `).bind(tenantId, persistedUser.user_id, now)
-    ]);
-    membership = { tenant_id: tenantId };
-  }
-
-  const session = await createSession(env, persistedUser.user_id, membership.tenant_id);
-  return { user: persistedUser, tenantId: membership.tenant_id, ...session };
 };
 
 const getMemberships = async (env: Env, userId: string) =>
@@ -419,7 +277,7 @@ const getOriginHeaders = (request: Request): Headers => {
     }
   }
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Session-Token');
   headers.set('X-Content-Type-Options', 'nosniff');
   return headers;
 };
@@ -508,149 +366,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, service: 'HYNOVA Cloudflare API', timestamp: new Date().toISOString() });
   }
 
-  if (method === 'POST' && path === '/api/auth/phone/send-otp') {
-    const phone = normalizePhone(body.phone);
-    if (!phone) return json({ success: false, status: 'INVALID_PHONE', message: 'Enter a valid phone number.' }, 400);
-    if (!env.OTP_SECRET_SALT) return json({ success: false, error: 'OTP_SECRET_SALT is not configured.' }, 503);
-
-    const now = Date.now();
-    const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-    const hourWindow = Math.floor(now / (60 * 60 * 1000));
-    const dayWindow = Math.floor(now / (24 * 60 * 60 * 1000));
-    const ipBucket = await sha256(`${env.OTP_SECRET_SALT}:ip:${clientIp}:${hourWindow}`);
-    const phoneBucket = await sha256(`${env.OTP_SECRET_SALT}:phone:${phone}:${dayWindow}`);
-    await env.DB.batch([
-      env.DB.prepare(`
-        INSERT INTO otp_rate_limits (bucket_key, request_count, window_start)
-        VALUES (?, 1, ?)
-        ON CONFLICT(bucket_key) DO UPDATE SET request_count = request_count + 1
-      `).bind(ipBucket, now),
-      env.DB.prepare(`
-        INSERT INTO otp_rate_limits (bucket_key, request_count, window_start)
-        VALUES (?, 1, ?)
-        ON CONFLICT(bucket_key) DO UPDATE SET request_count = request_count + 1
-      `).bind(phoneBucket, now),
-      env.DB.prepare('DELETE FROM otp_rate_limits WHERE window_start < ?').bind(now - 48 * 60 * 60 * 1000)
-    ]);
-    const [ipLimit, phoneLimit] = await Promise.all([
-      env.DB.prepare('SELECT request_count FROM otp_rate_limits WHERE bucket_key = ?').bind(ipBucket).first<{ request_count: number }>(),
-      env.DB.prepare('SELECT request_count FROM otp_rate_limits WHERE bucket_key = ?').bind(phoneBucket).first<{ request_count: number }>()
-    ]);
-    if ((ipLimit?.request_count || 0) > 10 || (phoneLimit?.request_count || 0) > 5) {
-      return json({ success: false, status: 'RATE_LIMITED', message: 'Too many verification requests. Please try again later.' }, 429);
-    }
-
-    const prior = await env.DB.prepare(`
-      SELECT provider, resend_available_at FROM otp_verifications
-      WHERE phone = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1
-    `).bind(phone).first<{ provider: string; resend_available_at: number }>();
-    if (prior && prior.resend_available_at > now) {
-      const cooldownSeconds = Math.ceil((prior.resend_available_at - now) / 1000);
-      return json({ success: false, status: 'COOLDOWN', provider: prior.provider, cooldownSeconds, message: `Please wait ${cooldownSeconds} seconds before requesting another code.` }, 429);
-    }
-
-    const isVerify = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SERVICE_SID);
-    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000);
-    try {
-      const provider = await sendSms(phone, code, env);
-      const id = `otp_${randomHex(16)}`;
-      await env.DB.prepare(`
-        INSERT INTO otp_verifications
-          (id, phone, code_hash, provider, provider_request_id, expires_at, resend_available_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(
-        id,
-        phone,
-        isVerify ? '' : await otpHash(phone, code, env.OTP_SECRET_SALT),
-        provider.provider,
-        provider.requestId,
-        now + OTP_TTL_MS,
-        now + OTP_RESEND_MS,
-        new Date(now).toISOString()
-      ).run();
-      return json({ success: true, status: 'ACCEPTED', provider: provider.provider, message: `Verification code sent to ${phone}.` });
-    } catch (error) {
-      console.error('OTP delivery failed:', error);
-      return json({ success: false, status: 'BLOCKED', provider: 'NONE', message: error instanceof Error ? error.message : 'SMS delivery failed.' }, 503);
-    }
-  }
-
-  if (method === 'POST' && path === '/api/auth/phone/verify-otp') {
-    const phone = normalizePhone(body.phone);
-    const code = typeof body.code === 'string' ? body.code.trim() : '';
-    if (!phone || !/^\d{4,8}$/.test(code)) return json({ success: false, status: 'INVALID_CODE', message: 'Enter a valid phone number and verification code.' }, 400);
-    if (!env.OTP_SECRET_SALT) return json({ success: false, error: 'OTP_SECRET_SALT is not configured.' }, 503);
-
-    const otp = await env.DB.prepare(`
-      SELECT * FROM otp_verifications
-      WHERE phone = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1
-    `).bind(phone).first<{
-      id: string; code_hash: string; provider: string; provider_request_id: string;
-      attempts: number; expires_at: number;
-    }>();
-    if (!otp) return json({ success: false, status: 'NO_ACTIVE_OTP', message: 'Request a new verification code.' }, 400);
-    if (otp.expires_at <= Date.now()) {
-      await env.DB.prepare("UPDATE otp_verifications SET status = 'expired' WHERE id = ?").bind(otp.id).run();
-      return json({ success: false, status: 'EXPIRED', message: 'This verification code has expired.' }, 410);
-    }
-    if (otp.attempts >= OTP_MAX_ATTEMPTS) {
-      await env.DB.prepare("UPDATE otp_verifications SET status = 'exhausted' WHERE id = ?").bind(otp.id).run();
-      return json({ success: false, status: 'EXHAUSTED', message: 'Maximum verification attempts exceeded.' }, 410);
-    }
-
-    let verified = false;
-    if (otp.provider === 'TWILIO_VERIFY' && env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_VERIFY_SERVICE_SID) {
-      const response = await fetch(`https://verify.twilio.com/v2/Services/${env.TWILIO_VERIFY_SERVICE_SID}/VerificationCheck`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}`,
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        body: new URLSearchParams({ To: phone, Code: code })
-      });
-      const data = await response.json() as { status?: string; message?: string };
-      if (!response.ok) return json({ success: false, status: 'INVALID_CODE', message: data.message || 'Code verification failed.' }, 400);
-      verified = data.status === 'approved';
-    } else {
-      const submittedHash = await otpHash(phone, code, env.OTP_SECRET_SALT);
-      verified = timingSafeEqual(submittedHash, otp.code_hash);
-      if (!verified) {
-        const attempts = otp.attempts + 1;
-        await env.DB.prepare(`
-          UPDATE otp_verifications SET attempts = ?, status = ?
-          WHERE id = ?
-        `).bind(attempts, attempts >= OTP_MAX_ATTEMPTS ? 'exhausted' : 'pending', otp.id).run();
-        return json({
-          success: false,
-          status: attempts >= OTP_MAX_ATTEMPTS ? 'EXHAUSTED' : 'INVALID_CODE',
-          attemptsRemaining: Math.max(0, OTP_MAX_ATTEMPTS - attempts),
-          message: attempts >= OTP_MAX_ATTEMPTS ? 'Maximum verification attempts exceeded.' : 'Incorrect verification code.'
-        }, attempts >= OTP_MAX_ATTEMPTS ? 410 : 400);
-      }
-    }
-    if (!verified) return json({ success: false, status: 'INVALID_CODE', message: 'Incorrect verification code.' }, 400);
-
-    await env.DB.prepare("UPDATE otp_verifications SET status = 'verified' WHERE id = ?").bind(otp.id).run();
-    const session = await createCustomerSession(
-      env,
-      phone,
-      typeof body.name === 'string' ? body.name.trim() : undefined,
-      typeof body.email === 'string' ? body.email.trim().toLowerCase() : undefined
-    );
-    return json({
-      success: true,
-      status: 'VERIFIED',
-      message: 'Phone verified successfully.',
-      sessionToken: session.sessionToken,
-      expiresAt: session.expiresAt,
-      tenantId: session.tenantId,
-      userId: session.user.user_id,
-      role: 'CUSTOMER'
-    }, 200, {
-      'Set-Cookie': `hynova_session=${encodeURIComponent(session.sessionToken)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_MS / 1000}`
-    });
-  }
-
   if (method === 'POST' && path === '/api/auth/google/session') {
     const token = getBearerToken(request);
     if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
@@ -715,7 +430,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       WHERE tm.user_id = ? AND tm.tenant_id = ? AND tm.status = 'active' AND t.status = 'active'
     `).bind(auth.user.user_id, tenantId).first<{ role: string }>();
     if (!membership) return json({ success: false, error: 'You are not an active member of that organization.' }, 403);
-    const previousToken = getBearerToken(request) || getCookieToken(request);
+    const previousToken = request.headers.get('x-session-token') || getCookieToken(request);
     if (previousToken) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(previousToken)).run();
     const session = await createSession(env, auth.user.user_id, tenantId);
     return json({ success: true, sessionToken: session.sessionToken, expiresAt: session.expiresAt, tenantId, role: membership.role });

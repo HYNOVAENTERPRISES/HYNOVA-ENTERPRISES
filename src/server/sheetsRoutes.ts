@@ -1,5 +1,4 @@
 import { HynovaDatabase } from './database';
-import { sendPhoneOtp, verifyPhoneOtp, normalizeE164, getAvailableSmsProvider } from './phoneVerification';
 import { Router, Request, Response } from 'express';
 import { 
   serverSheetsStore, 
@@ -20,49 +19,6 @@ import {
 const router = Router();
 
 // ============================================================================
-// REAL PHONE OTP AUTHENTICATION & MULTI-TENANT SESSION ENDPOINTS
-// ============================================================================
-
-// POST /api/sheets/auth/phone/send-otp
-router.post('/auth/phone/send-otp', async (req: Request, res: Response) => {
-  const { phone } = req.body;
-  if (!phone) {
-    return res.status(400).json({ success: false, error: 'Phone number is required.' });
-  }
-
-  const result = await sendPhoneOtp(phone);
-  if (!result.success) {
-    const statusCode = result.status === 'COOLDOWN' ? 429 : result.status === 'BLOCKED' ? 503 : 400;
-    return res.status(statusCode).json(result);
-  }
-  return res.json(result);
-});
-
-// POST /api/sheets/auth/phone/verify-otp
-router.post('/auth/phone/verify-otp', async (req: Request, res: Response) => {
-  const { phone, code } = req.body;
-  if (!phone || !code) {
-    return res.status(400).json({ success: false, error: 'Phone number and verification code are required.' });
-  }
-
-  const result = await verifyPhoneOtp(phone, code);
-  if (!result.success) {
-    const statusCode = (result.status === 'EXHAUSTED' || result.status === 'EXPIRED') ? 410 : 400;
-    return res.status(statusCode).json(result);
-  }
-
-  // Set secure HttpOnly session cookie
-  res.cookie('hynova_session', result.sessionToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-    path: '/'
-  });
-
-  return res.json(result);
-});
-
 // GET /api/sheets/auth/me
 router.get('/auth/me', (req: Request, res: Response) => {
   const auth = extractAuth(req);

@@ -11,6 +11,7 @@ if (!fs.existsSync(DATA_DIR)) {
 const DB_PATH = path.join(DATA_DIR, 'hynova_production.db');
 export const db = new DatabaseSync(DB_PATH);
 
+// Legacy OTP storage is retained for compatibility but unused by Google-only authentication.
 // Initialize Tables and Indexes
 db.exec(`
   PRAGMA journal_mode = WAL;
@@ -364,47 +365,6 @@ export class HynovaDatabase {
 
   public static getJobsByTenant(tenantId: string): any[] {
     return db.prepare('SELECT * FROM jobs WHERE tenant_id = ? ORDER BY created_at DESC').all(tenantId) as any[];
-  }
-
-  // --- PHONE OTP VERIFICATIONS ---
-  public static createOtpRecord(
-    phone: string,
-    codeHash: string,
-    provider: string,
-    providerRequestId: string,
-    expiresAt: number,
-    resendAvailableAt: number
-  ): string {
-    const id = `otp_${crypto.randomBytes(12).toString('hex')}`;
-    const now = new Date().toISOString();
-
-    // Invalidate prior pending codes for this phone
-    db.prepare(`UPDATE otp_verifications SET status = 'superseded' WHERE phone = ? AND status = 'pending'`).run(phone);
-
-    db.prepare(`
-      INSERT INTO otp_verifications (id, phone, code_hash, provider, provider_request_id, attempts, status, expires_at, resend_available_at, created_at)
-      VALUES (?, ?, ?, ?, ?, 0, 'pending', ?, ?, ?)
-    `).run(id, phone, codeHash, provider, providerRequestId, expiresAt, resendAvailableAt, now);
-
-    return id;
-  }
-
-  public static getLatestOtpForPhone(phone: string): any {
-    return db.prepare(`
-      SELECT * FROM otp_verifications 
-      WHERE phone = ? AND status = 'pending'
-      ORDER BY expires_at DESC LIMIT 1
-    `).get(phone);
-  }
-
-  public static incrementOtpAttempts(id: string): number {
-    db.prepare('UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = ?').run(id);
-    const row = db.prepare('SELECT attempts FROM otp_verifications WHERE id = ?').get(id) as any;
-    return row?.attempts || 0;
-  }
-
-  public static markOtpStatus(id: string, status: 'verified' | 'expired' | 'exhausted'): void {
-    db.prepare('UPDATE otp_verifications SET status = ? WHERE id = ?').run(status, id);
   }
 
   // --- DURABILITY & BACKUP CONTROLS ---
