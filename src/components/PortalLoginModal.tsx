@@ -53,6 +53,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
   const [providerChecklist, setProviderChecklist] = useState<string[]>([]);
+  const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   
@@ -99,6 +100,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   // Handle Customer Google 1-Click Login / Register
   const handleGoogleAuth = async () => {
     setIsSubmitting(true);
+    setGoogleAuthError(null);
     try {
       const res = await googleSignIn();
       if (res) {
@@ -109,9 +111,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
       }
     } catch (err) {
       console.error('Google Workspace sign-in error:', err);
-      // Fallback to customer portal
-      onSelectPortal('customer-portal', 'customer');
-      onClose();
+      setGoogleAuthError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -366,6 +366,11 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                   </svg>
                   <span>{customerMode === 'login' ? 'Sign in with Google' : 'Sign up with Google'}</span>
                 </button>
+                {googleAuthError && (
+                  <p role="alert" className="mt-2 text-xs text-rose-700">
+                    {googleAuthError}
+                  </p>
+                )}
               </div>
 
               {/* Divider */}
