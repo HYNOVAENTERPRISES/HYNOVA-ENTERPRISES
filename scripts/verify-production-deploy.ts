@@ -1,8 +1,7 @@
 /**
- * HYNOVA Production Deployment, Live SMS Provider & Database Durability Audit
+ * HYNOVA Production Deployment & Database Durability Audit
  * 
  * Verifies:
- * 1. SMS Provider credentials, live endpoint behavior, honesty when missing (BLOCKED).
  * 2. Database persistence, permissions, WAL status, native VACUUM backup/restore.
  * 3. CORS preflight and cross-origin headers for hynovaenterprises.com.
  * 4. Multi-tenant isolation and account continuity.
@@ -14,7 +13,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { HynovaDatabase, db } from '../src/server/database';
-import { normalizeE164, getAvailableSmsProvider, sendPhoneOtp, verifyPhoneOtp } from '../src/server/phoneVerification';
 import app from '../server';
 
 interface AuditResult {
@@ -39,62 +37,9 @@ function record(category: string, name: string, status: 'PASS' | 'FAIL' | 'BLOCK
 
 async function runProductionDeploymentAudit() {
   console.log('==============================================================================');
-  console.log('HYNOVA PRODUCTION INTEGRATION, SMS DELIVERY & ARCHITECTURE VERIFICATION AUDIT');
+  console.log('HYNOVA PRODUCTION INTEGRATION & ARCHITECTURE VERIFICATION AUDIT');
   console.log('==============================================================================\n');
 
-  // -------------------------------------------------------------------------
-  // SECTION 1: SMS PROVIDER & LIVE DELIVERY AUDIT
-  // -------------------------------------------------------------------------
-  console.log('--- SECTION 1: SMS PROVIDER CONFIGURATION & LIVE DELIVERY FLOW ---');
-
-  const providerInfo = getAvailableSmsProvider();
-  console.log(`Detected Provider Status: ${providerInfo.name} (${providerInfo.details})`);
-
-  // Test Phone Normalization
-  const kenyaTestPhone = '0727 547 310';
-  const norm = normalizeE164(kenyaTestPhone);
-  assert.strictEqual(norm.valid, true);
-  assert.strictEqual(norm.normalized, '+254727547310');
-  record('SMS Provider', 'E.164 Phone Normalization (Kenya local 07xx to +254)', 'PASS', 
-    `Normalized '${kenyaTestPhone}' -> '${norm.normalized}' without hardcoded phone`, { normalized: norm.normalized });
-
-  // Test Live Request without Test Mode to evaluate real production status
-  const originalEnvTest = process.env.HYNOVA_TEST_MODE;
-  const originalNodeEnv = process.env.NODE_ENV;
-  delete process.env.HYNOVA_TEST_MODE;
-  process.env.NODE_ENV = 'production';
-
-  const liveProdProvider = getAvailableSmsProvider();
-  if (!liveProdProvider.configured || liveProdProvider.name === 'NONE') {
-    // Expected when user has not yet populated secrets
-    const prodSendResult = await sendPhoneOtp(norm.normalized!);
-    assert.strictEqual(prodSendResult.success, false);
-    assert.strictEqual(prodSendResult.status, 'BLOCKED');
-    assert.strictEqual((prodSendResult as any).otpCode, undefined, 'Plaintext code must NEVER be returned');
-    assert.ok(prodSendResult.checklist && prodSendResult.checklist.length > 0, 'Checklist must be provided');
-
-    record('SMS Provider', 'Live SMS Gateway Credential Check', 'BLOCKED',
-      'No third-party SMS provider credentials (Twilio / Africa\'s Talking) configured in production environment. System safely blocks delivery and issues setup checklist rather than falling back to simulation.',
-      { status: prodSendResult.status, checklist: prodSendResult.checklist });
-  } else {
-    // If credentials were provided
-    try {
-      const prodSendResult = await sendPhoneOtp(norm.normalized!);
-      if (prodSendResult.success) {
-        record('SMS Provider', `Live SMS Gateway Dispatch (${liveProdProvider.name})`, 'PASS',
-          `Gateway accepted verification request with provider ID: ${prodSendResult.providerRequestId}`,
-          { provider: prodSendResult.provider, requestId: prodSendResult.providerRequestId });
-      } else {
-        record('SMS Provider', `Live SMS Gateway Dispatch (${liveProdProvider.name})`, 'BLOCKED',
-          `Gateway rejected request: ${prodSendResult.message}`, { error: prodSendResult.message });
-      }
-    } catch (err: any) {
-      record('SMS Provider', `Live SMS Gateway Dispatch (${liveProdProvider.name})`, 'BLOCKED',
-        `Exception connecting to live gateway: ${err.message}`, { error: err.message });
-    }
-  }
-
-  // Restore test mode for local adversarial cycle
   process.env.HYNOVA_TEST_MODE = 'true';
   process.env.NODE_ENV = 'test';
 
@@ -179,7 +124,7 @@ async function runProductionDeploymentAudit() {
   };
 
   // Test CORS preflight from hynovaenterprises.com
-  const preflightRes = await makeRequest('OPTIONS', '/api/auth/phone/send-otp', {
+  const preflightRes = await makeRequest('OPTIONS', '/api/auth/google/session', {
     'Origin': 'https://hynovaenterprises.com',
     'Access-Control-Request-Method': 'POST',
     'Access-Control-Request-Headers': 'Content-Type, Authorization, x-session-token'
@@ -191,17 +136,6 @@ async function runProductionDeploymentAudit() {
   record('Hosting Architecture', 'CORS Preflight (OPTIONS) for hynovaenterprises.com', 'PASS',
     'Preflight correctly returns 204 with Access-Control-Allow-Origin: https://hynovaenterprises.com and Credentials: true',
     { status: preflightRes.status, allowOrigin: preflightRes.headers['access-control-allow-origin'] });
-
-  // Test Cross-Origin Live API Call with Credentials
-  const sendRes = await makeRequest('POST', '/api/auth/phone/send-otp', {
-    'Origin': 'https://hynovaenterprises.com'
-  }, { phone: '+254727547310' });
-
-  assert.strictEqual(sendRes.headers['access-control-allow-origin'], 'https://hynovaenterprises.com');
-  assert.strictEqual(sendRes.headers['access-control-allow-credentials'], 'true');
-  record('Hosting Architecture', 'CORS Header Reflection on Actual POST Request', 'PASS',
-    'Cross-origin POST request successfully returned CORS access headers for GitHub Pages origin',
-    { status: sendRes.status, allowOrigin: sendRes.headers['access-control-allow-origin'] });
 
   // -------------------------------------------------------------------------
   // SECTION 4: GITHUB PAGES DEPLOYMENT COMPATIBILITY AUDIT

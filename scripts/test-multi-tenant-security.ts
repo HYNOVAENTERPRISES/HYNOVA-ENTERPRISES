@@ -1,110 +1,17 @@
 import assert from 'node:assert';
 import { HynovaDatabase } from '../src/server/database';
-import { normalizeE164, sendPhoneOtp, verifyPhoneOtp } from '../src/server/phoneVerification';
 
 async function runSecurityTestSuite() {
   console.log('===============================================================');
-  console.log('HYNOVA ENTERPRISES — MULTI-TENANT & PHONE SECURITY AUDIT SUITE');
+  console.log('HYNOVA ENTERPRISES — MULTI-TENANT SECURITY AUDIT SUITE');
   console.log('===============================================================');
 
   process.env.HYNOVA_TEST_MODE = 'true';
 
   // -------------------------------------------------------------------------
-  // TEST SECTION 1: E.164 PHONE NORMALIZATION
+  // TEST SECTION 1: MULTI-TENANT ISOLATION & IDOR ATTACK RESISTANCE
   // -------------------------------------------------------------------------
-  console.log('\n--- 1. E.164 PHONE NORMALIZATION & VALIDATION ---');
-  
-  const kenya07 = normalizeE164('0727 547 310');
-  assert.strictEqual(kenya07.valid, true);
-  assert.strictEqual(kenya07.normalized, '+254727547310');
-  console.log('[PASS] Kenyan 07xx Format Normalized:', kenya07.normalized);
-
-  const kenya01 = normalizeE164('0110 123 456');
-  assert.strictEqual(kenya01.valid, true);
-  assert.strictEqual(kenya01.normalized, '+254110123456');
-  console.log('[PASS] Kenyan 01xx Format Normalized:', kenya01.normalized);
-
-  const international = normalizeE164('+1 415 555 2671');
-  assert.strictEqual(international.valid, true);
-  assert.strictEqual(international.normalized, '+14155552671');
-  console.log('[PASS] International E.164 Validated:', international.normalized);
-
-  const invalidJunk = normalizeE164('not-a-number');
-  assert.strictEqual(invalidJunk.valid, false);
-  console.log('[PASS] Invalid Phone Format Correctly Rejected');
-
-  const invalidShort = normalizeE164('+254');
-  assert.strictEqual(invalidShort.valid, false);
-  console.log('[PASS] Truncated Phone Number Correctly Rejected');
-
-  // -------------------------------------------------------------------------
-  // TEST SECTION 2: LIVE PHONE OTP LIFECYCLE, RATE LIMITS & REPLAY GUARDS
-  // -------------------------------------------------------------------------
-  console.log('\n--- 2. PHONE OTP LIFECYCLE, SECRECY & REPLAY ATTACK DEFENSE ---');
-  const testPhone = '+254799000111';
-
-  // 1. Dispatch OTP
-  const sendRes = await sendPhoneOtp(testPhone);
-  assert.strictEqual(sendRes.success, true);
-  assert.strictEqual(sendRes.status, 'ACCEPTED');
-  assert.strictEqual((sendRes as any).otpCode, undefined, 'CRITICAL: Plain text OTP is NEVER returned in response');
-  console.log('[PASS] OTP Request Accepted without Leaking Plaintext Code');
-
-  // Verify DB does not store plaintext code
-  const otpRow = HynovaDatabase.getLatestOtpForPhone(testPhone);
-  assert.ok(otpRow, 'OTP record exists in database');
-  assert.ok(otpRow.code_hash && otpRow.code_hash.length === 64, 'Stored as 64-character SHA-256 hash');
-  console.log('[PASS] Database Stores Only SHA-256 Hash of Verification Code');
-
-  // 2. Cooldown Enforcement: Requesting again immediately must fail with 429 COOLDOWN
-  const immediateResend = await sendPhoneOtp(testPhone);
-  assert.strictEqual(immediateResend.success, false);
-  assert.strictEqual(immediateResend.status, 'COOLDOWN');
-  assert.ok(immediateResend.cooldownSeconds && immediateResend.cooldownSeconds > 0);
-  console.log('[PASS] Resend Cooldown Enforced (Blocked for ' + immediateResend.cooldownSeconds + 's)');
-
-  // 3. Rejection of Hardcoded / Simulated Code
-  const fakeCodeRes = await verifyPhoneOtp(testPhone, '749210');
-  assert.strictEqual(fakeCodeRes.success, false);
-  assert.strictEqual(fakeCodeRes.status, 'INVALID_CODE');
-  console.log('[PASS] Legacy / Simulated Code (749210) Rejected');
-
-  // 4. Test Verification with the actual generated code
-  const generatedCode = (global as any).__LAST_TEST_OTP?.otpCode;
-  assert.ok(generatedCode, 'Captured test OTP from test harness memory');
-
-  const verifyRes = await verifyPhoneOtp(testPhone, generatedCode);
-  assert.strictEqual(verifyRes.success, true);
-  assert.strictEqual(verifyRes.status, 'VERIFIED');
-  assert.ok(verifyRes.sessionToken, 'Cryptographic session token issued');
-  assert.ok(verifyRes.tenantId, 'Tenant ID allocated');
-  assert.ok(verifyRes.userId, 'User ID allocated');
-  console.log('[PASS] Valid OTP Successfully Verified. Session Issued:', {
-    tenantId: verifyRes.tenantId,
-    userId: verifyRes.userId
-  });
-
-  // 5. Replay Attack Defense: Using the same code again MUST fail
-  const replayRes = await verifyPhoneOtp(testPhone, generatedCode);
-  assert.strictEqual(replayRes.success, false);
-  console.log('[PASS] Replay Attack Blocked: Code Cannot Be Re-used');
-
-  // 6. Max Attempts Defense
-  const brutePhone = '+254799000222';
-  // Force resend timestamp in DB
-  await sendPhoneOtp(brutePhone);
-  const bad1 = await verifyPhoneOtp(brutePhone, '000001');
-  assert.strictEqual(bad1.attemptsRemaining, 2);
-  const bad2 = await verifyPhoneOtp(brutePhone, '000002');
-  assert.strictEqual(bad2.attemptsRemaining, 1);
-  const bad3 = await verifyPhoneOtp(brutePhone, '000003');
-  assert.strictEqual(bad3.status, 'EXHAUSTED');
-  console.log('[PASS] Brute-force Throttling: Code Exhausted After 3 Failed Attempts');
-
-  // -------------------------------------------------------------------------
-  // TEST SECTION 3: MULTI-TENANT ISOLATION & IDOR ATTACK RESISTANCE
-  // -------------------------------------------------------------------------
-  console.log('\n--- 3. MULTI-TENANT ISOLATION & ZERO-TRUST AUTHORIZATION ---');
+  console.log('\n--- 1. MULTI-TENANT ISOLATION & ZERO-TRUST AUTHORIZATION ---');
 
   // Create Customer A
   const tenantA = HynovaDatabase.getOrCreateTenantForPhone('+254700000001', 'Alice Mutua', 'alice@example.com');
