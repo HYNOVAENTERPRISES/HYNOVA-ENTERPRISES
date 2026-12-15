@@ -6,25 +6,23 @@ Production Pages is reported deployed and healthy at commit `53e984a`. Authentic
 
 The Pages preflight requires exactly `DB`, `FIREBASE_PROJECT_ID`, `PLATFORM_ADMIN_UIDS`, and `PLATFORM_ORGANIZATION_ID`. Missing a required value returns HTTP 503 before API dispatch.
 
-| Name | Secret? | Environments | Consumed in code |
+| Name | Secret? | Environments | Code reads (file:line) |
 | --- | --- | --- | --- |
-| `DB` | No; D1 binding | Preview and Production | `functions/api/[[path]].ts`:22 |
-| `FIREBASE_PROJECT_ID` | No; project identifier | Preview and Production | `functions/api/[[path]].ts`:23 Firebase issuer/audience verification |
-| `PLATFORM_ADMIN_UIDS` | No; sensitive owner-provided allowlist | Production; Preview if admin routes are used | `functions/api/[[path]].ts`:24 platform authorization |
-| `PLATFORM_ORGANIZATION_ID` | No; tenant identifier | Preview and Production | `functions/api/[[path]].ts`:25 organization lookup |
-| `GEMINI_API_KEY` | Yes | Optional Preview/Production AI | `functions/api/[[path]].ts`:26 AI integration |
-| `GEMINI_MODEL` | No | Optional Preview/Production override | `functions/api/[[path]].ts`:27 model selection |
-| `VITE_API_BASE_URL` | No | Build-time; usually empty on Pages | `src/services/apiConfig.ts:8-9` |
-| `VITE_GOOGLE_MAPS_API_KEY` | Public browser key; restrict it | Client build when Maps is enabled | Vite client configuration |
-| `APP_URL` | No | Legacy Node only | `.env.example` |
-| `DATABASE_URL` | Yes | Legacy Node only | `.env.example` |
-| `NODE_ENV` | No | Local/CI and legacy Node | `server.ts:77,738,757` |
-| `HYNOVA_TEST_MODE` | No | Tests only | Test scripts |
-| `DISABLE_HMR` | No | Local development only | `vite.config.ts:16-20` |
-| `PRODUCTION_SMOKE_BASE_URL` | No | GitHub Actions smoke | `scripts/smoke-production.ts:1-4` |
-| `PRODUCTION_SMOKE_FIREBASE_ID_TOKEN` | Yes; short-lived token | Optional authenticated GitHub smoke | `scripts/smoke-production.ts` |
-| `PRODUCTION_SMOKE_SESSION_TOKEN` | Yes; short-lived session token | Optional authenticated GitHub smoke | `scripts/smoke-production.ts` |
-| `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` | No | GitHub Actions smoke | `scripts/smoke-production.ts` |
+| `DB` | No; D1 binding | Preview and Production | `functions/api/[[path]].ts:22,39` |
+| `FIREBASE_PROJECT_ID` | No; project identifier | Preview and Production | `functions/api/[[path]].ts:23,40,155,182-183` |
+| `PLATFORM_ADMIN_UIDS` | No; sensitive owner-provided UID allowlist | Production; Preview when admin routes are used | `functions/api/[[path]].ts:24,41,138` |
+| `PLATFORM_ORGANIZATION_ID` | No; tenant identifier | Preview and Production | `functions/api/[[path]].ts:25,42,339` |
+| `GEMINI_API_KEY` | Yes | Optional AI feature in either environment | `functions/api/[[path]].ts:26,633,639`; legacy `server.ts:261,264` |
+| `GEMINI_MODEL` | No | Optional override in either environment | `functions/api/[[path]].ts:27,639` |
+| `VITE_API_BASE_URL` | No | Build-time; empty for same-origin Pages | `src/services/apiConfig.ts:8-9` |
+| `VITE_GOOGLE_MAPS_API_KEY` | Public browser key; restrict it | Build-time when Maps is enabled | `src/components/AdminLocationMapTab.tsx:248`, `src/components/GoogleMapsLocationPicker.tsx:158`; `.github/workflows/deploy.yml:35` |
+| `NODE_ENV` | No | Local/CI and legacy Node | `server.ts:710,729`; `scripts/verify-production-deploy.ts:44` |
+| `HYNOVA_TEST_MODE` | No | Tests only | `server.ts:729`; `scripts/test-multi-tenant-security.ts:9`; `scripts/verify-production-deploy.ts:43` |
+| `DISABLE_HMR` | No | Local development only | `vite.config.ts:18,20` |
+| `PRODUCTION_SMOKE_BASE_URL` | No | GitHub Actions smoke | `scripts/smoke-production.ts:1` |
+| `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` | No | GitHub Actions smoke | `scripts/smoke-production.ts:2` |
+| `PRODUCTION_SMOKE_FIREBASE_ID_TOKEN` | Yes; short-lived token | Optional authenticated GitHub smoke | `scripts/smoke-production.ts:8` |
+| `PRODUCTION_SMOKE_SESSION_TOKEN` | Yes; short-lived session token | Optional authenticated GitHub smoke | `scripts/smoke-production.ts:9` |
 
 `OTP_SECRET_SALT` was used only for OTP-code hashes and OTP rate-limit buckets. Session tokens use an independent SHA-256 hash. The runtime no longer reads the salt. Remove the obsolete `OTP_SECRET_SALT` setting from Cloudflare Pages Production manually after this change is approved. 
 
