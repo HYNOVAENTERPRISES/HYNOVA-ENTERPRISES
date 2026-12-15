@@ -438,7 +438,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 
   if (method === 'POST' && path === '/api/auth/logout') {
     const tokens = new Set<string>();
-    for (const token of [getBearerToken(request), getCookieToken(request)]) {
+    for (const token of [request.headers.get('x-session-token'), getCookieToken(request)]) {
       if (token && token.split('.').length !== 3) tokens.add(token);
     }
     for (const token of tokens) {

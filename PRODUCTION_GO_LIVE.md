@@ -8,25 +8,25 @@ The Pages preflight requires exactly `DB`, `FIREBASE_PROJECT_ID`, `PLATFORM_ADMI
 
 | Name | Secret? | Environments | Consumed in code |
 | --- | --- | --- | --- |
-| `DB` | No; D1 binding | Preview and Production | `functions/api/[[path]].ts` |
-| `FIREBASE_PROJECT_ID` | No; project identifier | Preview and Production | `functions/api/[[path]].ts` Firebase issuer/audience verification |
-| `PLATFORM_ADMIN_UIDS` | No; sensitive owner-provided allowlist | Production; Preview if admin routes are used | `functions/api/[[path]].ts` platform authorization |
-| `PLATFORM_ORGANIZATION_ID` | No; tenant identifier | Preview and Production | `functions/api/[[path]].ts` organization lookup |
-| `GEMINI_API_KEY` | Yes | Optional Preview/Production AI | `functions/api/[[path]].ts` AI integration |
-| `GEMINI_MODEL` | No | Optional Preview/Production override | `functions/api/[[path]].ts` model selection |
-| `VITE_API_BASE_URL` | No | Build-time; usually empty on Pages | `src/services/apiConfig.ts` |
+| `DB` | No; D1 binding | Preview and Production | `functions/api/[[path]].ts`:22 |
+| `FIREBASE_PROJECT_ID` | No; project identifier | Preview and Production | `functions/api/[[path]].ts`:23 Firebase issuer/audience verification |
+| `PLATFORM_ADMIN_UIDS` | No; sensitive owner-provided allowlist | Production; Preview if admin routes are used | `functions/api/[[path]].ts`:24 platform authorization |
+| `PLATFORM_ORGANIZATION_ID` | No; tenant identifier | Preview and Production | `functions/api/[[path]].ts`:25 organization lookup |
+| `GEMINI_API_KEY` | Yes | Optional Preview/Production AI | `functions/api/[[path]].ts`:26 AI integration |
+| `GEMINI_MODEL` | No | Optional Preview/Production override | `functions/api/[[path]].ts`:27 model selection |
+| `VITE_API_BASE_URL` | No | Build-time; usually empty on Pages | `src/services/apiConfig.ts:8-9` |
 | `VITE_GOOGLE_MAPS_API_KEY` | Public browser key; restrict it | Client build when Maps is enabled | Vite client configuration |
 | `APP_URL` | No | Legacy Node only | `.env.example` |
 | `DATABASE_URL` | Yes | Legacy Node only | `.env.example` |
-| `NODE_ENV` | No | Local/CI and legacy Node | `server.ts` |
+| `NODE_ENV` | No | Local/CI and legacy Node | `server.ts:77,738,757` |
 | `HYNOVA_TEST_MODE` | No | Tests only | Test scripts |
-| `DISABLE_HMR` | No | Local development only | `vite.config.ts` |
-| `PRODUCTION_SMOKE_BASE_URL` | No | GitHub Actions smoke | `scripts/smoke-production.ts` |
+| `DISABLE_HMR` | No | Local development only | `vite.config.ts:16-20` |
+| `PRODUCTION_SMOKE_BASE_URL` | No | GitHub Actions smoke | `scripts/smoke-production.ts:1-4` |
 | `PRODUCTION_SMOKE_FIREBASE_ID_TOKEN` | Yes; short-lived token | Optional authenticated GitHub smoke | `scripts/smoke-production.ts` |
 | `PRODUCTION_SMOKE_SESSION_TOKEN` | Yes; short-lived session token | Optional authenticated GitHub smoke | `scripts/smoke-production.ts` |
 | `PRODUCTION_SMOKE_EXPECTED_TENANT_ID` | No | GitHub Actions smoke | `scripts/smoke-production.ts` |
 
-`OTP_SECRET_SALT` was used only for OTP-code hashes and OTP rate-limit buckets. Session tokens use an independent SHA-256 hash. The runtime no longer reads the salt. Remove the obsolete `OTP_SECRET_SALT` setting from Cloudflare Pages Production manually after this change is approved. The SMS provider variables are no longer used by authentication or required by runtime preflight.
+`OTP_SECRET_SALT` was used only for OTP-code hashes and OTP rate-limit buckets. Session tokens use an independent SHA-256 hash. The runtime no longer reads the salt. Remove the obsolete `OTP_SECRET_SALT` setting from Cloudflare Pages Production manually after this change is approved. 
 
 The Firebase web config, including the Firebase Web API key, is public client configuration. Restrict that key in Google Cloud Console with HTTP-referrer restrictions and Identity Toolkit API restrictions.
 
@@ -37,7 +37,7 @@ Before using Firestore or Firebase Storage data, verify that Firebase Security R
 For a new production database, run these exact commands in order. Database `hynova-enterprises-production` was reported already created and migration 0001 already applied, so do not repeat those steps against the existing database.
 
 1. `npx wrangler d1 create hynova-enterprises-production`
-2. `npx wrangler d1 migrations apply hynova-enterprises-production --remote --env production` — apply `0001_cloudflare_multitenancy.sql`
+2. `npx wrangler d1 execute hynova-enterprises-production --remote --env production --file=migrations/0001_cloudflare_multitenancy.sql`
 3. `npx wrangler d1 execute hynova-enterprises-production --remote --env production --file=migrations/0002_seed_platform_organization.sql`
 
 For a newly created database, set its returned ID in `wrangler.jsonc` before deploying. Migration 0002 is idempotent. Its stable inserted `tenant_id` is the value to set as `PLATFORM_ORGANIZATION_ID`. Do not invent `PLATFORM_ADMIN_UIDS` or an organization ID.

@@ -44,6 +44,7 @@ async function runTestSuite() {
   assert(preflightResponse.status === 503, 'Pages preflight returns HTTP 503 when required runtime settings are missing');
   assert(
     preflightBody.error === 'Required runtime configuration is missing.'
+      && preflightBody.missing?.length === missingRequiredSettings.length
       && missingRequiredSettings.every((setting) => preflightBody.missing?.includes(setting)),
     'Pages preflight names every missing required production setting'
   );
