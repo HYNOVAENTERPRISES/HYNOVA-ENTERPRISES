@@ -23,6 +23,8 @@ jobs:
         run: npm run build:pages
       - name: D1 migration constraints
         run: python3 scripts/test_paystack_schema.py
+      - name: Strict customer recommendation scope
+        run: npx tsx scripts/test-recommendation-scope.ts
       - name: Production readiness suite
         run: npx tsx scripts/verify-production-readiness.ts
         env:
