@@ -21,6 +21,8 @@ jobs:
         run: npm run lint
       - name: Cloudflare Pages build
         run: npm run build:pages
+      - name: D1 migration constraints
+        run: python3 scripts/test_paystack_schema.py
       - name: Production readiness suite
         run: npx tsx scripts/verify-production-readiness.ts
         env:
