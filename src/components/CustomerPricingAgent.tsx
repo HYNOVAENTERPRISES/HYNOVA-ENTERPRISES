@@ -23,11 +23,11 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     if(service==='CCTV & security'){
       if(kind==='cctv'){
         const key=property==='Home / bungalow'?'analog': 'ip4';
-        const actualKey=key==='analog'?(kind==='cctv'?'analog':'analog'):key;
+        const actualKey=key;
         base=cctv[actualKey][count]||0; label=`${count}-camera ${packageNames[actualKey]} package`;
         notes.push('Includes equipment, cabling, installation and labour as stated in the HYNOVA package guide.');
         if(difficult){base+=count*500;notes.push('Difficult-site allowance: KES 500 per camera.');}
-        if(count===16 && (actualKey==='ip4'||actualKey==='ip2'||actualKey==='ipColor')) notes.push('4TB storage included in the 16-camera tier.');
+        if(count===16 && actualKey==='ip4') notes.push('4TB storage included in the 16-camera tier.');
       } else if(kind==='razor'||kind==='fence'||kind==='combined'){
         const plot=property==='50 by 100 plot'?1:0;
         const table:any={razor:[[31500,38500,49000],[42000,52000,67000]],fence:[[82000],[95000]],combined:[[113500,120500,131000],[137000,147000,162000]]};
