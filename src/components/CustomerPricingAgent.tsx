@@ -20,7 +20,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
   const [transport,setTransport]=useState(false);
   const [plotSize,setPlotSize]=useState('50 × 100 ft (commonly called an eighth)'); const [customWidth,setCustomWidth]=useState(50); const [customDepth,setCustomDepth]=useState(100);
-  const [workDays]=useState(1); const [digitalService,setDigitalService]=useState('gbp');
+  const [workDays]=useState(1); const [addWebsite,setAddWebsite]=useState(false); const [addGoogleProfile,setAddGoogleProfile]=useState(false);
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')){
@@ -47,9 +47,10 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       const prices:any={essential:35000,home:331000,large:378000};
       base=prices[solar]||0; label=`Solar power — ${solar==='essential'?'Essential backup':solar}`;
       notes.push('Includes equipment and labour; transport is quoted separately. Final system size is confirmed after appliance/load assessment.');
-    } else if(['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service)) {
-      if(digitalService==='gbp'){base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup & optimisation';notes.push(GOOGLE_BUSINESS_PROFILE.note);}
-      else {label='Remote specialist project — scope assessment';notes.push('HYNOVA will assess the work required and provide a fixed project price. Internal specialist time and technician costs are not displayed to customers.');}
+    } else if(service==='Google Business Profile setup') {
+      base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup';notes.push(GOOGLE_BUSINESS_PROFILE.note);
+    } else if(service==='Website design and development') {
+      label='Website design and development — scope assessment';notes.push('Website pricing and delivery are confirmed after agreeing the required pages, features, content and integrations.');
     } else {
       const lower=service.toLowerCase(); const skill=lower.includes('plumb')?'plumber':lower.includes('electrical')?'electrician':null;
       if(skill){const internalDayCost=INTERNAL_TRADE_COST_BASELINES[skill];base=Math.round(internalDayCost*workDays*(1+HYNOVA_MODELLING_MARGIN));label=service+' — estimated service price';notes.push('Planning estimate for a straightforward one-day visit. Materials, parts, access equipment, transport and complex work are assessed separately; HYNOVA confirms the fixed scope after review.');}
@@ -57,15 +58,19 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       label='Manual technical assessment'; notes.push('No approved HYNOVA package or reliable market unit rate is configured for this category yet. HYNOVA will prepare a scoped quotation without adding unrelated services.');
       }
     }
+    const addonWebsite=service==='Google Business Profile setup' && addWebsite;
+    const addonGoogle=service==='Website design and development' && addGoogleProfile;
+    if(addonWebsite) notes.push('Website design and development added as an optional add-on; HYNOVA will scope and price it separately.');
+    if(addonGoogle){base+=GOOGLE_BUSINESS_PROFILE.listPrice;label='Website design and development + Google Business Profile setup';notes.push('Google Business Profile add-on: KES 20,000 before VAT.');}
     const transportCost=transport?1000:0;
     const subtotal=base+transportCost;
-    const delivery = service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') ? (kind==='razor'||kind==='fence'||kind==='combined'?'2–4 working days':'1–2 working days') : service.toLowerCase().includes('solar') ? '2–3 working days' : service.toLowerCase().includes('intercom') || service.toLowerCase().includes('gate') ? '1–2 working days' : service.toLowerCase().includes('plumb') || service.toLowerCase().includes('electrical') ? '1–3 working days for straightforward work' : service.toLowerCase().includes('digital') || service.toLowerCase().includes('website') ? '3–5 working days for a defined small project' : 'Confirmed after scope review';
+    const delivery = service.toLowerCase().includes('cctv') ? '1–2 working days' : service.toLowerCase().includes('fenc') || service.toLowerCase().includes('razor') ? '2–4 working days' : service.toLowerCase().includes('solar') ? '2–3 working days' : service.toLowerCase().includes('intercom') || service.toLowerCase().includes('gate') || service.toLowerCase().includes('biometric') ? '1–2 working days' : service.toLowerCase().includes('website') || service.toLowerCase().includes('google business') ? 'Confirmed after scope review' : service.toLowerCase().includes('network') ? '1–3 working days after site assessment' : 'Confirmed after scope review';
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,delivery,notes};
-  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,workDays ]);
-  const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service) || ['plumb','electrical'].some(k=>service.toLowerCase().includes(k));
-  React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Total including VAT: ${money(result.total)}`,`Estimated delivery / installation: ${result.delivery}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
+  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,addWebsite,addGoogleProfile,workDays ]);
+  const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || service==='Google Business Profile setup' || service==='Website design and development' || service==='Structured network cabling';
+  React.useEffect(()=>{ if(supported) onQuote([`Service: ${result.label || service}`,...(result.base>0?[`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Total including VAT: ${money(result.total)}`]:['Price: HYNOVA to confirm after scope assessment']),`Estimated delivery: ${result.delivery}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote,service]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
     <p className="mt-1 text-xs text-[#716769]">Answer the questions for the service you selected. Prices use the attached HYNOVA schedule; final scope is confirmed by survey.</p>
@@ -91,12 +96,8 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={intercom} onChange={e=>setIntercom(e.target.value)}><option value="home">Single home — KES 21,000</option><option value="office">Office — KES 27,000</option><option value="apartment">Apartment gate — KES 82,000</option><option value="multi">Multi-unit apartment</option><option value="institution">Institution — KES 97,500</option></select></label>
         {intercom==='multi' && <label className="text-xs font-semibold">Number of units (up to 15)<input className="mt-1 w-full rounded-lg border p-3 text-sm" type="number" min="1" max="15" value={units} onChange={e=>setUnits(Math.min(15,Math.max(1,Number(e.target.value)||1)))}/></label>}</>}
     </div>}
-    {['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service) && <div className="mt-4 grid gap-3 sm:grid-cols-2">
-      <label className="text-xs font-semibold">Digital service
-        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={digitalService} onChange={e=>setDigitalService(e.target.value)}>
-          <option value="gbp">Google Business Profile setup</option><option value="seo">SEO / local search project</option><option value="website">Website configuration / fixes</option><option value="marketing">Digital marketing setup</option><option value="software">Software / platform configuration</option><option value="remote-support">Remote technical assistance</option>
-        </select></label>
-      {digitalService==='gbp' ? <p className="text-xs text-[#716769]">Standard one-off price: KES 20,000 before VAT. VAT is added in the total below. HYNOVA may discuss a negotiated price or include this setup as an approved quotation perk.</p> : <p className="text-xs text-[#716769] sm:col-span-2">Tell us what you need in the next step. HYNOVA will assess the scope and provide a fixed project price and delivery estimate. Internal specialist hours and technician costs are never shown to customers.</p>}
+    {(service==='Google Business Profile setup' || service==='Website design and development') && <div className="mt-4 grid gap-3 rounded-xl border border-[#e8e2e2] bg-white p-4">
+      {service==='Google Business Profile setup' ? <><p className="text-xs text-[#716769]">Standard one-off price: KES 20,000 before VAT. VAT is added below.</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={addWebsite} onChange={e=>setAddWebsite(e.target.checked)} className="mt-0.5"/><span><strong>Add website design and development</strong><span className="block text-xs text-[#716769]">Optional add-on. HYNOVA will confirm the website scope, price and delivery time separately.</span></span></label></> : <><p className="text-xs text-[#716769]">Website requirements, price and delivery time are confirmed after scope assessment.</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={addGoogleProfile} onChange={e=>setAddGoogleProfile(e.target.checked)} className="mt-0.5"/><span><strong>Add Google Business Profile setup</strong><span className="block text-xs text-[#716769]">Optional add-on: KES 20,000 before VAT.</span></span></label></>}
     </div>}
     {(service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && <label className="mt-4 block text-xs font-semibold">What best describes your need?
       <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={solar} onChange={e=>setSolar(e.target.value)}><option value="essential">Essential backup — KES 35,000</option><option value="home">Home — KES 331,000</option><option value="large">Large — KES 378,000</option></select></label>}
