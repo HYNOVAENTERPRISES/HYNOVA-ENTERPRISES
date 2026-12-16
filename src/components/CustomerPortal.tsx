@@ -100,18 +100,46 @@ export const CustomerPortal: React.FC<CustomerPortalProps> = ({
   const startInvoicePayment = async (invoiceId: string, type: 'deposit' | 'balance') => {
     setPaymentBusyId(invoiceId);
     setPaymentMessage('');
-    try {
+    const initialize = async () => {
       const response = await fetch(getApiUrl(`/api/customer/invoices/${encodeURIComponent(invoiceId)}/payments`), {
         method: 'POST', credentials: 'include',
         headers: { ...(await getAuthHeaders()), 'Content-Type': 'application/json' },
         body: JSON.stringify({ type })
       });
-      const result = await response.json() as { success?: boolean; authorizationUrl?: string; error?: string };
-      if (!response.ok || !result.success || !result.authorizationUrl) throw new Error(result.error || 'Could not start Paystack checkout.');
+      const result = await response.json() as {
+        success?: boolean; authorizationUrl?: string; reference?: string; status?: string;
+        retryAllowed?: boolean; error?: string;
+      };
+      if (!response.ok || !result.success) throw new Error(result.error || 'Could not start Paystack checkout.');
+      return result;
+    };
+    try {
+      let result = await initialize();
+      if (result.retryAllowed) result = await initialize();
+      if (result.status === 'success') {
+        const response = await fetch(getApiUrl('/api/customer/invoices'), {
+          headers: await getAuthHeaders(), credentials: 'include'
+        });
+        const refreshed = await response.json() as { success?: boolean; invoices?: typeof invoices };
+        if (response.ok && refreshed.success) setInvoices(refreshed.invoices || []);
+        setPaymentMessage('Payment was confirmed with Paystack. Invoice status refreshed.');
+        setPaymentBusyId(null);
+        return;
+      }
+      if (!result.authorizationUrl) throw new Error('Paystack checkout is not available yet. Retry in a moment.');
       window.location.assign(result.authorizationUrl);
     } catch (error) {
       setPaymentMessage(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
       setPaymentBusyId(null);
+      try {
+        const response = await fetch(getApiUrl('/api/customer/invoices'), {
+          headers: await getAuthHeaders(), credentials: 'include'
+        });
+        const refreshed = await response.json() as { success?: boolean; invoices?: typeof invoices };
+        if (response.ok && refreshed.success) setInvoices(refreshed.invoices || []);
+      } catch {
+        // Keep the payment error visible if invoice refresh is temporarily unavailable.
+      }
     }
   };
 
