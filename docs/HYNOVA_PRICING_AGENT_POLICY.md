@@ -22,21 +22,21 @@ Kenya property market references commonly advertise 50×100 ft as an eighth-acre
 
 The customer interface must never disclose technician pay, internal hourly rates, internal day-rate assumptions or the calculation of HYNOVA's margin. For scoped work, use a private internal cost model and present only a fixed customer estimate, VAT and a realistic delivery/installation window. Specialist hours and effective hourly cost are determined by the actual scope, not exposed as customer inputs.
 
-Recommended internal planning baselines (KES/day) are electrician 2,000, plumber 1,800 and solar installer 3,000. These are starting cost-model inputs, not promised technician compensation. They are triangulated against JengaCost's Kenya construction labour typical rates (electrician 1,800, plumber 1,800, skilled mason 1,500, carpenter 1,500, painter 1,300) and broader Bildfie trade ranges. Apply the approved 26% modelling margin to cost-based work, then add 16% VAT. Materials, parts, access equipment, transport and complex/regulated work must be separately estimated. Update internal baselines against actual HYNOVA subcontractor quotations and completed-job costs.
+Recommended internal planning baselines (KES/day) are electrician 2,000, solar installer 3,000 and network technician 2,200. These are starting cost-model inputs, not promised technician compensation. They are triangulated against JengaCost's Kenya construction labour typical rates (electrician 1,800, plumber 1,800, skilled mason 1,500, carpenter 1,500, painter 1,300) and broader Bildfie trade ranges. Apply the approved 26% modelling margin to cost-based work, then add 16% VAT. Materials, parts, access equipment, transport and complex/regulated work must be separately estimated. Update internal baselines against actual HYNOVA subcontractor quotations and completed-job costs.
 
 ## Delivery-time estimates
 
-The customer calculator may show planning windows for straightforward jobs: CCTV 1–2 working days; perimeter fencing/razor wire 2–4; intercom or gate automation 1–2; residential solar installation 2–3; straightforward electrical/plumbing call-outs 1–3; and defined small digital projects 3–5 working days. These are estimated on-site/project execution windows, not guaranteed start dates. Procurement, stock availability, site readiness, permits, weather, access and scope can extend the schedule. Where the work is not yet defined, show that HYNOVA will confirm the delivery estimate after scope review rather than inventing a duration.
+The customer calculator may show planning windows for straightforward jobs: CCTV 1–2 working days; perimeter fencing/razor wire 2–4; intercom or gate automation 1–2; residential solar installation 2–3; network cabling 1–3 working days after site assessment; website and GBP delivery windows are confirmed after scope review. These are estimated on-site/project execution windows, not guaranteed start dates. Procurement, stock availability, site readiness, permits, weather, access and scope can extend the schedule. Where the work is not yet defined, show that HYNOVA will confirm the delivery estimate after scope review rather than inventing a duration.
 
 ## Market positioning references (checked December 2026)
 
-For general trades, the estimator uses indicative labour-only day-rate bands from Kenya market guides: electrician KES 1,950–7,800/day, plumber KES 800–3,200/day, mason KES 500–1,500/day, painter KES 1,500–6,000/day, carpenter KES 500–2,500 per item, welder/fabricator KES 800–3,200/day and tiler KES 1,800–3,000/day. These are broad marketplace guide ranges, not HYNOVA technician payroll rates or all-inclusive customer prices. The customer sees a midpoint labour estimate by selected duration; materials, transport, equipment hire and specialist work are separately scoped. HYNOVA should replace these public guide rates with actual technician quotes and completed-job cost data over time.
+The public service picker does not offer generic trade categories without a confirmed HYNOVA service scope and approved pricing basis.
 
 These are public competitor price signals, not supplier quotations or a promise of HYNOVA cost:
 - Google Business Profile setup: public Kenya offers observed from KES 8,000–9,999, while local SEO guides report roughly KES 10,000–40,000. HYNOVA's KES 20,000 list price sits within that broad market range and is supported by a more complete profile setup/optimisation scope. HYNOVA sales can negotiate to KES 15,000 or use the service as a perk.
 - Gate automation: Kenya public guides show residential installed options roughly KES 60,000–150,000, with commercial/industrial jobs higher. Calculator shows KES 90,000 as a planning midpoint only, and clearly discloses the KES 60,000–150,000 market range.
 - CCTV: public Kenya equipment-only starting prices are materially lower than installed HYNOVA bundles; compare like-for-like scope. HYNOVA published packages include equipment, cabling and labour and should not be compared to bare kit prices.
-- Digital retainers and websites vary widely with scope; avoid fixed promises for SEO, content, social media, paid ads or web development until deliverables, duration, ad spend, hosting and third-party tools are known.
+- Website development is priced only after the customer requirements, pages, functionality, content and integrations are scoped. HYNOVA does not offer SEO or digital marketing as public service selections.
 
 Sources consulted:
 - https://qyvea.co.ke/cost-guide-kenya (Kenya CCTV/security/network equipment guide; updated Oct 2026)
@@ -52,9 +52,11 @@ Sources consulted:
 
 ## Service catalogue coverage
 
-Public discovery now covers security/CCTV, fencing, gate automation, access control, intercoms, fire safety, solar/power, electrical, generators/UPS, Wi-Fi/networking, fibre, wireless links, websites/GBP/SEO/digital marketing, software/cloud, smart home/IoT, plumbing, HVAC/refrigeration, appliance repair, TV/satellite/AV, vehicle tracking/fleet electronics and general maintenance. Welding/fabrication, masonry/tiling/plastering/concrete, roofing/gutters, carpentry/cabinetry, painting/waterproofing and the catch-all other-specialist category have been removed from the public selection.
+The public service picker is deliberately limited to distinct HYNOVA offerings supported by the current OPS workbook and Security & Power packages: CCTV installation; electric fencing; razor wire installation; automatic gate installation; biometric access control; video intercom installation; solar and backup power systems; structured network cabling; Google Business Profile setup; and website design/development. Similar offerings are separated only where they are genuinely distinct customer jobs; repeated umbrella aliases and broad catch-all categories are not displayed.
 
-Only categories with HYNOVA package prices or defensible market benchmarks produce a numeric indicative estimate. Other categories are accepted as enquiries and routed to a scoped human quotation rather than inventing a price. AI/recommendations remain restricted to the category the customer selected.
+Google Business Profile setup and website design/development are separate primary choices. When a customer selects GBP, they may add a website as an optional scoped add-on. When they select website development, they may add GBP setup at its published KES 20,000 pre-VAT price. Website scope, price and delivery are confirmed separately after requirements are agreed. SEO, digital marketing, plumbing, water pumps/tanks, and all other non-approved categories are excluded from public discovery.
+
+Only categories with HYNOVA package prices or defensible internal pricing inputs produce a numeric indicative estimate. Other supported categories are accepted as enquiries and routed to a scoped human quotation rather than inventing a price. AI/recommendations remain restricted to the category the customer selected.
 
 ## Release gates
 
