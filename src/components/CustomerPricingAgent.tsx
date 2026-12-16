@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { GOOGLE_BUSINESS_PROFILE, HYNOVA_VAT_RATE, HYNOVA_MODELLING_MARGIN, INTERNAL_TRADE_COST_BASELINES, PLOT_PRESETS } from '../data/hynovaPricingPolicy';
+import { GOOGLE_BUSINESS_PROFILE, HYNOVA_VAT_RATE, PLOT_PRESETS } from '../data/hynovaPricingPolicy';
 
 type Props = { service: string; onQuote: (summary: string) => void };
 const VAT = HYNOVA_VAT_RATE;
@@ -14,17 +14,17 @@ const cctv: Record<string, Record<number, number>> = {
 const packageNames: Record<string,string> = { analog:'Analog Smart Hybrid Light', analogColor:'Analog ColorVu with audio', ip2:'IP 2MP', ip4:'IP 4MP Smart', ipColor:'IP 4MP ColorVu' };
 
 export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
-  const [kind,setKind]=useState(''); const [count,setCount]=useState(8); const [property,setProperty]=useState('Home / bungalow'); const [cameraPackage,setCameraPackage]=useState('analog');
-  const [coil,setCoil]=useState('730'); const [perimeter,setPerimeter]=useState('combined');
+  const [count,setCount]=useState(8); const [property,setProperty]=useState('Home / bungalow'); const [cameraPackage,setCameraPackage]=useState('analog');
+  const [coil,setCoil]=useState('730');
   const [intercom,setIntercom]=useState('home'); const [units,setUnits]=useState(10);
   const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
   const [transport,setTransport]=useState(false);
   const [plotSize,setPlotSize]=useState('50 × 100 ft (commonly called an eighth)'); const [customWidth,setCustomWidth]=useState(50); const [customDepth,setCustomDepth]=useState(100);
-  const [workDays]=useState(1); const [addWebsite,setAddWebsite]=useState(false); const [addGoogleProfile,setAddGoogleProfile]=useState(false);
+  const [addWebsite,setAddWebsite]=useState(false); const [addGoogleProfile,setAddGoogleProfile]=useState(false);
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV installation'){
-      if(true){
+      {
         const actualKey=cameraPackage;
         base=cctv[actualKey][count]||0; label=`${count}-camera ${packageNames[actualKey]} package`;
         notes.push('Includes equipment, cabling, installation and labour as stated in the HYNOVA package guide.');
@@ -66,7 +66,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,delivery,notes};
-  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,addWebsite,addGoogleProfile,workDays ]);
+  },[service,count,property,cameraPackage,coil,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,addWebsite,addGoogleProfile ]);
   const supported = ['CCTV installation','Electric fencing','Razor wire installation','Automatic gate installation','Biometric access control','Video intercom installation','Solar and backup power systems','Structured network cabling','Google Business Profile setup','Website design and development'].includes(service);
   React.useEffect(()=>{ if(supported) onQuote([`Service: ${result.label || service}`,...(result.base>0?[`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Total including VAT: ${money(result.total)}`]:['Price: HYNOVA to confirm after scope assessment']),`Estimated delivery: ${result.delivery}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote,service]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
