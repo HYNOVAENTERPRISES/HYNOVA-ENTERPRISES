@@ -21,6 +21,8 @@ Kenya property market references commonly advertise 50×100 ft as an eighth-acre
 
 ## Market positioning references (checked December 2026)
 
+For general trades, the estimator uses indicative labour-only day-rate bands from Kenya market guides: electrician KES 1,950–7,800/day, plumber KES 800–3,200/day, mason KES 500–1,500/day, painter KES 1,500–6,000/day, carpenter KES 500–2,500 per item, welder/fabricator KES 800–3,200/day and tiler KES 1,800–3,000/day. These are broad marketplace guide ranges, not HYNOVA technician payroll rates or all-inclusive customer prices. The customer sees a midpoint labour estimate by selected duration; materials, transport, equipment hire and specialist work are separately scoped. HYNOVA should replace these public guide rates with actual technician quotes and completed-job cost data over time.
+
 These are public competitor price signals, not supplier quotations or a promise of HYNOVA cost:
 - Google Business Profile setup: public Kenya offers observed from KES 8,000–9,999, while local SEO guides report roughly KES 10,000–40,000. HYNOVA's KES 20,000 list price sits within that broad market range and is supported by a more complete profile setup/optimisation scope. HYNOVA sales can negotiate to KES 15,000 or use the service as a perk.
 - Gate automation: Kenya public guides show residential installed options roughly KES 60,000–150,000, with commercial/industrial jobs higher. Calculator shows KES 90,000 as a planning midpoint only, and clearly discloses the KES 60,000–150,000 market range.
@@ -35,7 +37,7 @@ Sources consulted:
 - https://r3creativemedia.co.ke/local-seo-cost-guide-kenya/ (GBP/local SEO market range)
 - https://zes.co.ke/gate-automation-installation-nairobi/ (gate automation market range)
 - https://gigateamsolutions.com/blog/automatic-gate-prices-installation-kenya (gate automation price guide)
-- https://kenyapropertycentre.com/glossary/plot (common plot dimensions and terminology)
+- https://bildfie.com/rates/ (Kenya technician and trades labour guide ranges)\n- https://jengacost.com/prices (Kenya construction material and labour reference)\n- https://kenyapropertycentre.com/glossary/plot (common plot dimensions and terminology)
 - https://msingi.ke/blog/house-plans-eighth-acre-quarter-acre-kenya (plot area conversions)
 
 ## Service catalogue coverage
