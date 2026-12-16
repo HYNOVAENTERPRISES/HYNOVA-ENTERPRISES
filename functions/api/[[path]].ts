@@ -764,7 +764,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE', 'FINANCE'].includes(auth.role || '')) {
+    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Customer or sales authorization is required to create a quote.' }, 403);
     }
     const projectScope = typeof body.projectScope === 'string' ? body.projectScope.trim().slice(0, 2000) : '';
@@ -813,7 +813,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/site-survey/book') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE', 'FINANCE'].includes(auth.role || '')) {
+    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Customer or operations authorization is required to book a site survey.' }, 403);
     }
     const siteLocation = typeof body.siteLocation === 'string' ? body.siteLocation.trim().slice(0, 500) : '';
