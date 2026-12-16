@@ -6,6 +6,7 @@
 
 import { HynovaAdvisorEngine, AUTHORITATIVE_CATALOG_PRODUCTS } from '../src/services/advisorEngine';
 import { onRequest as pagesOnRequest } from '../functions/api/[[path]]';
+import { ensurePlatformAdminMembership } from '../functions/api/[[path]]';
 import { 
   serverSheetsStore, 
   checkSheetAccess, 
@@ -48,6 +49,77 @@ async function runTestSuite() {
       && missingRequiredSettings.every((setting) => preflightBody.missing?.includes(setting)),
     'Pages preflight names every missing required production setting'
   );
+
+  console.log('--- TEST 0B: PLATFORM ADMIN MEMBERSHIP BOOTSTRAP ---');
+  let recordedQueries: string[] = [];
+  let recordedBindings: unknown[][] = [];
+  const mockDatabase = (organizationExists: boolean) => ({
+    prepare(query: string) {
+      const statement: any = {
+        bind(...values: unknown[]) {
+          recordedBindings.push(values);
+          return statement;
+        },
+        async first() {
+          recordedQueries.push(query);
+          return organizationExists ? { tenant_id: 'platform-org' } : null;
+        },
+        async run() {
+          recordedQueries.push(query);
+          return { success: true, meta: { changes: 1 } };
+        },
+        async all() {
+          return { success: true, results: [], meta: { changes: 0 } };
+        }
+      };
+      return statement;
+    },
+    async batch() { return []; }
+  });
+
+  recordedQueries = [];
+  const nonAdminBootstrap = await ensurePlatformAdminMembership({
+    DB: mockDatabase(true),
+    FIREBASE_PROJECT_ID: 'test-project',
+    PLATFORM_ADMIN_UIDS: 'admin-uid',
+    PLATFORM_ORGANIZATION_ID: 'platform-org'
+  } as never, 'user-1', 'ordinary-uid');
+  assert(
+    nonAdminBootstrap === false && recordedQueries.length === 0,
+    'Non-admin Firebase UID receives no platform membership bootstrap'
+  );
+
+  recordedQueries = [];
+  recordedBindings = [];
+  const adminBootstrap = await ensurePlatformAdminMembership({
+    DB: mockDatabase(true),
+    FIREBASE_PROJECT_ID: 'test-project',
+    PLATFORM_ADMIN_UIDS: 'admin-uid',
+    PLATFORM_ORGANIZATION_ID: 'platform-org'
+  } as never, 'user-1', 'admin-uid');
+  const membershipInsert = recordedQueries.find((query) => query.includes('INSERT INTO tenant_memberships'));
+  assert(
+    adminBootstrap === true
+      && Boolean(membershipInsert?.includes("VALUES (?, ?, 'OWNER', 'active', ?)"))
+      && Boolean(membershipInsert?.includes("ON CONFLICT(tenant_id, user_id) DO UPDATE SET role = 'OWNER', status = 'active'"))
+      && recordedBindings.some((values) => values[0] === 'platform-org' && values[1] === 'user-1'),
+    'Allowlisted platform admin is idempotently granted active OWNER membership'
+  );
+
+  recordedQueries = [];
+  const unavailableOrganization = await ensurePlatformAdminMembership({
+    DB: mockDatabase(false),
+    FIREBASE_PROJECT_ID: 'test-project',
+    PLATFORM_ADMIN_UIDS: 'admin-uid',
+    PLATFORM_ORGANIZATION_ID: 'platform-org'
+  } as never, 'user-1', 'admin-uid');
+  assert(
+    unavailableOrganization === false
+      && recordedQueries.length === 1
+      && !recordedQueries.some((query) => query.includes('INSERT INTO tenant_memberships')),
+    'Bootstrap fails closed when configured platform organization is unavailable'
+  );
+
 
   // 1. Budget Validation Tests: Below KES 5,000, Exactly KES 5,000, and Above KES 5,000
   console.log('--- TEST 1A: BUDGET REJECTION BELOW KES 5,000 ---');
