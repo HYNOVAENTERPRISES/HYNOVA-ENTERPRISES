@@ -23,7 +23,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25); const [gbpPerk,setGbpPerk]=useState(false);
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
-    if(service==='CCTV & security'){
+    if(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')){
       if(kind==='cctv'){
         const actualKey=cameraPackage;
         base=cctv[actualKey][count]||0; label=`${count}-camera ${packageNames[actualKey]} package`;
@@ -38,11 +38,11 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         label=kind==='razor'?'Razor wire only':kind==='fence'?'Electric fence only':'Razor wire and electric fence';
         notes.push('Perimeter pricing is subject to site survey; brackets, supports and binding wire for razor-only installations are quoted after survey.');
       } else { label='CCTV and security assessment'; notes.push('Choose a CCTV or perimeter option to calculate a published package price.'); }
-    } else if(service==='Gates & access control' && kind==='intercom'){
+    } else if((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom'){
       const prices:any={home:21000,office:27000,apartment:82000,multi:221500,institution:97500};
       base=intercom==='multi'?66500+15500*units:prices[intercom]; label=`Video intercom — ${intercom==='multi'?units+' apartment units':intercom}`;
       notes.push('Electric gate locks are quoted separately. Apartment shared equipment plus KES 15,500 per unit, up to 15 units.');
-    } else if(service==='Solar & backup power'){
+    } else if(service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')){
       const prices:any={essential:35000,home:331000,large:378000};
       base=prices[solar]||0; label=`Solar power — ${solar==='essential'?'Essential backup':solar}`;
       notes.push('Includes equipment and labour; transport is quoted separately. Final system size is confirmed after appliance/load assessment.');
@@ -65,7 +65,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
     <p className="mt-1 text-xs text-[#716769]">Answer the questions for the service you selected. Prices use the attached HYNOVA schedule; final scope is confirmed by survey.</p>
-    {service==='CCTV & security' && <div className="mt-4 grid gap-3 sm:grid-cols-2">
+    {(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')) && <div className="mt-4 grid gap-3 sm:grid-cols-2">
       <label className="text-xs font-semibold">What do you need?
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose</option><option value="cctv">CCTV cameras</option><option value="razor">Razor wire</option><option value="fence">Electric fence</option><option value="combined">Both perimeter systems</option></select></label>
       {kind==='cctv' && <><label className="text-xs font-semibold">Property
@@ -81,7 +81,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         {kind!=='fence' && <label className="text-xs font-semibold">Razor coil size
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={coil} onChange={e=>setCoil(e.target.value)}><option value="450">450mm</option><option value="730">730mm</option><option value="900">900mm</option></select></label>}</>}
     </div>}
-    {service==='Gates & access control' && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Intercom type
+    {(service==='Gates & access control' || service.toLowerCase().includes('intercom')) && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Intercom type
       <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose</option><option value="intercom">Video intercom</option></select></label>
       {kind==='intercom' && <><label className="text-xs font-semibold">Property package
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={intercom} onChange={e=>setIntercom(e.target.value)}><option value="home">Single home — KES 21,000</option><option value="office">Office — KES 27,000</option><option value="apartment">Apartment gate — KES 82,000</option><option value="multi">Multi-unit apartment</option><option value="institution">Institution — KES 97,500</option></select></label>
@@ -98,7 +98,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       </>}
       <p className="text-xs text-[#716769] sm:col-span-2">KES 2,500/hour is the internal standard specialist baseline. Customer quotes show the fixed project amount, not internal hourly cost. Third-party subscriptions, hosting and ad spend are separate where applicable.</p>
     </div>}
-    {service==='Solar & backup power' && <label className="mt-4 block text-xs font-semibold">What best describes your need?
+    {(service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && <label className="mt-4 block text-xs font-semibold">What best describes your need?
       <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={solar} onChange={e=>setSolar(e.target.value)}><option value="essential">Essential backup — KES 35,000</option><option value="home">Home — KES 331,000</option><option value="large">Large — KES 378,000</option></select></label>}
     <label className="mt-4 flex items-center gap-2 text-xs"><input type="checkbox" checked={transport} onChange={e=>setTransport(e.target.checked)}/> Include standard KES 1,000 transport allowance (where applicable)</label>
     <div className="mt-4 rounded-xl bg-white p-4">
