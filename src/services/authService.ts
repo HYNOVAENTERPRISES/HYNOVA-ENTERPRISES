@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
   initializeAuth,
   inMemoryPersistence,
+  browserPopupRedirectResolver,
   signInWithPopup, 
   GoogleAuthProvider, 
   onAuthStateChanged, 
@@ -12,7 +13,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 // Reuse existing Firebase app instance if already initialized
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+export const auth = initializeAuth(app, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver });
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive',
