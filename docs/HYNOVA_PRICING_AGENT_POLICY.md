@@ -80,3 +80,21 @@ Sources:
 
 ## Standard customer delivery estimate
 All customer-facing service estimates use a standard estimated delivery / installation window of 2–7 days. The actual schedule is confirmed against final scope, site readiness, access, materials/equipment availability and customer approvals.
+
+
+## Expanded CCTV and alarm categories (Kenya market research, December 2026)
+CCTV discovery supports homes, shops/retail, offices, apartments/estates, schools, hospitals/clinics, hotels, warehouses/factories, farms/ranches, conservancies/national parks, remote wildlife research/camera-trap sites, construction sites, parking yards and other properties. Shops and retail premises are explicitly selectable.
+
+Camera technologies exposed:
+- Wired DVR/NVR analog HD, IP/PoE 2MP, 4MP Smart and ColorVu with audio.
+- Wi-Fi cameras, solar-powered 4G SIM cameras, PTZ/auto-tracking, wildlife trail/camera-trap, thermal/heat-detection, ANPR/number-plate recognition and 360°/fisheye.
+- Customer may type any camera quantity from 1 to 256. Existing HYNOVA 4–16 camera packages remain the authoritative fixed package rates for the wired package options. Outside published quantities, the customer estimate is clearly labelled proportional planning only; recorder capacity, storage and final BOM require confirmation.
+- Competitive planning allowances for standalone technology options: Wi-Fi KES 9,000/camera; solar 4G KES 20,000/camera; PTZ KES 35,000/camera; fisheye KES 22,000/camera; wildlife camera-trap KES 28,000/camera. These are indicative mid-market planning allowances, not HYNOVA supplier quotes or guaranteed installed prices. Solar/4G SIM data, storage, mounting, poles and site installation can be extra. Thermal and ANPR are scope-priced after specialist assessment rather than assigned invented prices.
+- Kenya market references show wired 2MP single cameras roughly KES 2,859–7,500, Wi-Fi about KES 4,500–15,000, solar 4G from roughly KES 15,600–20,800 in several listings, PTZ roughly KES 25,000–90,000+, and camera package/installation totals varying by camera count and infrastructure. Sources: https://www.cctvcameraskenya.co.ke/cctv-camera-price-in-kenya.html ; https://kavenaccdigitalsolutions.co.ke/guides/cctv-camera-price-in-kenya/ ; https://shop.encom.africa/outdoor-cctv-camera-kenya/ ; https://crosstech.ke/product-categories/cctv-cameras ; https://nashnaal.com/cctv-camera-prices-kenya .
+- Wildlife monitoring is a specialist remote-site application: assess cellular signal, solar autonomy, weatherproofing, trigger/illumination range, data retrieval and camera placement; do not promise real-time streaming where a trail camera only stores event footage.
+
+## Intruder alarm installation
+A distinct service is now selectable. Discovery asks residential/shop vs commercial property and number of alarm zones, and explains optional PIR/motion sensors, door/window contacts, glass-break detection, panic buttons, sirens, app/SMS alerts, backup battery and monitoring. Indicative public Kenya market references show basic home alarm supply/install budgets around KES 25,000–80,000, with commercial/multi-zone systems materially higher; calculator uses a provisional market-based estimate only and final system is surveyed. Monitoring subscription, SIM/data and third-party response service are not included. Sources: https://www.cctvcameraskenya.co.ke/services/alarm-intercom-systems.html ; https://www.isystl.co.ke/services/alarm-systems/ ; https://www.almirianetworks.co.ke/burglar-alarm-systems-kenya/ .
+
+## Email field rendering fix
+Removed a literal escaped newline after the email input which could display as stray characters while typing. Email validation remains required.
