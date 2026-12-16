@@ -688,6 +688,29 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, leadRef, emailNotification }, 201);
   }
 
+  const leadStatusMatch = path.match(/^\\/api\\/operations\\/leads\\/([^/]+)$/);
+  if (method === 'PATCH' && leadStatusMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (
+      !auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID ||
+      !auth.role || !allowedRoles.includes(auth.role)
+    )) {
+      return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const status = typeof body.followUpStatus === 'string' ? body.followUpStatus : '';
+    const allowedStatuses = ['New', 'Contacted', 'Survey Requested', 'Survey Booked', 'Survey Completed', 'Quote Prepared', 'Converted', 'Closed'];
+    if (!allowedStatuses.includes(status)) return json({ success: false, error: 'Unsupported follow-up status.' }, 400);
+    const leadRef = decodeURIComponent(leadStatusMatch[1]);
+    const updated = await env.DB.prepare(`
+      UPDATE lead_enquiries SET follow_up_status = ?, updated_at = ?
+      WHERE lead_ref = ? AND organization_id = ?
+    `).bind(status, new Date().toISOString(), leadRef, env.PLATFORM_ORGANIZATION_ID || null).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Enquiry not found.' }, 404);
+    return json({ success: true, leadRef, followUpStatus: status });
+  }
+
   if (method === 'GET' && path === '/api/operations/leads') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
