@@ -29,6 +29,7 @@ import { ProductCostDatabaseService, ProductCostItem } from '../data/productCost
 import { AdminLocationMapTab } from './AdminLocationMapTab';
 import { GoogleSheetsOpsTab } from './GoogleSheetsOpsTab';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
+import { LeadInbox } from './LeadInbox';
 
 interface AdminPortalProps {
   onNavigate: (view: AppView) => void;
@@ -119,7 +120,7 @@ const AcceptedQuoteInvoices: React.FC = () => {
 
 
 export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
-  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI'>('sheets');
+  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI' | 'leads'>('leads');
 
   // Operating Agreement Section 9: Central Product Cost Database State
   const [products, setProducts] = useState<ProductCostItem[]>(() => ProductCostDatabaseService.getProducts());
@@ -328,6 +329,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
         {/* Tab Navigation */}
         <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 border-b border-[#EEECEC] scrollbar-none">
           {[
+            { id: 'leads', label: 'Website Enquiries', icon: FileText },
             { id: 'sheets', label: 'HYNOVA OPS (Google Sheets)', icon: FileSpreadsheet, highlight: true },
             { id: 'overview', label: 'Platform Overview', icon: ShieldCheck },
             { id: 'locations', label: 'Field Operations & Dispatch Map', icon: MapPin },
@@ -895,6 +897,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
             </div>
           </div>
         )}
+
+        {activeTab === 'leads' && <LeadInbox />}
 
         {/* TAB 5: ADMIN AI & ANOMALY ENGINE */}
         {activeTab === 'adminAI' && (
