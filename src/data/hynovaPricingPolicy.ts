@@ -37,8 +37,8 @@ export const SERVICE_CATEGORIES = [
   { id:'other', label:'Other technical or specialist work', group:'Other' }
 ] as const;
 export const PLOT_PRESETS = [
-  {label:'30 × 60 ft',width:30,depth:60},{label:'40 × 60 ft',width:40,depth:60},
-  {label:'40 × 80 ft',width:40,depth:80},{label:'50 × 80 ft',width:50,depth:80},
+  {label:'30 × 60 ft',width:30,depth:60},{label:'30 × 70 ft',width:30,depth:70},{label:'40 × 60 ft',width:40,depth:60},
+  {label:'40 × 80 ft',width:40,depth:80},{label:'40 × 100 ft',width:40,depth:100},{label:'50 × 80 ft',width:50,depth:80},
   {label:'50 × 100 ft (commonly called an eighth)',width:50,depth:100},
   {label:'60 × 100 ft',width:60,depth:100},{label:'100 × 100 ft (quarter-acre shorthand)',width:100,depth:100}
 ] as const;
