@@ -42,14 +42,20 @@ export const PLOT_PRESETS = [
   {label:'50 × 100 ft (commonly called an eighth)',width:50,depth:100},
   {label:'60 × 100 ft',width:60,depth:100},{label:'100 × 100 ft (quarter-acre shorthand)',width:100,depth:100}
 ] as const;
-export const FIELD_LABOUR_MARKET_GUIDES = {\n  electrician:{low:1950,high:7800,unit:'day'}, plumber:{low:800,high:3200,unit:'day'}, carpenter:{low:500,high:2500,unit:'item'},\n  mason:{low:500,high:1500,unit:'day'}, painter:{low:1500,high:6000,unit:'day'}, welder:{low:800,high:3200,unit:'day'},\n  tiler:{low:1800,high:3000,unit:'day'}, solarInstaller:{low:2500,high:4000,unit:'day'}\n} as const;\nexport const INTERNAL_LABOUR_RATES = {
+export const FIELD_LABOUR_MARKET_GUIDES = {
+  electrician:{low:1950,high:7800,unit:'day'}, plumber:{low:800,high:3200,unit:'day'}, carpenter:{low:500,high:2500,unit:'item'},
+  mason:{low:500,high:1500,unit:'day'}, painter:{low:1500,high:6000,unit:'day'}, welder:{low:800,high:3200,unit:'day'},
+  tiler:{low:1800,high:3000,unit:'day'}, solarInstaller:{low:2500,high:4000,unit:'day'}
+} as const;
+export const INTERNAL_LABOUR_RATES = {
   cctvPerCamera:1000, solarPerSystem:15000, networkPerDrop:1500,
   biometricPerDoor:4500, intercomPerStation:3500, electricFencePer100m:8000,
   gateMotorPerSystem:7500, surveyFee:2500, transportFrom:1000
 } as const;
 export function remoteProjectPrice(hours:number, level:keyof typeof REMOTE_SPECIALIST_RATES='Standard', marginPct=0.25, thirdPartyCosts=0) {
   const safeHours=Math.max(0,Math.min(1000,Number(hours)||0));
-  const configuredRate=REMOTE_SPECIALIST_RATES[level] ?? REMOTE_SPECIALIST_RATES.Standard;\n  const labour=safeHours*configuredRate;
+  const configuredRate=REMOTE_SPECIALIST_RATES[level] ?? REMOTE_SPECIALIST_RATES.Standard;
+  const labour=safeHours*configuredRate;
   const margin=labour* Math.max(0,Math.min(2,marginPct));
   const subtotal=labour+margin+Math.max(0,thirdPartyCosts);
   return {hours:safeHours,level,rate:configuredRate,internalLabour:labour,margin,thirdPartyCosts:Math.max(0,thirdPartyCosts),subtotal,vat:Math.round(subtotal*HYNOVA_VAT_RATE),total:Math.round(subtotal*(1+HYNOVA_VAT_RATE))};
