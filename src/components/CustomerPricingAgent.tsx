@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FIELD_LABOUR_MARKET_GUIDES, GOOGLE_BUSINESS_PROFILE, HYNOVA_VAT_RATE, PLOT_PRESETS, REMOTE_SPECIALIST_RATES, remoteProjectPrice } from '../data/hynovaPricingPolicy';
+import { GOOGLE_BUSINESS_PROFILE, HYNOVA_VAT_RATE, HYNOVA_MODELLING_MARGIN, INTERNAL_TRADE_COST_BASELINES, PLOT_PRESETS } from '../data/hynovaPricingPolicy';
 
 type Props = { service: string; onQuote: (summary: string) => void };
 const VAT = HYNOVA_VAT_RATE;
@@ -20,7 +20,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
   const [transport,setTransport]=useState(false);
   const [plotSize,setPlotSize]=useState('50 × 100 ft (commonly called an eighth)'); const [customWidth,setCustomWidth]=useState(50); const [customDepth,setCustomDepth]=useState(100);
-  const [workDays,setWorkDays]=useState(1); const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25);
+  const [workDays]=useState(1); const [digitalService,setDigitalService]=useState('gbp');
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')){
@@ -49,24 +49,23 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       notes.push('Includes equipment and labour; transport is quoted separately. Final system size is confirmed after appliance/load assessment.');
     } else if(['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service)) {
       if(digitalService==='gbp'){base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup & optimisation';notes.push(GOOGLE_BUSINESS_PROFILE.note);}
-      else {const q=remoteProjectPrice(remoteHours,specialistLevel,remoteMargin,0);base=q.subtotal;label='Remote specialist project — '+digitalService;notes.push('Fixed project estimate from internal hours, specialist level and margin; internal hourly calculations are not shown to customers.');}
+      else {label='Remote specialist project — scope assessment';notes.push('HYNOVA will assess the work required and provide a fixed project price. Internal specialist time and technician costs are not displayed to customers.');}
     } else {
-      const lower=service.toLowerCase(); const skill=lower.includes('plumb')?'plumber':lower.includes('electrical')?'electrician':lower.includes('carpentry')?'carpenter':lower.includes('masonry')||lower.includes('tiling')?'mason':lower.includes('painting')?'painter':lower.includes('welding')?'welder':null;
-      if(skill){const guide=(FIELD_LABOUR_MARKET_GUIDES as any)[skill];base=Math.round((guide.low+guide.high)/2*workDays);label=service+' — indicative labour only';notes.push('Kenya market guide range: KES '+guide.low.toLocaleString()+'–'+guide.high.toLocaleString()+' per '+guide.unit+'. Estimate uses midpoint × '+workDays+' day(s); materials, transport, access equipment and specialist certification are separate. HYNOVA confirms a fixed scope after review.');}
-      else if(service==='Other'){
-      label='Specialist service assessment'; notes.push('For remote specialist work, internal labour baseline is KES 2,500/hour. Final fixed project price depends on scope, margin and third-party costs; request a tailored quote.');
-    } else {
+      const lower=service.toLowerCase(); const skill=lower.includes('plumb')?'plumber':lower.includes('electrical')?'electrician':null;
+      if(skill){const internalDayCost=INTERNAL_TRADE_COST_BASELINES[skill];base=Math.round(internalDayCost*workDays*(1+HYNOVA_MODELLING_MARGIN));label=service+' — estimated service price';notes.push('Planning estimate for a straightforward one-day visit. Materials, parts, access equipment, transport and complex work are assessed separately; HYNOVA confirms the fixed scope after review.');}
+      else {
       label='Manual technical assessment'; notes.push('No approved HYNOVA package or reliable market unit rate is configured for this category yet. HYNOVA will prepare a scoped quotation without adding unrelated services.');
       }
     }
     const transportCost=transport?1000:0;
     const subtotal=base+transportCost;
+    const delivery = service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') ? (kind==='razor'||kind==='fence'||kind==='combined'?'2–4 working days':'1–2 working days') : service.toLowerCase().includes('solar') ? '2–3 working days' : service.toLowerCase().includes('intercom') || service.toLowerCase().includes('gate') ? '1–2 working days' : service.toLowerCase().includes('plumb') || service.toLowerCase().includes('electrical') ? '1–3 working days for straightforward work' : service.toLowerCase().includes('digital') || service.toLowerCase().includes('website') ? '3–5 working days for a defined small project' : 'Confirmed after scope review';
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
-    return {label,base,transportCost,subtotal,vat,total,notes};
-  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin,workDays ]);
+    return {label,base,transportCost,subtotal,vat,total,delivery,notes};
+  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,workDays ]);
   const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service) || ['plumb','electrical','carpentry','masonry','tiling','painting','welding'].some(k=>service.toLowerCase().includes(k));
-  React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Indicative total incl. VAT: ${money(result.total)}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
+  React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Total including VAT: ${money(result.total)}`,`Estimated delivery / installation: ${result.delivery}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
     <p className="mt-1 text-xs text-[#716769]">Answer the questions for the service you selected. Prices use the attached HYNOVA schedule; final scope is confirmed by survey.</p>
@@ -97,20 +96,16 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={digitalService} onChange={e=>setDigitalService(e.target.value)}>
           <option value="gbp">Google Business Profile setup</option><option value="seo">SEO / local search project</option><option value="website">Website configuration / fixes</option><option value="marketing">Digital marketing setup</option><option value="software">Software / platform configuration</option><option value="remote-support">Remote technical assistance</option>
         </select></label>
-      {digitalService==='gbp' ? <p className="text-xs text-[#716769]">Standard one-off price: KES 20,000. HYNOVA may discuss a negotiated price or include this setup as a promotional perk in the final approved quotation.</p> : <>
-        <label className="text-xs font-semibold">Estimated specialist hours<input type="number" min="0.5" max="200" step="0.5" value={remoteHours} onChange={e=>setRemoteHours(Math.max(.5,Number(e.target.value)||.5))} className="mt-1 w-full rounded-lg border p-3"/></label>
-        <label className="text-xs font-semibold">Specialist level<select className="mt-1 w-full rounded-lg border p-3 text-sm" value={specialistLevel} onChange={e=>setSpecialistLevel(e.target.value as keyof typeof REMOTE_SPECIALIST_RATES)}>{Object.entries(REMOTE_SPECIALIST_RATES).filter(([,rate])=>rate!==null).map(([k])=><option key={k}>{k}</option>)}</select></label>
-      </>}
-      <p className="text-xs text-[#716769] sm:col-span-2">KES 2,500/hour is the internal standard specialist baseline. Customer quotes show the fixed project amount, not internal hourly cost. Third-party subscriptions, hosting and ad spend are separate where applicable.</p>
+      {digitalService==='gbp' ? <p className="text-xs text-[#716769]">Standard one-off price: KES 20,000 before VAT. VAT is added in the total below. HYNOVA may discuss a negotiated price or include this setup as an approved quotation perk.</p> : <p className="text-xs text-[#716769] sm:col-span-2">Tell us what you need in the next step. HYNOVA will assess the scope and provide a fixed project price and delivery estimate. Internal specialist hours and technician costs are never shown to customers.</p>}
     </div>}
     {(service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && <label className="mt-4 block text-xs font-semibold">What best describes your need?
       <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={solar} onChange={e=>setSolar(e.target.value)}><option value="essential">Essential backup — KES 35,000</option><option value="home">Home — KES 331,000</option><option value="large">Large — KES 378,000</option></select></label>}
     <label className="mt-4 flex items-center gap-2 text-xs"><input type="checkbox" checked={transport} onChange={e=>setTransport(e.target.checked)}/> Include standard KES 1,000 transport allowance (where applicable)</label>
     <div className="mt-4 rounded-xl bg-white p-4">
       <div className="text-xs font-bold text-[#716769]">{result.label || 'Select an option to see your estimate'}</div>
-      {result.base>0 ? <><div className="mt-3 flex justify-between text-sm"><span>Package / service</span><strong>{money(result.base)}</strong></div>{result.transportCost>0&&<div className="mt-1 flex justify-between text-sm"><span>Transport allowance</span><strong>{money(result.transportCost)}</strong></div>}<div className="mt-2 flex justify-between border-t pt-2 text-sm"><span>Subtotal before VAT</span><strong>{money(result.subtotal)}</strong></div><div className="mt-1 flex justify-between text-sm"><span>VAT (16%)</span><strong>{money(result.vat)}</strong></div><div className="mt-3 flex justify-between border-t pt-3 text-base font-black"><span>Estimated total incl. VAT</span><span className="text-[#A71920]">{money(result.total)}</span></div></>:<p className="mt-2 text-xs text-[#716769]">Select the relevant service option to calculate a price from the approved schedule.</p>}
+      {result.base>0 ? <><div className="mt-3 flex justify-between text-sm"><span>Price before VAT</span><strong>{money(result.base)}</strong></div>{result.transportCost>0&&<div className="mt-1 flex justify-between text-sm"><span>Transport allowance</span><strong>{money(result.transportCost)}</strong></div>}<div className="mt-2 flex justify-between border-t pt-2 text-sm"><span>Subtotal before VAT</span><strong>{money(result.subtotal)}</strong></div><div className="mt-1 flex justify-between text-sm"><span>VAT (16%)</span><strong>{money(result.vat)}</strong></div><div className="mt-3 flex justify-between border-t pt-3 text-base font-black"><span>Estimated total including VAT</span><span className="text-[#A71920]">{money(result.total)}</span></div><div className="mt-2 flex justify-between text-xs"><span>Estimated delivery / installation</span><strong>{result.delivery}</strong></div></>:<p className="mt-2 text-xs text-[#716769]">Select the relevant service option to calculate a price from the approved schedule.</p>}
       {result.notes.map((n,i)=><p key={i} className="mt-2 text-xs text-[#716769]">{n}</p>)}
-      <p className="mt-3 text-[11px] text-[#817678]">Indicative estimate only. The PDF states that a site survey confirms the final price; transport, monitors, trunking, civil works and unlisted items may be additional. VAT is calculated at the workbook's standard 16% rate and must be confirmed on the formal tax invoice.</p>
+      <p className="mt-3 text-[11px] text-[#817678]">Indicative estimate only. VAT at 16% is added automatically to the pre-tax price above. Delivery / installation time is a planning estimate after site readiness and stock confirmation; HYNOVA confirms the schedule after reviewing the scope. A site survey may change the final price; transport, monitors, trunking, civil works and unlisted items may be additional.</p>
     </div>
   </div>;
 };
