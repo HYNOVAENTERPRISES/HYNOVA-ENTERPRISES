@@ -75,8 +75,9 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         <label className="text-xs font-semibold">Camera package
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={cameraPackage} onChange={e=>setCameraPackage(e.target.value)}><option value="analog">Analog Smart Hybrid Light</option><option value="analogColor">Analog ColorVu with audio</option><option value="ip2">IP 2MP</option><option value="ip4">IP 4MP Smart</option><option value="ipColor">IP 4MP ColorVu</option></select></label>
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={difficult} onChange={e=>setDifficult(e.target.checked)}/> Difficult site (high walls, long cable runs or concealed wiring)</label></>}
-      {(kind==='razor'||kind==='fence'||kind==='combined') && <><label className="text-xs font-semibold">Plot size
-        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property} onChange={e=>setProperty(e.target.value)}><option>40 by 60 plot</option><option>50 by 100 plot</option></select></label>
+      {(kind==='razor'||kind==='fence'||kind==='combined') && <><label className="text-xs font-semibold">Plot dimensions
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={plotSize} onChange={e=>setPlotSize(e.target.value)}>{PLOT_PRESETS.map(p=><option key={p.label}>{p.label}</option>)}<option value="custom">Enter my own dimensions</option></select></label>
+        {plotSize==='custom' && <div className="grid grid-cols-2 gap-2"><label className="text-xs">Frontage (ft)<input type="number" min="10" max="1000" value={customWidth} onChange={e=>setCustomWidth(Math.max(10,Number(e.target.value)||10))} className="mt-1 w-full rounded-lg border p-3"/></label><label className="text-xs">Depth (ft)<input type="number" min="10" max="1000" value={customDepth} onChange={e=>setCustomDepth(Math.max(10,Number(e.target.value)||10))} className="mt-1 w-full rounded-lg border p-3"/></label></div>}
         {kind!=='fence' && <label className="text-xs font-semibold">Razor coil size
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={coil} onChange={e=>setCoil(e.target.value)}><option value="450">450mm</option><option value="730">730mm</option><option value="900">900mm</option></select></label>}</>}
     </div>}
@@ -85,6 +86,17 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       {kind==='intercom' && <><label className="text-xs font-semibold">Property package
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={intercom} onChange={e=>setIntercom(e.target.value)}><option value="home">Single home — KES 21,000</option><option value="office">Office — KES 27,000</option><option value="apartment">Apartment gate — KES 82,000</option><option value="multi">Multi-unit apartment</option><option value="institution">Institution — KES 97,500</option></select></label>
         {intercom==='multi' && <label className="text-xs font-semibold">Number of units (up to 15)<input className="mt-1 w-full rounded-lg border p-3 text-sm" type="number" min="1" max="15" value={units} onChange={e=>setUnits(Math.min(15,Math.max(1,Number(e.target.value)||1)))}/></label>}</>}
+    </div>}
+    {['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service) && <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <label className="text-xs font-semibold">Digital service
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={digitalService} onChange={e=>setDigitalService(e.target.value)}>
+          <option value="gbp">Google Business Profile setup</option><option value="seo">SEO / local search project</option><option value="website">Website configuration / fixes</option><option value="marketing">Digital marketing setup</option><option value="software">Software / platform configuration</option><option value="remote-support">Remote technical assistance</option>
+        </select></label>
+      {digitalService==='gbp' ? <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={gbpPerk} onChange={e=>setGbpPerk(e.target.checked)}/> Apply negotiated / quote-perk price (KES 15,000)</label> : <>
+        <label className="text-xs font-semibold">Estimated specialist hours<input type="number" min="0.5" max="200" step="0.5" value={remoteHours} onChange={e=>setRemoteHours(Math.max(.5,Number(e.target.value)||.5))} className="mt-1 w-full rounded-lg border p-3"/></label>
+        <label className="text-xs font-semibold">Specialist level<select className="mt-1 w-full rounded-lg border p-3 text-sm" value={specialistLevel} onChange={e=>setSpecialistLevel(e.target.value as keyof typeof REMOTE_SPECIALIST_RATES)}>{Object.keys(REMOTE_SPECIALIST_RATES).map(k=><option key={k}>{k}</option>)}</select></label>
+      </>}
+      <p className="text-xs text-[#716769] sm:col-span-2">KES 2,500/hour is the internal standard specialist baseline. Customer quotes show the fixed project amount, not internal hourly cost. Third-party subscriptions, hosting and ad spend are separate where applicable.</p>
     </div>}
     {service==='Solar & backup power' && <label className="mt-4 block text-xs font-semibold">What best describes your need?
       <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={solar} onChange={e=>setSolar(e.target.value)}><option value="essential">Essential backup — KES 35,000</option><option value="home">Home — KES 331,000</option><option value="large">Large — KES 378,000</option></select></label>}
