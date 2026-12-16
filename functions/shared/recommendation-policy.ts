@@ -1,5 +1,6 @@
 export const CUSTOMER_REQUESTED_SERVICES = [
   'CCTV installation',
+  'Intruder alarm installation',
   'Electric fencing',
   'Razor wire installation',
   'Automatic gate installation',
