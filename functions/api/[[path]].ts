@@ -1,4 +1,3 @@
-import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -28,6 +27,9 @@ interface Env {
   GEMINI_MODEL?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
+  RESEND_API_KEY?: string;
+  BUSINESS_NOTIFICATION_EMAIL?: string;
+  RESEND_FROM_EMAIL?: string;
 }
 
 interface UserRow {
@@ -589,81 +591,155 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, tenantId: invite.tenant_id, role: invite.role });
   }
 
+
+  if (method === 'POST' && path === '/api/leads') {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const service = typeof body.service === 'string' ? body.service : '';
+    const details = typeof body.details === 'string' ? body.details.trim() : '';
+    const county = typeof body.county === 'string' ? body.county.trim() : '';
+    const town = typeof body.town === 'string' ? body.town.trim() : '';
+    const consent = body.consent === true;
+    const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
+    const allowedServices = [
+      'Solar & backup power', 'CCTV & security', 'Internet & networking',
+      'Gates & access control', 'Other'
+    ];
+    if (honeypot) return json({ success: true, leadRef: 'received' });
+    if (!name || name.length > 120 || !phone || phone.length > 24
+      || !allowedServices.includes(service) || details.length < 8 || details.length > 1200
+      || !county || county.length > 100 || !town || town.length > 120 || !consent
+      || (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) {
+      return json({ success: false, error: 'Please check your details and consent before submitting.' }, 400);
+    }
+    if (!/^((\\+?254)|0)?[17]\\d{8}$/.test(phone.replace(/[\\s-]/g, ''))) {
+      return json({ success: false, error: 'Enter a valid Kenyan mobile number.' }, 400);
+    }
+
+    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+    const ipHash = await sha256(`hynova-public-lead:${ip}`);
+    const windowStart = nowMs - 15 * 60 * 1000;
+    await env.DB.prepare(`
+      INSERT INTO public_lead_rate_limits (ip_hash, window_started_at, request_count)
+      VALUES (?, ?, 1)
+      ON CONFLICT(ip_hash) DO UPDATE SET
+        request_count = CASE WHEN window_started_at <= ? THEN 1 ELSE request_count + 1 END,
+        window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END
+    `).bind(ipHash, nowMs, windowStart, windowStart, nowMs).run();
+    const rate = await env.DB.prepare('SELECT request_count FROM public_lead_rate_limits WHERE ip_hash = ?')
+      .bind(ipHash).first<{ request_count: number }>();
+    if ((rate?.request_count || 0) > 5) {
+      return json({ success: false, error: 'Too many requests. Please try again in 15 minutes.' }, 429);
+    }
+
+    const leadId = `lead_${randomHex(16)}`;
+    const leadRef = `HYN-ENQ-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
+    const organizationId = env.PLATFORM_ORGANIZATION_ID || null;
+    await env.DB.prepare(`
+      INSERT INTO lead_enquiries (
+        lead_id, lead_ref, organization_id, customer_name, customer_phone,
+        customer_email, requested_service, customer_request, county, town,
+        source, consent_to_contact, follow_up_status, email_notification_status,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'public-guided-discovery', 1, 'New',
+        'pending_configuration', ?, ?)
+    `).bind(leadId, leadRef, organizationId, name, phone, email || null, service, details, county, town, now, now).run();
+
+    let emailNotification = 'pending_configuration';
+    if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
+      try {
+        const mailResponse = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: env.RESEND_FROM_EMAIL,
+            to: [env.BUSINESS_NOTIFICATION_EMAIL],
+            subject: `New HYNOVA website enquiry: ${leadRef}`,
+            text: [
+              `Enquiry reference: ${leadRef}`,
+              `Name: ${name}`,
+              `Phone: ${phone}`,
+              `Email: ${email || 'Not provided'}`,
+              `Service requested: ${service}`,
+              `Customer request: ${details}`,
+              `Location: ${town}, ${county}`,
+              'Follow-up status: New'
+            ].join('\\n')
+          })
+        });
+        if (!mailResponse.ok) throw new Error(`Email provider returned HTTP ${mailResponse.status}`);
+        emailNotification = 'sent';
+        await env.DB.prepare(`UPDATE lead_enquiries SET email_notification_status = 'sent', email_notification_error = NULL, updated_at = ? WHERE lead_id = ?`)
+          .bind(new Date().toISOString(), leadId).run();
+      } catch (error) {
+        emailNotification = 'failed';
+        const message = error instanceof Error ? error.message.slice(0, 240) : 'Email delivery failed';
+        await env.DB.prepare(`UPDATE lead_enquiries SET email_notification_status = 'failed', email_notification_error = ?, updated_at = ? WHERE lead_id = ?`)
+          .bind(message, new Date().toISOString(), leadId).run();
+        console.error('HYNOVA lead email notification failed:', message);
+      }
+    }
+    return json({ success: true, leadRef, emailNotification }, 201);
+  }
+
+  if (method === 'GET' && path === '/api/operations/leads') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (
+      !auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID ||
+      !auth.role || !allowedRoles.includes(auth.role)
+    )) {
+      return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const result = await env.DB.prepare(`
+      SELECT lead_ref, customer_name, customer_phone, customer_email,
+        requested_service, customer_request, county, town, source,
+        follow_up_status, email_notification_status, created_at
+      FROM lead_enquiries
+      WHERE organization_id = ?
+      ORDER BY created_at DESC
+      LIMIT 100
+    `).bind(env.PLATFORM_ORGANIZATION_ID || null).all();
+    return json({ success: true, leads: result.results || [] });
+  }
+
   if (method === 'POST' && path === '/api/recommend') {
-    const budget = Number(body.budget);
-    if (!Number.isFinite(budget) || budget < 5000) {
+    const requestedService = typeof body.requestedService === 'string'
+      ? body.requestedService
+      : Array.isArray(body.needs) && body.needs.length === 1 && typeof body.needs[0] === 'string'
+        ? body.needs[0]
+        : '';
+    const customerRequest = typeof body.customerRequest === 'string'
+      ? body.customerRequest.trim()
+      : typeof body.goals === 'string' ? body.goals.trim() : '';
+    const allowedServices = [
+      'Solar & backup power', 'CCTV & security', 'Internet & networking',
+      'Gates & access control', 'Other'
+    ];
+    if (!allowedServices.includes(requestedService) || customerRequest.length < 8 || customerRequest.length > 1200) {
       return json({
         success: false,
-        error: 'The minimum permitted AI project budget is KES 5,000.',
-        minBudgetKES: 5000
+        error: 'Select exactly one requested service and describe what you need. We will not infer additional services.'
       }, 400);
     }
-    const location = typeof body.location === 'string' ? body.location : 'Nairobi County';
-    const propertyType = typeof body.propertyType === 'string' ? body.propertyType : 'Residential Villa / Compound';
-    const needs = Array.isArray(body.needs)
-      ? body.needs.filter((item): item is string => typeof item === 'string')
-      : [typeof body.needs === 'string' ? body.needs : 'Solar & CCTV'];
-    const recommendation = HynovaAdvisorEngine.generateThreeTierRecommendation({
-      categoryText: needs.join(' '),
-      selectedBudgetKES: budget,
-      location,
-      propertyType,
-      goalsText: typeof body.goals === 'string' ? body.goals : ''
-    });
-    const activeTier = recommendation.hynovaRecommendedTier;
-    const hardwareBillOfMaterials = activeTier.items
-      .filter((item) => !item.isService)
-      .map((item) => ({
-        item: item.name,
-        specs: item.description,
-        quantity: `${item.quantity} ${item.uom}`,
-        supplierCategory: item.sku.startsWith('HYN-SOL')
-          ? 'Solar Power'
-          : item.sku.startsWith('HYN-SEC') || item.sku.startsWith('HYN-CAM')
-            ? 'Security Optics'
-            : 'Infrastructure'
-      }));
     return json({
       success: true,
       data: {
-        packageName: `HYNOVA ${recommendation.scopeCategory} — ${activeTier.headline}`,
-        executiveSummary: `Catalog-verified ${recommendation.scopeCategory.toLowerCase()} engineered for ${propertyType} in ${location}, within your KES ${budget.toLocaleString()} budget.`,
-        affordabilityPromise: budget <= 20000
-          ? "Let's start with what you have and build from there. (Tuanze na kile ulicho nacho.)"
-          : 'Our recommended option gives you the strongest solution within your selected budget.',
-        pricingDisclaimer: recommendation.pricingIntegrityNote,
-        estimatedProjectRangeKES: `KES ${recommendation.lowestPriceTier.grandTotalInclVatKES.toLocaleString()} – KES ${activeTier.grandTotalInclVatKES.toLocaleString()}`,
-        recommendedTier: 'Recommended',
-        lowestPriceTier: recommendation.lowestPriceTier,
-        middlePriceTier: recommendation.middlePriceTier,
-        hynovaRecommendedTier: activeTier,
-        selectedBudgetKES: budget,
-        technicianStatus: recommendation.technicianStatus,
-        pricingIntegrityNote: recommendation.pricingIntegrityNote,
-        phasedRoadmap: {
-          achievedToday: activeTier.phasedPath?.achievedToday || [],
-          phasedApproach: activeTier.phasedPath?.phasedApproach || [],
-          futureUpgrades: activeTier.phasedPath?.futureUpgrades || [],
-          costEffectiveSummary: activeTier.phasedPath?.costAdvantage || recommendation.pricingIntegrityNote
-        },
-        estimatedCosts: {
-          hardwareKES: activeTier.hardwareTotalInclVatKES,
-          installationKES: activeTier.servicesTotalInclVatKES,
-          permitsAndCommissioningKES: 0,
-          totalKES: activeTier.grandTotalInclVatKES,
-          monthlyFinancingEstimateKES: Math.round(activeTier.grandTotalInclVatKES / 12 * 1.08)
-        },
-        timeline: activeTier.estimatedTimeline,
-        hardwareBillOfMaterials,
-        requiredTechnician: {
-          specialty: activeTier.headline.includes('Solar') ? 'Solar PV & Inverter Systems' : 'Smart Security & Data Cabling',
-          minimumRank: 'Certified Technician',
-          certificationsRequired: ['NCA Telecommunications', 'EPRA Solar Compliance'],
-          assignedCount: 0
-        },
-        maintenanceOptions: [],
-        financingOptions: [],
-        kenyanComplianceNotes: 'Final design and pricing are subject to physical site assessment and engineering validation.'
+        requestedService,
+        customerRequest,
+        status: 'survey_required',
+        estimatedProjectRangeKES: null,
+        estimatedCosts: null,
+        hardwareBillOfMaterials: [],
+        recommendations: [],
+        message: 'No equipment list or price has been generated because the required measurements and quantities have not yet been confirmed. HYNOVA will size only the service you requested after clarification or a site survey.'
       }
     });
   }
