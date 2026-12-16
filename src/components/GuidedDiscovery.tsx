@@ -21,7 +21,10 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [step, setStep] = useState(0);
   const [service, setService] = useState<Service | ''>('');
   const [details, setDetails] = useState('');
-  const [county, setCounty] = useState(initialCounty.replace(/ County$/i, ''));
+  const [county, setCounty] = useState(() => {
+    const requested = initialCounty.replace(/ County$/i, '').trim().toLowerCase();
+    return KENYAN_COUNTIES.find((item) => item.name.toLowerCase() === requested)?.name || 'Nairobi';
+  });
   const [town, setTown] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -171,6 +174,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                 </label>
                 <label className="mt-4 block text-sm font-semibold text-[#332d2e]">Phone number
                   <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} type="tel" autoComplete="tel" placeholder="07XX XXX XXX" className={`${inputClass} mt-2`} />
+                  {phone && !validPhone && <span className="mt-1 block text-xs font-normal text-rose-700">Enter a valid Kenyan mobile number, e.g. 0712 345 678.</span>}
                 </label>
                 <label className="mt-4 block text-sm font-semibold text-[#332d2e]">Email (optional)
                   <input value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} type="email" autoComplete="email" className={`${inputClass} mt-2`} />
