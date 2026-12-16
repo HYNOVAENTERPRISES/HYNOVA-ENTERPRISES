@@ -60,3 +60,19 @@ CCTV, electric fencing, razor wire, gate automation, video intercom, solar and G
 - Advanced/Senior/Expert specialist levels remain disabled until their rates are approved.
 - Review extrapolated perimeter estimates against actual installed job costs before production.
 - Apply D1 migration 0004 to Preview and complete the Resend email delivery test before accepting production enquiries.
+
+
+## Website development packages (December 2026)
+Kenyan market guides reviewed in December 2026 report starter/small-business website builds commonly around KES 15,000–40,000, broader business websites around KES 30,000–80,000 or KES 35,000–120,000 depending on scope, and e-commerce builds materially higher. Sources include G-Lab, Nimus, Wallflower Agency and QSet market guides. These are market indicators, not HYNOVA supplier costs or guaranteed competitor quotes.
+
+HYNOVA's proposed public starting tiers:
+- Basic business website: KES 35,000 before VAT; up to 5 pages, mobile-friendly design, contact form, WhatsApp contact and map/location section. Planning delivery: 7–10 working days after receiving content and approvals.
+- Business website: KES 65,000 before VAT; up to 10 pages, tailored business design, enquiry forms, gallery/services and analytics setup. Planning delivery: 10–15 working days after receiving content and approvals.
+- VAT at 16% is added to both. Domain registration, hosting/renewals, copywriting, photography, paid plugins, e-commerce, M-Pesa checkout and custom integrations are excluded unless expressly stated in the final quote. Confirm domain and hosting term/cost before customer acceptance.
+- These are proposed HYNOVA package starting prices and should be reviewed against delivery cost/margin before production publication.
+
+Sources:
+- https://g-lab.co.ke/website-cost-kenya/
+- https://nimus.co.ke/blog/website-design-cost-in-kenya
+- https://wfw.co.ke/blog/how-much-does-a-website-cost-in-kenya
+- https://qset.co.ke/services/website-development.html
