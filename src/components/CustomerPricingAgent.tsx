@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { GOOGLE_BUSINESS_PROFILE, HYNOVA_VAT_RATE, PLOT_PRESETS, REMOTE_SPECIALIST_RATES, remoteProjectPrice } from '../data/hynovaPricingPolicy';
 
 type Props = { service: string; onQuote: (summary: string) => void };
-const VAT = 0.16;
+const VAT = HYNOVA_VAT_RATE;
 const money = (n: number) => new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(n);
 const cctv: Record<string, Record<number, number>> = {
   analog: {4:29000,6:44500,8:52000,10:67000,12:74500,14:86000,16:106500},
@@ -18,6 +19,8 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [intercom,setIntercom]=useState('home'); const [units,setUnits]=useState(10);
   const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
   const [transport,setTransport]=useState(false);
+  const [plotSize,setPlotSize]=useState('50 × 100 ft (commonly called an eighth)'); const [customWidth,setCustomWidth]=useState(50); const [customDepth,setCustomDepth]=useState(100);
+  const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25); const [gbpPerk,setGbpPerk]=useState(false);
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV & security'){
@@ -28,9 +31,10 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         if(difficult){base+=count*500;notes.push('Difficult-site allowance: KES 500 per camera.');}
         if(count===16 && actualKey.startsWith('ip')) notes.push('4TB storage included in the 16-camera tier.');
       } else if(kind==='razor'||kind==='fence'||kind==='combined'){
-        const plot=property==='50 by 100 plot'?1:0;
-        const table:any={razor:[[31500,38500,49000],[42000,52000,67000]],fence:[[82000],[95000]],combined:[[113500,120500,131000],[137000,147000,162000]]};
-        base=table[kind][plot][kind==='fence'?0:['450','730','900'].indexOf(coil)];
+        const preset=PLOT_PRESETS.find(p=>p.label===plotSize); const width=preset?.width||customWidth; const depth=preset?.depth||customDepth; const perimeterFeet=2*(width+depth); const perimeterMetres=perimeterFeet*0.3048;
+        const idx=['450','730','900'].indexOf(coil); const table:any={razor:[[31500,38500,49000],[42000,52000,67000]],fence:[[82000],[95000]],combined:[[113500,120500,131000],[137000,147000,162000]]};
+        const p200=table[kind][0][kind==='fence'?0:idx]; const p300=table[kind][1][kind==='fence'?0:idx]; base=Math.round(p200+(perimeterFeet-200)*(p300-p200)/100);
+        notes.push('Dimensions '+width+' × '+depth+' ft; approximate boundary '+Math.round(perimeterMetres)+' m. Published 40×60 and 50×100 prices are linearly scaled for planning; survey confirms exact quantities and price.');
         label=kind==='razor'?'Razor wire only':kind==='fence'?'Electric fence only':'Razor wire and electric fence';
         notes.push('Perimeter pricing is subject to site survey; brackets, supports and binding wire for razor-only installations are quoted after survey.');
       } else { label='CCTV and security assessment'; notes.push('Choose a CCTV or perimeter option to calculate a published package price.'); }
@@ -42,6 +46,9 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       const prices:any={essential:35000,home:331000,large:378000};
       base=prices[solar]||0; label=`Solar power — ${solar==='essential'?'Essential backup':solar}`;
       notes.push('Includes equipment and labour; transport is quoted separately. Final system size is confirmed after appliance/load assessment.');
+    } else if(['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service)) {
+      if(digitalService==='gbp'){base=gbpPerk?GOOGLE_BUSINESS_PROFILE.negotiationFloor:GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup & optimisation';notes.push(GOOGLE_BUSINESS_PROFILE.note);}
+      else {const q=remoteProjectPrice(remoteHours,specialistLevel,remoteMargin,0);base=q.subtotal;label='Remote specialist project — '+digitalService;notes.push('Fixed project estimate from internal hours, specialist level and margin; internal hourly calculations are not shown to customers.');}
     } else if(service==='Other'){
       label='Specialist service assessment'; notes.push('For remote specialist work, internal labour baseline is KES 2,500/hour. Final fixed project price depends on scope, margin and third-party costs; request a tailored quote.');
     } else {
@@ -52,8 +59,8 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,notes};
-  },[service,kind,count,property,coil,perimeter,intercom,units,solar,difficult,transport]);
-  const supported = (service==='CCTV & security' && ['cctv','razor','fence','combined'].includes(kind)) || (service==='Gates & access control' && kind==='intercom') || (service==='Solar & backup power' && Boolean(solar));
+  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin,gbpPerk]);
+  const supported = (service==='CCTV & security' && ['cctv','razor','fence','combined'].includes(kind)) || (service==='Gates & access control' && kind==='intercom') || (service==='Solar & backup power' && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service);
   React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Indicative total incl. VAT: ${money(result.total)}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
