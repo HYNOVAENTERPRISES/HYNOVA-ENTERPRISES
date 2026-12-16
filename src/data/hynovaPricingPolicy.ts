@@ -5,27 +5,16 @@ export const GOOGLE_BUSINESS_PROFILE = {
   note: 'KES 20,000 standard one-off customer price. Sales may negotiate down to KES 15,000 or include it as an explicitly approved quote perk.'
 } as const;
 export const SERVICE_CATEGORIES = [
-  { id:'cctv-security', label:'CCTV, alarms & security systems', group:'Security' },
-  { id:'electric-fencing', label:'Electric fencing & razor wire', group:'Security' },
-  { id:'gate-automation', label:'Automatic gates, motors & barriers', group:'Security' },
-  { id:'access-control', label:'Biometric access, locks & attendance', group:'Security' },
-  { id:'intercom', label:'Video/audio intercoms & door entry', group:'Security' },
-  { id:'fire-safety', label:'Fire alarms, smoke detection & safety systems', group:'Security' },
-  { id:'solar-power', label:'Solar, inverters, batteries & backup power', group:'Electrical & Power' },
-  { id:'electrical', label:'Electrical installation, wiring & repairs', group:'Electrical & Power' },
-  { id:'generators-ups', label:'Generators, UPS & power conditioning', group:'Electrical & Power' },
-  { id:'networking', label:'Wi-Fi, routers, LAN & structured cabling', group:'ICT & Connectivity' },
-  { id:'fibre', label:'Fibre optic installation, splicing & testing', group:'ICT & Connectivity' },
-  { id:'wireless-radio', label:'Point-to-point wireless links & radio systems', group:'ICT & Connectivity' },
-  { id:'web-digital', label:'Websites, Google Business, SEO & digital marketing', group:'Digital & Remote' },
-  { id:'software', label:'Software, cloud platforms & business systems', group:'Digital & Remote' },
-  { id:'smart-home', label:'Smart home, automation & IoT', group:'ICT & Automation' },
-  { id:'plumbing', label:'Plumbing, water pumps & tank systems', group:'Building & Property' },
-  { id:'hvac', label:'Air conditioning, refrigeration & ventilation', group:'Building & Property' },
-  { id:'appliance-repair', label:'Electrical appliance installation & repair', group:'Repairs & Maintenance' },
-  { id:'tv-satellite', label:'TV mounting, satellite & audio visual', group:'ICT & Entertainment' },
-  { id:'vehicle-tech', label:'Vehicle tracking, alarms & fleet electronics', group:'Automotive' },
-  { id:'maintenance', label:'Preventive maintenance, troubleshooting & repairs', group:'Repairs & Maintenance' }
+  { id:'cctv', label:'CCTV installation', group:'Security systems' },
+  { id:'electric-fence', label:'Electric fencing', group:'Perimeter security' },
+  { id:'razor-wire', label:'Razor wire installation', group:'Perimeter security' },
+  { id:'gate-automation', label:'Automatic gate installation', group:'Access systems' },
+  { id:'biometric-access', label:'Biometric access control', group:'Access systems' },
+  { id:'video-intercom', label:'Video intercom installation', group:'Access systems' },
+  { id:'solar', label:'Solar and backup power systems', group:'Power systems' },
+  { id:'network-cabling', label:'Structured network cabling', group:'Connectivity' },
+  { id:'google-business', label:'Google Business Profile setup', group:'Online presence' },
+  { id:'website-build', label:'Website design and development', group:'Online presence' }
 ] as const;
 export const PLOT_PRESETS = [
   {label:'30 × 60 ft',width:30,depth:60},{label:'30 × 70 ft',width:30,depth:70},{label:'40 × 60 ft',width:40,depth:60},
@@ -35,7 +24,7 @@ export const PLOT_PRESETS = [
 ] as const;
 /** Internal modelling cost baselines (KES/day), not customer prices or guaranteed technician pay. */
 export const INTERNAL_TRADE_COST_BASELINES = {
-  electrician:2000, plumber:1800, solarInstaller:3000
+  electrician:2000, solarInstaller:3000, networkTechnician:2200
 } as const;
 export const HYNOVA_MODELLING_MARGIN = 0.26;
 export const INTERNAL_LABOUR_RATES = {
