@@ -319,11 +319,11 @@ async function runTestSuite() {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(webhookSecret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
   const signatureBytes = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${webhookTime}.${webhookRaw}`));
   const signatureHex = Array.from(new Uint8Array(signatureBytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  assert(await verifyPaystackWebhookSignature(webhookRaw, `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime),
+  assert(await verifyPaystackWebhookSignature(new TextEncoder().encode(webhookRaw), `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime),
     'Paystack timestamped webhook signature accepts valid raw-body HMAC');
-  assert(!(await verifyPaystackWebhookSignature(webhookRaw, `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime + 301)),
+  assert(!(await verifyPaystackWebhookSignature(new TextEncoder().encode(webhookRaw), `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime + 301)),
     'Paystack webhook signature rejects stale timestamps');
-  assert(!(await verifyPaystackWebhookSignature(webhookRaw, `t=${webhookTime},v1=whk_test:${signatureHex}`, 'fake-whsec', webhookTime)),
+  assert(!(await verifyPaystackWebhookSignature(new TextEncoder().encode(webhookRaw), `t=${webhookTime},v1=whk_test:${signatureHex}`, 'fake-whsec', webhookTime)),
     'Webhook signing requires a whsec_ secret');
 
   console.log('\n--- TEST 9: PAYSTACK WEBHOOK AUTH BOUNDARY ---');
