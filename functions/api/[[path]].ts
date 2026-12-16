@@ -656,7 +656,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${env.RESEND_API_KEY}`,
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'Idempotency-Key': `hynova-lead-${leadRef}`
           },
           body: JSON.stringify({
             from: env.RESEND_FROM_EMAIL,
@@ -710,6 +711,69 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     `).bind(status, new Date().toISOString(), leadRef, env.PLATFORM_ORGANIZATION_ID || null).run();
     if (!updated.meta.changes) return json({ success: false, error: 'Enquiry not found.' }, 404);
     return json({ success: true, leadRef, followUpStatus: status });
+  }
+
+  const leadNotifyMatch = path.match(/^\\/api\\/operations\\/leads\\/([^/]+)\\/notify$/);
+  if (method === 'POST' && leadNotifyMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (
+      !auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID ||
+      !auth.role || !allowedRoles.includes(auth.role)
+    )) {
+      return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const leadRef = decodeURIComponent(leadNotifyMatch[1]);
+    const lead = await env.DB.prepare(`
+      SELECT lead_ref, customer_name, customer_phone, customer_email,
+        requested_service, customer_request, county, town, email_notification_status
+      FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?
+    `).bind(leadRef, env.PLATFORM_ORGANIZATION_ID || null).first<{
+      lead_ref: string; customer_name: string; customer_phone: string; customer_email: string | null;
+      requested_service: string; customer_request: string; county: string; town: string;
+      email_notification_status: string;
+    }>();
+    if (!lead) return json({ success: false, error: 'Enquiry not found.' }, 404);
+    if (lead.email_notification_status === 'sent') return json({ success: true, status: 'sent', alreadySent: true });
+    if (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) {
+      return json({ success: false, error: 'Email notification provider is not configured.' }, 503);
+    }
+    try {
+      const mailResponse = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `hynova-lead-${lead.lead_ref}`
+        },
+        body: JSON.stringify({
+          from: env.RESEND_FROM_EMAIL,
+          to: [env.BUSINESS_NOTIFICATION_EMAIL],
+          subject: `New HYNOVA website enquiry: ${lead.lead_ref}`,
+          text: [
+            `Enquiry reference: ${lead.lead_ref}`,
+            `Name: ${lead.customer_name}`,
+            `Phone: ${lead.customer_phone}`,
+            `Email: ${lead.customer_email || 'Not provided'}`,
+            `Service requested: ${lead.requested_service}`,
+            `Customer request: ${lead.customer_request}`,
+            `Location: ${lead.town}, ${lead.county}`,
+            'Follow-up status: New'
+          ].join('\\n')
+        })
+      });
+      if (!mailResponse.ok) throw new Error(`Email provider returned HTTP ${mailResponse.status}`);
+      await env.DB.prepare(`UPDATE lead_enquiries SET email_notification_status = 'sent', email_notification_error = NULL, updated_at = ? WHERE lead_ref = ? AND organization_id = ?`)
+        .bind(new Date().toISOString(), leadRef, env.PLATFORM_ORGANIZATION_ID || null).run();
+      return json({ success: true, status: 'sent' });
+    } catch (error) {
+      const message = error instanceof Error ? error.message.slice(0, 240) : 'Email delivery failed';
+      await env.DB.prepare(`UPDATE lead_enquiries SET email_notification_status = 'failed', email_notification_error = ?, updated_at = ? WHERE lead_ref = ? AND organization_id = ?`)
+        .bind(message, new Date().toISOString(), leadRef, env.PLATFORM_ORGANIZATION_ID || null).run();
+      console.error('HYNOVA lead notification retry failed:', message);
+      return json({ success: false, error: 'Email delivery failed. The enquiry is still saved.' }, 502);
+    }
   }
 
   if (method === 'GET' && path === '/api/operations/leads') {
