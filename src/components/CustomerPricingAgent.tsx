@@ -67,7 +67,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const addonWebsite=service==='Google Business Profile setup' && addWebsite;
     const addonGoogle=service==='Website design and development' && addGoogleProfile;
     if(addonWebsite) notes.push('Website design and development added as an optional add-on; HYNOVA will scope and price it separately.');
-    if(addonGoogle){base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile add-on';notes.push('This estimate covers the GBP add-on only (KES 20,000 before VAT). Website design and development is quoted separately after scope assessment.');}
+    if(addonGoogle){base+=GOOGLE_BUSINESS_PROFILE.listPrice;label=`${label} + Google Business Profile setup`;notes.push('Google Business Profile add-on: KES 20,000 before VAT.');}
     const transportCost=transport?1000:0;
     const subtotal=base+transportCost;
     const delivery = service==='CCTV installation' ? '1–2 working days' : service==='Electric fencing' || service==='Razor wire installation' ? '2–4 working days' : service==='Solar and backup power systems' ? '2–3 working days' : service==='Video intercom installation' || service==='Automatic gate installation' || service==='Biometric access control' ? '1–2 working days' : service==='Structured network cabling' ? '1–3 working days after site assessment' : service==='Website design and development' ? (websiteTier==='basic'?'7–10 working days':'10–15 working days') : service==='Google Business Profile setup' ? '3–5 working days after business verification and information are supplied' : 'Confirmed after scope review';
@@ -109,8 +109,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     {(service==='Google Business Profile setup' || service==='Website design and development') && <div className="mt-4 grid gap-3 rounded-xl border border-[#e8e2e2] bg-white p-4">
       {service==='Google Business Profile setup' ? <><p className="text-xs text-[#716769]">Standard one-off price: KES 20,000 before VAT. VAT is added below.</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={addWebsite} onChange={e=>setAddWebsite(e.target.checked)} className="mt-0.5"/><span><strong>Add website design and development</strong><span className="block text-xs text-[#716769]">Optional add-on. HYNOVA will confirm the website scope, price and delivery time separately.</span></span></label></> : <><p className="text-xs text-[#716769]">Website requirements, price and delivery time are confirmed after scope assessment.</p><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={addGoogleProfile} onChange={e=>setAddGoogleProfile(e.target.checked)} className="mt-0.5"/><span><strong>Add Google Business Profile setup</strong><span className="block text-xs text-[#716769]">Optional add-on: KES 20,000 before VAT.</span></span></label></>}
     </div>}
-    {false && <label className="mt-4 block text-xs font-semibold">What best describes your need?
-      <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={solar} onChange={e=>setSolar(e.target.value)}><option value="essential">Essential backup — KES 35,000</option><option value="home">Home — KES 331,000</option><option value="large">Large — KES 378,000</option></select></label>}
+
     <label className="mt-4 flex items-center gap-2 text-xs"><input type="checkbox" checked={transport} onChange={e=>setTransport(e.target.checked)}/> Include standard KES 1,000 transport allowance (where applicable)</label>
     <div className="mt-4 rounded-xl bg-white p-4">
       <div className="text-xs font-bold text-[#716769]">{result.label || 'Select an option to see your estimate'}</div>
