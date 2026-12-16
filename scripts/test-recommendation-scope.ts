@@ -28,12 +28,7 @@ assert.equal(
   null,
   'Insufficient customer detail must not produce an assessment.'
 );
-assert.equal(
-  buildPreliminaryAssessment('CCTV & security', 'I need cameras for the shop.'),
-  buildPreliminaryAssessment('CCTV & security', 'I need cameras for the shop.') && true
-    ? buildPreliminaryAssessment('CCTV & security', 'I need cameras for the shop.')?.requestedService
-    : null,
-  'Repeated identical requests remain bounded to the same explicit category.'
-);
+const repeated = buildPreliminaryAssessment('CCTV & security', 'I need cameras for the shop.');
+assert.equal(repeated?.requestedService, 'CCTV & security', 'Repeated identical requests remain bounded to the same explicit category.');
 
 console.log('Strict customer-request recommendation policy checks passed.');
