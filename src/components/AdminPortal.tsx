@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   ShieldCheck, 
   Coins, 
@@ -28,13 +28,98 @@ import { AuditLogService } from '../services/securityService';
 import { ProductCostDatabaseService, ProductCostItem } from '../data/productCostDatabase';
 import { AdminLocationMapTab } from './AdminLocationMapTab';
 import { GoogleSheetsOpsTab } from './GoogleSheetsOpsTab';
+import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 
 interface AdminPortalProps {
   onNavigate: (view: AppView) => void;
 }
 
+type AcceptedQuote = { quote_ref: string; purchaser_name: string; project_scope: string; grand_total_kes: number; status: string };
+const AcceptedQuoteInvoices: React.FC = () => {
+  const [quotes, setQuotes] = useState<AcceptedQuote[]>([]);
+  const [quoteRef, setQuoteRef] = useState('');
+  const [deposit, setDeposit] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const loadQuotes = async () => {
+    setLoading(true);
+    try {
+      const response = await fetch(getApiUrl('/api/customer/quotes'), { headers: await getAuthHeaders(), credentials: 'include' });
+      const result = await response.json() as { success?: boolean; quotes?: AcceptedQuote[]; error?: string };
+      if (!response.ok || !result.success) throw new Error(result.error || 'Could not load accepted quotes.');
+      const accepted = (result.quotes || []).filter((quote) => quote.status === 'Accepted');
+      setQuotes(accepted);
+      if (!accepted.some((quote) => quote.quote_ref === quoteRef)) setQuoteRef(accepted[0]?.quote_ref || '');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not load accepted quotes.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void loadQuotes(); }, []);
+  const selected = quotes.find((quote) => quote.quote_ref === quoteRef);
+
+  const issueInvoice = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selected) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const response = await fetch(getApiUrl('/api/finance/invoices'), {
+        method: 'POST', credentials: 'include',
+        headers: { ...(await getAuthHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quoteRef, depositAmountKes: Number(deposit) })
+      });
+      const result = await response.json() as { success?: boolean; invoice?: { invoiceNumber: string }; error?: string };
+      if (!response.ok || !result.success) throw new Error(result.error || 'Invoice could not be issued.');
+      setMessage(`Invoice ${result.invoice?.invoiceNumber || ''} issued.`);
+      setDeposit('');
+      await loadQuotes();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Invoice could not be issued.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="max-w-3xl rounded-3xl border border-[#EEECEC] bg-white p-6 space-y-4">
+      <div>
+        <h2 className="text-lg font-extrabold text-[#1E1B1C]">Issue an invoice from an accepted quote</h2>
+        <p className="text-sm text-[#5C4D50]">The quote total is read from D1. Enter only the agreed deposit amount in whole KES.</p>
+      </div>
+      {message && <p role="status" className="rounded-xl bg-[#EEECEC] p-3 text-sm">{message}</p>}
+      {loading ? <p className="text-sm text-[#5C4D50]">Loading accepted quotes…</p> : quotes.length === 0 ? (
+        <p className="text-sm text-[#5C4D50]">No accepted quotes are available to invoice.</p>
+      ) : (
+        <form onSubmit={issueInvoice} className="space-y-4">
+          <label className="block text-sm font-semibold">Accepted quote
+            <select required value={quoteRef} onChange={(event) => setQuoteRef(event.target.value)} className="mt-1 w-full rounded-xl border border-[#EEECEC] p-3">
+              {quotes.map((quote) => <option key={quote.quote_ref} value={quote.quote_ref}>
+                {quote.quote_ref} · {quote.purchaser_name} · KES {Number(quote.grand_total_kes).toLocaleString()}
+              </option>)}
+            </select>
+          </label>
+          {selected && <p className="text-xs text-[#5C4D50]">{selected.project_scope} · Total KES {Number(selected.grand_total_kes).toLocaleString()}</p>}
+          <label className="block text-sm font-semibold">Agreed deposit (KES)
+            <input required type="number" min="1" step="1" max={selected?.grand_total_kes} value={deposit}
+              onChange={(event) => setDeposit(event.target.value)} className="mt-1 w-full rounded-xl border border-[#EEECEC] p-3" />
+          </label>
+          <button type="submit" disabled={busy || !selected} className="rounded-xl bg-[#C01E25] px-5 py-3 text-sm font-bold text-white disabled:opacity-60">
+            {busy ? 'Issuing…' : 'Issue invoice'}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+};
+
+
 export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
-  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'governance' | 'adminAI'>('sheets');
+  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI'>('sheets');
 
   // Operating Agreement Section 9: Central Product Cost Database State
   const [products, setProducts] = useState<ProductCostItem[]>(() => ProductCostDatabaseService.getProducts());
@@ -249,6 +334,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
             { id: 'products', label: 'Product Cost Database (Sec 9)', icon: Package },
             { id: 'technicians', label: `Technician Approvals (${pendingTechnicians.length} Pending)`, icon: Users },
             { id: 'escrow', label: 'Escrow Financial Ledger', icon: Coins },
+            { id: 'billing', label: 'Accepted Quote Invoices', icon: FileText },
             { id: 'governance', label: 'RBAC & Super Admin Governance', icon: Lock },
             { id: 'adminAI', label: 'Admin AI & Anomaly Engine', icon: Sparkles },
           ].map((tab) => {
@@ -285,6 +371,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
         {activeTab === 'sheets' && (
           <GoogleSheetsOpsTab />
         )}
+
+        {activeTab === 'billing' && <AcceptedQuoteInvoices />}
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (

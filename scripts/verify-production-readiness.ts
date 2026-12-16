@@ -5,7 +5,9 @@
  */
 
 import { HynovaAdvisorEngine, AUTHORITATIVE_CATALOG_PRODUCTS } from '../src/services/advisorEngine';
+import { isSuccessfulPaystackTransaction, toPaystackSubunits, verifyPaystackWebhookSignature } from '../functions/shared/paystack';
 import { onRequest as pagesOnRequest } from '../functions/api/[[path]]';
+import { runPaystackApiFlowTests } from './paystack-api-flow-tests';
 import { 
   serverSheetsStore, 
   checkSheetAccess, 
@@ -301,6 +303,96 @@ async function runTestSuite() {
 
   assert(isJob1PaymentVerified === true, 'Payment Gate Passes for Funded Job 1');
   assert(isJob2PaymentVerified === false, 'Payment Gate Rejects Unfunded Job 2');
+
+  console.log('\n--- TEST 8: PAYSTACK TEST-MODE VALIDATION ---');
+  assert(toPaystackSubunits(5000) === 500000, 'KES converts to smallest Paystack subunits');
+  assert(isSuccessfulPaystackTransaction(
+    { status: 'success', reference: 'HYNTEST123', currency: 'KES', amount: 125000 },
+    { reference: 'HYNTEST123', amountKes: 1250 }
+  ), 'Paystack success requires matching reference, currency, and trusted amount');
+  assert(!isSuccessfulPaystackTransaction(
+    { status: 'success', reference: 'HYNTEST123', currency: 'KES', amount: 124999 },
+    { reference: 'HYNTEST123', amountKes: 1250 }
+  ), 'Paystack verification rejects amount mismatches');
+  const webhookRaw = '{"event":"charge.success","data":{"reference":"HYNTEST123"}}';
+  const webhookSecret = 'whsec_readiness_test_only';
+  const webhookTime = 1760000000;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(webhookSecret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+  const signatureBytes = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${webhookTime}.${webhookRaw}`));
+  const signatureHex = Array.from(new Uint8Array(signatureBytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  assert(await verifyPaystackWebhookSignature(new TextEncoder().encode(webhookRaw), `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime),
+    'Paystack timestamped webhook signature accepts valid raw-body HMAC');
+  assert(!(await verifyPaystackWebhookSignature(new TextEncoder().encode(webhookRaw), `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime + 301)),
+    'Paystack webhook signature rejects stale timestamps');
+  assert(!(await verifyPaystackWebhookSignature(new TextEncoder().encode(webhookRaw), `t=${webhookTime},v1=whk_test:${signatureHex}`, 'fake-whsec', webhookTime)),
+    'Webhook signing requires a whsec_ secret');
+
+  console.log('\n--- TEST 9: PAYSTACK WEBHOOK AUTH BOUNDARY ---');
+  const testReference = 'HYNREADINESS123';
+  const testWebhookBody = JSON.stringify({ event: 'charge.success', data: { reference: testReference } });
+  const testWebhookNow = Math.floor(Date.now() / 1000);
+  const testWebhookKey = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(webhookSecret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']
+  );
+  const testWebhookSignatureBytes = await crypto.subtle.sign(
+    'HMAC', testWebhookKey, new TextEncoder().encode(`${testWebhookNow}.${testWebhookBody}`)
+  );
+  const testWebhookSignature = Array.from(new Uint8Array(testWebhookSignatureBytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const testDbStatement = {
+    bind() { return this; },
+    first: async () => ({ reference: testReference, amount_kes: 1250 }),
+    all: async () => ({ results: [], success: true, meta: { changes: 0 } }),
+    run: async () => ({ results: [], success: true, meta: { changes: 1 } })
+  };
+  const testDb = {
+    prepare: () => testDbStatement,
+    batch: async () => [{ results: [], success: true, meta: { changes: 1 } }]
+  };
+  const webhookEnv = {
+    DB: testDb,
+    FIREBASE_PROJECT_ID: 'readiness-project-only',
+    PLATFORM_ADMIN_UIDS: 'readiness-uid-only',
+    PLATFORM_ORGANIZATION_ID: 'readiness-org-only',
+    PAYSTACK_SECRET_KEY: 'sk_test_readiness_only',
+    PAYSTACK_WEBHOOK_SECRET: webhookSecret
+  };
+  const originalFetch = globalThis.fetch;
+  let paystackVerifyCalls = 0;
+  globalThis.fetch = async () => {
+    paystackVerifyCalls += 1;
+    return new Response(JSON.stringify({
+      status: true,
+      data: { status: 'success', reference: testReference, currency: 'KES', amount: 125000, id: 99881 }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const webhookResponse = await pagesOnRequest({
+      request: new Request('https://example.invalid/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Paystack-Signature': `t=${testWebhookNow},v1=whk_readiness:${testWebhookSignature}` },
+        body: testWebhookBody
+      }),
+      env: webhookEnv as never
+    });
+    assert(webhookResponse.status === 200 && paystackVerifyCalls === 1,
+      'Valid Paystack webhook is processed without Firebase or session credentials');
+
+    const protectedRoutes = [
+      new Request('https://example.invalid/api/auth/me'),
+      new Request('https://example.invalid/api/customer/invoices'),
+      new Request('https://example.invalid/api/customer/quotes'),
+      new Request('https://example.invalid/api/finance/invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    ];
+    const protectedResponses = await Promise.all(protectedRoutes.map((request) =>
+      pagesOnRequest({ request, env: webhookEnv as never })
+    ));
+    assert(protectedResponses.every((response) => response.status === 401),
+      'Auth, customer, quote, and finance routes reject requests without Firebase/session authentication');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  await runPaystackApiFlowTests(assert);
 
   console.log('\n=== TEST SUITE COMPLETED ===');
   if (allPassed) {

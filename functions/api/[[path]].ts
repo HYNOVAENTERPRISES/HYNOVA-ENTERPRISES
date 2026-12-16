@@ -1,4 +1,5 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
+import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
   results: T[];
@@ -25,6 +26,8 @@ interface Env {
   PLATFORM_ORGANIZATION_ID?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
+  PAYSTACK_SECRET_KEY?: string;
+  PAYSTACK_WEBHOOK_SECRET?: string;
 }
 
 interface UserRow {
@@ -345,6 +348,23 @@ const getPlatformOrganization = async (env: Env): Promise<string | null> => {
   return row?.tenant_id || null;
 };
 
+const recordVerifiedPaystackSuccess = async (
+  env: Env,
+  reference: string,
+  invoiceId: string,
+  transactionId: unknown
+): Promise<void> => {
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE payment_attempts SET status = 'success', provider_transaction_id = ?, updated_at = ? WHERE reference = ? AND status = 'pending'")
+      .bind(transactionId == null ? null : String(transactionId), now, reference),
+    env.DB.prepare(`UPDATE invoices SET status = 'paid'
+      WHERE invoice_id = ?
+        AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = ? AND status = 'success') >= amount_kes`)
+      .bind(invoiceId, invoiceId)
+  ]);
+};
+
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
   for (const header of sanitizedHeaders.keys()) {
@@ -360,6 +380,47 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
+
+  if (method === 'POST' && path === '/api/payments/webhook') {
+    const apiSecret = env.PAYSTACK_SECRET_KEY || '';
+    const webhookSecret = env.PAYSTACK_WEBHOOK_SECRET || '';
+    if (!apiSecret.startsWith('sk_test_') || (webhookSecret && !webhookSecret.startsWith('whsec_'))) {
+      return json({ success: false, error: 'Paystack test-mode webhook configuration is not complete.' }, 503);
+    }
+    const rawBody = await request.arrayBuffer();
+    const validSignature = webhookSecret
+      ? await verifyPaystackWebhookSignature(rawBody, request.headers.get('Paystack-Signature'), webhookSecret)
+      : await verifyPaystackLegacyWebhookSignature(rawBody, request.headers.get('X-Paystack-Signature'), apiSecret);
+    if (!validSignature) {
+      return json({ success: false, error: 'Invalid Paystack webhook signature.' }, 401);
+    }
+    let event: { event?: unknown; data?: { reference?: unknown } };
+    try {
+      event = JSON.parse(new TextDecoder().decode(rawBody)) as { event?: unknown; data?: { reference?: unknown } };
+    } catch {
+      return json({ success: false, error: 'Invalid webhook JSON.' }, 400);
+    }
+    if (event.event !== 'charge.success' || typeof event.data?.reference !== 'string') return json({ success: true, received: true });
+    const reference = event.data.reference;
+    const payment = await env.DB.prepare(
+      "SELECT reference, amount_kes FROM payment_attempts WHERE reference = ? AND status = 'pending'"
+    ).bind(reference).first<{ reference: string; amount_kes: number }>();
+    if (!payment) return json({ success: true, received: true });
+    const verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}` }
+    });
+    const verified = await verifyResponse.json() as { status?: boolean; data?: { status?: unknown; reference?: unknown; currency?: unknown; amount?: unknown; id?: unknown } };
+    if (!verifyResponse.ok || verified.status !== true || !verified.data
+      || !isSuccessfulPaystackTransaction(verified.data, { reference, amountKes: payment.amount_kes })) {
+      return json({ success: false, error: 'Paystack transaction could not be verified.' }, 502);
+    }
+    const paymentInvoice = await env.DB.prepare('SELECT invoice_id FROM payment_attempts WHERE reference = ?')
+      .bind(reference).first<{ invoice_id: string }>();
+    if (!paymentInvoice) return json({ success: true, received: true });
+    await recordVerifiedPaystackSuccess(env, reference, paymentInvoice.invoice_id, verified.data.id);
+    return json({ success: true, received: true });
+  }
+
   const body = method === 'POST' || method === 'PATCH' ? await parseBody(request) : {};
 
   if (method === 'GET' && path === '/api/health') {
@@ -863,14 +924,201 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: false, error: 'Direct Google Sheets writes are disabled until server-side OAuth synchronization is configured.' }, 501);
   }
 
+  if (method === 'POST' && path === '/api/finance/invoices') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    if (!auth.tenantId || !['OWNER', 'ADMIN', 'FINANCE'].includes(auth.role || '')) {
+      return json({ success: false, error: 'Finance or organization administrator access is required to issue invoices.' }, 403);
+    }
+    const quoteRef = typeof body.quoteRef === 'string' ? body.quoteRef.trim() : '';
+    const depositAmountKes = Number(body.depositAmountKes);
+    if (!quoteRef || !Number.isSafeInteger(depositAmountKes) || depositAmountKes <= 0) {
+      return json({ success: false, error: 'An accepted quote and a positive whole-number KES deposit are required.' }, 400);
+    }
+    const quote = await env.DB.prepare(`SELECT quote_ref, tenant_id, organization_id, user_id, grand_total_kes, status
+      FROM quotes WHERE quote_ref = ? AND (tenant_id = ? OR organization_id = ?)`)
+      .bind(quoteRef, auth.tenantId, auth.tenantId)
+      .first<{ quote_ref: string; tenant_id: string; organization_id: string | null; user_id: string; grand_total_kes: number; status: string }>();
+    if (!quote) return json({ success: false, error: 'Quote not found in this organization.' }, 404);
+    if (quote.status !== 'Accepted') return json({ success: false, error: 'Only accepted quotes can be invoiced.' }, 409);
+    if (depositAmountKes > quote.grand_total_kes) return json({ success: false, error: 'Deposit cannot exceed the accepted quote total.' }, 400);
+    const existing = await env.DB.prepare('SELECT invoice_id FROM invoices WHERE quote_ref = ?').bind(quoteRef).first<{ invoice_id: string }>();
+    if (existing) return json({ success: false, error: 'An invoice already exists for this accepted quote.', invoiceId: existing.invoice_id }, 409);
+    const invoiceId = `inv_${randomHex(16)}`;
+    const invoiceNumber = `HYN-INV-${randomHex(6).toUpperCase()}`;
+    const createdAt = new Date().toISOString();
+    await env.DB.prepare(`INSERT INTO invoices
+      (invoice_id, invoice_number, tenant_id, organization_id, user_id, quote_ref, amount_kes, deposit_amount_kes, currency, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'KES', 'issued', ?)`)
+      .bind(invoiceId, invoiceNumber, quote.tenant_id, quote.organization_id, quote.user_id, quote.quote_ref, quote.grand_total_kes, depositAmountKes, createdAt)
+      .run();
+    return json({ success: true, invoice: { invoiceId, invoiceNumber, quoteRef, amountKes: quote.grand_total_kes, depositAmountKes, status: 'issued', createdAt } }, 201);
+  }
+
   const customerAuth = path.startsWith('/api/customer/');
   if (customerAuth) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
+    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE', 'FINANCE'].includes(auth.role || '')) {
       return json({ success: false, error: 'An active customer or organization membership is required.' }, 403);
     }
     const tenantId = auth.tenantId;
+
+    if (method === 'GET' && path === '/api/customer/invoices') {
+      const invoices = auth.role === 'CUSTOMER'
+        ? await env.DB.prepare(`SELECT i.*, COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'success'), 0) AS paid_kes,
+          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'pending'), 0) AS pending_kes,
+          (SELECT p.checkout_url FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'pending' ORDER BY p.created_at DESC LIMIT 1) AS pending_checkout_url
+          FROM invoices i WHERE i.tenant_id = ? AND i.user_id = ? ORDER BY i.created_at DESC`)
+          .bind(tenantId, auth.user.user_id).all()
+        : await env.DB.prepare(`SELECT i.*, COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'success'), 0) AS paid_kes,
+          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'pending'), 0) AS pending_kes,
+          (SELECT p.checkout_url FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'pending' ORDER BY p.created_at DESC LIMIT 1) AS pending_checkout_url
+          FROM invoices i WHERE i.tenant_id = ? OR i.organization_id = ? ORDER BY i.created_at DESC`)
+          .bind(tenantId, tenantId).all();
+      return json({ success: true, invoices: invoices.results });
+    }
+
+    const paymentInitMatch = path.match(/^\/api\/customer\/invoices\/([^/]+)\/payments$/);
+    if (method === 'POST' && paymentInitMatch) {
+      if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can initiate payment.' }, 403);
+      const secretKey = env.PAYSTACK_SECRET_KEY || '';
+      if (!secretKey.startsWith('sk_test_')) {
+        return json({ success: false, error: 'Paystack test-mode secret key is required.' }, 503);
+      }
+      const invoiceId = decodeURIComponent(paymentInitMatch[1]);
+      if (!auth.user.email) return json({ success: false, error: 'A verified account email is required for Paystack checkout.' }, 400);
+      const invoice = await env.DB.prepare(`SELECT invoice_id, invoice_number, amount_kes, deposit_amount_kes, status
+        FROM invoices WHERE invoice_id = ? AND tenant_id = ? AND user_id = ?`)
+        .bind(invoiceId, tenantId, auth.user.user_id)
+        .first<{ invoice_id: string; invoice_number: string; amount_kes: number; deposit_amount_kes: number; status: string }>();
+      if (!invoice) return json({ success: false, error: 'Invoice not found.' }, 404);
+      if (invoice.status !== 'issued') return json({ success: false, error: 'This invoice is not payable.' }, 409);
+      const active = await env.DB.prepare("SELECT reference, amount_kes, checkout_url FROM payment_attempts WHERE invoice_id = ? AND status = 'pending'")
+        .bind(invoiceId).first<{ reference: string; amount_kes: number; checkout_url: string | null }>();
+      if (active) {
+        let verifyResponse: Response;
+        let verified: { status?: boolean; data?: { status?: unknown; reference?: unknown; currency?: unknown; amount?: unknown; id?: unknown } };
+        try {
+          verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(active.reference)}`, {
+            headers: { Authorization: `Bearer ${secretKey}` }
+          });
+          verified = await verifyResponse.json() as typeof verified;
+        } catch {
+          return active.checkout_url
+            ? json({ success: true, reference: active.reference, authorizationUrl: active.checkout_url, resumed: true })
+            : json({ success: false, error: 'The existing payment is being reconciled. Retry shortly.' }, 503);
+        }
+        if (!verifyResponse.ok || verified.status !== true || !verified.data) {
+          return active.checkout_url
+            ? json({ success: true, reference: active.reference, authorizationUrl: active.checkout_url, resumed: true })
+            : json({ success: false, error: 'The existing payment is being reconciled. Retry shortly.' }, 503);
+        }
+        const expectedPayment = { reference: active.reference, amountKes: active.amount_kes };
+        if (!isMatchingPaystackTransaction(verified.data, expectedPayment)) {
+          return json({ success: false, error: 'Paystack returned details that do not match the pending invoice payment.' }, 502);
+        }
+        if (verified.data.status === 'success') {
+          await recordVerifiedPaystackSuccess(env, active.reference, invoiceId, verified.data.id);
+          return json({ success: true, status: 'success', reference: active.reference, reconciled: true });
+        }
+        if (isTerminalUnpaidPaystackTransaction(verified.data)) {
+          await env.DB.prepare("UPDATE payment_attempts SET status = 'failed', updated_at = ? WHERE reference = ? AND status = 'pending'")
+            .bind(new Date().toISOString(), active.reference).run();
+          const currentInvoice = await env.DB.prepare('SELECT status, amount_kes FROM invoices WHERE invoice_id = ? AND tenant_id = ? AND user_id = ?')
+            .bind(invoiceId, tenantId, auth.user.user_id).first<{ status: string; amount_kes: number }>();
+          const currentPaid = await env.DB.prepare("SELECT COALESCE(SUM(amount_kes), 0) AS paid_kes FROM payment_attempts WHERE invoice_id = ? AND status = 'success'")
+            .bind(invoiceId).first<{ paid_kes: number }>();
+          if (!currentInvoice || currentInvoice.status !== 'issued' || Number(currentPaid?.paid_kes || 0) >= currentInvoice.amount_kes) {
+            return json({ success: true, status: 'success', reference: active.reference, reconciled: true });
+          }
+          return json({ success: true, retryAllowed: true, reference: active.reference });
+        }
+        return active.checkout_url
+          ? json({ success: true, reference: active.reference, authorizationUrl: active.checkout_url, resumed: true })
+          : json({ success: false, error: 'Paystack still reports this payment in progress. Retry shortly.' }, 409);
+      }
+      const totals = await env.DB.prepare(`SELECT COALESCE(SUM(amount_kes), 0) AS paid_kes
+        FROM payment_attempts WHERE invoice_id = ? AND status = 'success'`).bind(invoiceId).first<{ paid_kes: number }>();
+      const paidKes = Number(totals?.paid_kes || 0);
+      let amountKes = 0;
+      let paymentType: 'deposit' | 'balance';
+      if (body.type === 'deposit' && paidKes === 0) {
+        amountKes = invoice.deposit_amount_kes;
+        paymentType = 'deposit';
+      } else if (body.type === 'balance' && paidKes > 0 && paidKes < invoice.amount_kes) {
+        amountKes = invoice.amount_kes - paidKes;
+        paymentType = 'balance';
+      } else {
+        return json({ success: false, error: 'Choose the available deposit or balance payment for this invoice.' }, 400);
+      }
+      const reference = `HYN${randomHex(18).toUpperCase()}`;
+      const paymentId = `pay_${randomHex(16)}`;
+      const now = new Date().toISOString();
+      try {
+        await env.DB.prepare(`INSERT INTO payment_attempts
+          (payment_id, invoice_id, tenant_id, user_id, reference, amount_kes, payment_type, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
+          .bind(paymentId, invoiceId, tenantId, auth.user.user_id, reference, amountKes, paymentType, now, now).run();
+      } catch {
+        return json({ success: false, error: 'A payment attempt is already pending. Complete it or wait before retrying.' }, 409);
+      }
+      let checkout: { status?: boolean; data?: { authorization_url?: string; reference?: string } };
+      let authorizationUrl = '';
+      try {
+        const paystackResponse = await fetch('https://api.paystack.co/transaction/initialize', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: auth.user.email,
+            amount: toPaystackSubunits(amountKes),
+            currency: 'KES',
+            reference,
+            callback_url: `${url.origin}/?payment=return&reference=${encodeURIComponent(reference)}`,
+            metadata: { invoice_id: invoiceId, invoice_number: invoice.invoice_number, payment_type: paymentType }
+          })
+        });
+        checkout = await paystackResponse.json() as typeof checkout;
+        const returnedUrl = checkout.data?.authorization_url;
+        if (!paystackResponse.ok || checkout.status !== true || checkout.data?.reference !== reference
+          || typeof returnedUrl !== 'string' || !returnedUrl.startsWith('https://checkout.paystack.com/')) {
+          throw new Error('Paystack did not return a valid checkout session');
+        }
+        authorizationUrl = returnedUrl;
+      } catch {
+        await env.DB.prepare("UPDATE payment_attempts SET status = 'failed', updated_at = ? WHERE reference = ? AND status = 'pending'")
+          .bind(new Date().toISOString(), reference).run();
+        return json({ success: false, error: 'Paystack test checkout could not be initialized.' }, 502);
+      }
+      await env.DB.prepare("UPDATE payment_attempts SET checkout_url = ?, updated_at = ? WHERE reference = ? AND status = 'pending'")
+        .bind(authorizationUrl, new Date().toISOString(), reference).run();
+      return json({ success: true, reference, authorizationUrl, amountKes, paymentType });
+    }
+
+    const paymentVerifyMatch = method === 'POST' && path === '/api/customer/payments/verify';
+    if (paymentVerifyMatch) {
+      if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can verify this payment.' }, 403);
+      const reference = typeof body.reference === 'string' ? body.reference.trim() : '';
+      if (!reference) return json({ success: false, error: 'Payment reference is required.' }, 400);
+      const payment = await env.DB.prepare(`SELECT p.reference, p.amount_kes, p.status, p.invoice_id
+        FROM payment_attempts p WHERE p.reference = ? AND p.tenant_id = ? AND p.user_id = ?`)
+        .bind(reference, tenantId, auth.user.user_id).first<{ reference: string; amount_kes: number; status: string; invoice_id: string }>();
+      if (!payment) return json({ success: false, error: 'Payment reference not found.' }, 404);
+      if (payment.status === 'success') return json({ success: true, status: 'success' });
+      const secretKey = env.PAYSTACK_SECRET_KEY || '';
+      if (!secretKey.startsWith('sk_test_')) return json({ success: false, error: 'Paystack test-mode secret key is not configured.' }, 503);
+      const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
+        headers: { Authorization: `Bearer ${secretKey}` }
+      });
+      const result = await response.json() as { status?: boolean; data?: { status?: unknown; reference?: unknown; currency?: unknown; amount?: unknown; id?: unknown } };
+      if (!response.ok || result.status !== true || !result.data) return json({ success: false, error: 'Paystack could not verify this payment yet.' }, 502);
+      if (result.data.status !== 'success') return json({ success: true, status: payment.status });
+      if (!isSuccessfulPaystackTransaction(result.data, { reference, amountKes: payment.amount_kes })) {
+        return json({ success: false, error: 'Verified payment details do not match the invoice.' }, 409);
+      }
+      await recordVerifiedPaystackSuccess(env, reference, payment.invoice_id, result.data.id);
+      return json({ success: true, status: 'success' });
+    }
 
     if (method === 'GET' && path === '/api/customer/quotes') {
       const quotes = auth.role === 'CUSTOMER'
