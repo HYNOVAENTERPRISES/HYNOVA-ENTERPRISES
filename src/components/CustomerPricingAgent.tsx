@@ -53,7 +53,8 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     } else {\n      const lower=service.toLowerCase(); const skill=lower.includes('plumb')?'plumber':lower.includes('electrical')?'electrician':lower.includes('carpentry')?'carpenter':lower.includes('masonry')||lower.includes('tiling')?'mason':lower.includes('painting')?'painter':lower.includes('welding')?'welder':null;\n      if(skill){const guide=(FIELD_LABOUR_MARKET_GUIDES as any)[skill];base=Math.round((guide.low+guide.high)/2*workDays);label=service+' — indicative labour only';notes.push('Kenya market guide range: KES '+guide.low.toLocaleString()+'–'+guide.high.toLocaleString()+' per '+guide.unit+'. Estimate uses midpoint × '+workDays+' day(s); materials, transport, access equipment and specialist certification are separate. HYNOVA confirms a fixed scope after review.');}\n      else if(service==='Other'){
       label='Specialist service assessment'; notes.push('For remote specialist work, internal labour baseline is KES 2,500/hour. Final fixed project price depends on scope, margin and third-party costs; request a tailored quote.');
     } else {
-      label='Manual technical assessment'; notes.push('The attached approved schedule does not provide a fixed customer package for this request. HYNOVA will price the stated scope without adding unrelated services.');
+      label='Manual technical assessment'; notes.push('No approved HYNOVA package or reliable market unit rate is configured for this category yet. HYNOVA will prepare a scoped quotation without adding unrelated services.');
+      }
     }
     const transportCost=transport?1000:0;
     const subtotal=base+transportCost;
