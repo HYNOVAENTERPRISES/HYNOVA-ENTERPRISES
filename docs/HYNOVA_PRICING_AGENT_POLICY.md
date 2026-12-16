@@ -33,17 +33,13 @@ The customer calculator may show planning windows for straightforward jobs: CCTV
 The public service picker does not offer generic trade categories without a confirmed HYNOVA service scope and approved pricing basis.
 
 These are public competitor price signals, not supplier quotations or a promise of HYNOVA cost:
-- Google Business Profile setup: public Kenya offers observed from KES 8,000–9,999, while local SEO guides report roughly KES 10,000–40,000. HYNOVA's KES 20,000 list price sits within that broad market range and is supported by a more complete profile setup/optimisation scope. HYNOVA sales can negotiate to KES 15,000 or use the service as a perk.
+- Google Business Profile setup: HYNOVA's KES 20,000 list price is the approved standard customer price. Sales may negotiate to KES 15,000 or use it as an approved quote perk.
 - Gate automation: Kenya public guides show residential installed options roughly KES 60,000–150,000, with commercial/industrial jobs higher. Calculator shows KES 90,000 as a planning midpoint only, and clearly discloses the KES 60,000–150,000 market range.
 - CCTV: public Kenya equipment-only starting prices are materially lower than installed HYNOVA bundles; compare like-for-like scope. HYNOVA published packages include equipment, cabling and labour and should not be compared to bare kit prices.
 - Website development is priced only after the customer requirements, pages, functionality, content and integrations are scoped. HYNOVA does not offer SEO or digital marketing as public service selections.
 
 Sources consulted:
 - https://qyvea.co.ke/cost-guide-kenya (Kenya CCTV/security/network equipment guide; updated Oct 2026)
-- https://www.lirickdigitalhub.co.ke/pricing (Kenya digital service price list)
-- https://www.nimus.co.ke/blog/digital-marketing-prices-in-kenya (2026 digital marketing price ranges)
-- https://brandtrust.digital/pricing (GBP and digital marketing price points)
-- https://r3creativemedia.co.ke/local-seo-cost-guide-kenya/ (GBP/local SEO market range)
 - https://zes.co.ke/gate-automation-installation-nairobi/ (gate automation market range)
 - https://gigateamsolutions.com/blog/automatic-gate-prices-installation-kenya (gate automation price guide)
 - https://bildfie.com/rates/ (Kenya technician and trades labour guide ranges)
@@ -56,7 +52,7 @@ The public service picker is deliberately limited to distinct HYNOVA offerings s
 
 Google Business Profile setup and website design/development are separate primary choices. When a customer selects GBP, they may add a website as an optional scoped add-on. When they select website development, they may add GBP setup at its published KES 20,000 pre-VAT price. Website scope, price and delivery are confirmed separately after requirements are agreed. SEO, digital marketing, plumbing, water pumps/tanks, and all other non-approved categories are excluded from public discovery.
 
-Only categories with HYNOVA package prices or defensible internal pricing inputs produce a numeric indicative estimate. Other supported categories are accepted as enquiries and routed to a scoped human quotation rather than inventing a price. AI/recommendations remain restricted to the category the customer selected.
+CCTV, electric fencing, razor wire, gate automation, video intercom, solar and GBP have the applicable published or indicative price logic. Biometric access control, network cabling and website development are captured for a scoped human quotation rather than inventing a price. AI/recommendations remain restricted to the category the customer selected.
 
 ## Release gates
 
