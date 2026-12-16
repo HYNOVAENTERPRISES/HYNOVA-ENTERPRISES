@@ -67,7 +67,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
     <p className="mt-1 text-xs text-[#716769]">Answer the questions for the service you selected. Prices use the attached HYNOVA schedule; final scope is confirmed by survey.</p>
-    {(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')) && <div className="mt-4 grid gap-3 sm:grid-cols-2">
+    {(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')) && <div className="mt-4 grid gap-3 sm:grid-cols-2">
       <label className="text-xs font-semibold">What do you need?
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose</option><option value="cctv">CCTV cameras</option><option value="razor">Razor wire</option><option value="fence">Electric fence</option><option value="combined">Both perimeter systems</option></select></label>
       {kind==='cctv' && <><label className="text-xs font-semibold">Property
