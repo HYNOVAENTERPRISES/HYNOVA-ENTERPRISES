@@ -15,6 +15,7 @@ const packageNames: Record<string,string> = { analog:'Analog Smart Hybrid Light'
 
 export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [count,setCount]=useState(8); const [property,setProperty]=useState('Home / bungalow'); const [cameraPackage,setCameraPackage]=useState('analog');
+  const [cameraType,setCameraType]=useState('wired'); const [alarmZones,setAlarmZones]=useState(4); const [alarmKind,setAlarmKind]=useState('residential');
   const [doorCount,setDoorCount]=useState(2); const [credential,setCredential]=useState('Fingerprint');
   const [networkDrops,setNetworkDrops]=useState(12); const [networkBuilding,setNetworkBuilding]=useState('Office');
   const [gateType,setGateType]=useState('Sliding'); const [gateWidth,setGateWidth]=useState(4); const [motorDuty,setMotorDuty]=useState('Residential');
@@ -28,13 +29,23 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV installation'){
-      {
+      if(cameraType==='wired'){
         const actualKey=cameraPackage;
-        base=cctv[actualKey][count]||0; label=`${count}-camera ${packageNames[actualKey]} package`;
-        notes.push('Includes equipment, cabling, installation and labour as stated in the HYNOVA package guide.');
+        base=cctv[actualKey][count]||Math.round((cctv[actualKey][16]/16)*count); label=`${count}-camera ${packageNames[actualKey]} package`;
+        notes.push('Published HYNOVA package includes equipment, cabling, installation and labour. For quantities outside the published 4–16 camera tiers, this is a proportional planning estimate; recorder channel capacity and storage will be confirmed.');
         if(difficult){base+=count*500;notes.push('Difficult-site allowance: KES 500 per camera.');}
         if(count===16 && actualKey.startsWith('ip')) notes.push('4TB storage included in the 16-camera tier.');
+      } else {
+        const unit:any={wifi:9000,solar4g:20000,ptz:35000,trail:28000};
+        base=count*unit[cameraType]; label=`${count} ${({wifi:'Wi-Fi',solar4g:'solar 4G SIM',ptz:'PTZ / auto-tracking',trail:'wildlife camera-trap'})[cameraType]} cameras — indicative market estimate`;
+        notes.push('Indicative competitive planning rate per camera, based on Kenya retail listings; final price depends on model, storage, mounts, solar panel/battery, network coverage and installation.');
+        if(cameraType==='solar4g') notes.push('SIM/data bundles and memory cards are additional; confirm 4G coverage at the remote site.');
+        if(cameraType==='trail') notes.push('Wildlife trail/camera-trap equipment is a budget allowance only; HYNOVA confirms suitable models, night illumination, trigger performance, weatherproofing and data retrieval before quotation.');
+        if(cameraType==='ptz') notes.push('PTZ mounting poles, network links, power and advanced analytics may be additional.');
       }
+    } else if(service==='Intruder alarm installation') {
+      const perZone=alarmKind==='commercial'?12000:8500; base=Math.max(25000,alarmZones*perZone+16000); label=`${alarmKind==='commercial'?'Commercial':'Residential / shop'} intruder alarm — ${alarmZones} zones`;
+      notes.push('Indicative market-based budget for panel, keypad, selected sensors, siren, backup battery and installation. Exact sensor count, GSM/IP communicator, integration and monitoring fees are confirmed after survey.');
     } else if(service==='Razor wire installation' || service==='Electric fencing'){
       {
         const preset=PLOT_PRESETS.find(p=>p.label===plotSize); const width=preset?.width||customWidth; const depth=preset?.depth||customDepth; const perimeterFeet=2*(width+depth); const perimeterMetres=perimeterFeet*0.3048;
@@ -74,21 +85,23 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,delivery,notes};
-  },[service,count,property,cameraPackage,coil,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,addWebsite,addGoogleProfile,doorCount,credential,networkDrops,networkBuilding,gateType,gateWidth,motorDuty,businessType,profileStatus,websiteTier ]);
-  const supported = ['CCTV installation','Electric fencing','Razor wire installation','Automatic gate installation','Biometric access control','Video intercom installation','Solar and backup power systems','Structured network cabling','Google Business Profile setup','Website design and development'].includes(service);
+  },[service,count,property,cameraPackage,cameraType,alarmZones,alarmKind,coil,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,addWebsite,addGoogleProfile,doorCount,credential,networkDrops,networkBuilding,gateType,gateWidth,motorDuty,businessType,profileStatus,websiteTier ]);
+  const supported = ['CCTV installation','Intruder alarm installation','Electric fencing','Razor wire installation','Automatic gate installation','Biometric access control','Video intercom installation','Solar and backup power systems','Structured network cabling','Google Business Profile setup','Website design and development'].includes(service);
   React.useEffect(()=>{ if(supported) onQuote([`Service: ${result.label || service}`,...(result.base>0?[`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Total including VAT: ${money(result.total)}`]:['Price: HYNOVA to confirm after scope assessment']),`Estimated delivery: ${result.delivery}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote,service]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
     <p className="mt-1 text-xs text-[#716769]">Answer the questions for the service you selected. Prices use the attached HYNOVA schedule; final scope is confirmed by survey.</p>
     {service==='CCTV installation' && <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <label className="text-xs font-semibold sm:col-span-2">Property / environment<select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property} onChange={e=>setProperty(e.target.value)}>{['Home / bungalow','Shop / retail premises','Office / commercial building','Apartment / residential estate','School / university','Hospital / clinic','Hotel / hospitality','Warehouse / factory','Farm / ranch / agricultural site','Wildlife conservancy / national park','Remote wildlife research / camera-trap site','Construction site','Parking area / yard','Institution / public facility','Other property'].map(x=><option key={x}>{x}</option>)}</select></label>
+      <label className="text-xs font-semibold">Camera system type<select className="mt-1 w-full rounded-lg border p-3 text-sm" value={cameraType} onChange={e=>setCameraType(e.target.value)}><option value="wired">Wired DVR / NVR cameras</option><option value="wifi">Wi-Fi cameras</option><option value="solar4g">Solar-powered 4G SIM cameras</option><option value="ptz">PTZ / auto-tracking cameras</option><option value="trail">Wildlife trail / camera-trap cameras</option></select></label>
+      {cameraType==='wired' && <label className="text-xs font-semibold">Wired camera package<select className="mt-1 w-full rounded-lg border p-3 text-sm" value={cameraPackage} onChange={e=>setCameraPackage(e.target.value)}><option value="analog">Analog Smart Hybrid Light</option><option value="analogColor">Analog ColorVu with audio</option><option value="ip2">IP 2MP</option><option value="ip4">IP 4MP Smart</option><option value="ipColor">IP 4MP ColorVu</option></select></label>}
+      {cameraType!=='wired' && <p className="text-xs text-[#716769]">Choose a camera quantity below. Remote systems need a site-specific check for power, mobile signal, mounting and data retrieval.</p>}
       <label className="text-xs font-semibold">Property
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property} onChange={e=>setProperty(e.target.value)}><option>Home / bungalow</option><option>Apartment / office / institution</option></select></label>
-      <label className="text-xs font-semibold">Number of cameras
-        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={count} onChange={e=>setCount(Number(e.target.value))}>{[4,6,8,10,12,14,16].map(n=><option key={n} value={n}>{n} cameras</option>)}</select></label>
-      <label className="text-xs font-semibold">Camera package
-        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={cameraPackage} onChange={e=>setCameraPackage(e.target.value)}><option value="analog">Analog Smart Hybrid Light</option><option value="analogColor">Analog ColorVu with audio</option><option value="ip2">IP 2MP</option><option value="ip4">IP 4MP Smart</option><option value="ipColor">IP 4MP ColorVu</option></select></label>
+      <label className="text-xs font-semibold">Number of cameras<input type="number" min="1" max="256" value={count} onChange={e=>setCount(Math.max(1,Math.min(256,Number(e.target.value)||1)))} className="mt-1 w-full rounded-lg border p-3 text-sm"/></label>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={difficult} onChange={e=>setDifficult(e.target.checked)}/> Difficult site (high walls, long cable runs or concealed wiring)</label>
     </div>}
+    {service==='Intruder alarm installation' && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Property type<select className="mt-1 w-full rounded-lg border p-3 text-sm" value={alarmKind} onChange={e=>setAlarmKind(e.target.value)}><option value="residential">Home / shop / small premises</option><option value="commercial">Commercial / warehouse / multi-zone</option></select></label><label className="text-xs font-semibold">Alarm zones / protected areas<input type="number" min="2" max="64" value={alarmZones} onChange={e=>setAlarmZones(Math.max(2,Math.min(64,Number(e.target.value)||2)))} className="mt-1 w-full rounded-lg border p-3 text-sm"/></label><p className="text-xs text-[#716769] sm:col-span-2">Optional features include door/window contacts, motion detectors, glass-break sensors, panic buttons, sirens, app/SMS alerts and battery backup. Monitoring subscriptions are separate.</p></div>}
     {(service==='Electric fencing' || service==='Razor wire installation') && <div className="mt-4 grid gap-3 sm:grid-cols-2">
       <label className="text-xs font-semibold">Plot dimensions
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={plotSize} onChange={e=>setPlotSize(e.target.value)}>{PLOT_PRESETS.map(p=><option key={p.label}>{p.label}</option>)}<option value="custom">Enter my own dimensions</option></select></label>
