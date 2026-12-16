@@ -271,6 +271,25 @@ export async function runPaystackApiFlowTests(
     });
   };
 
+  const legacyWebhook = async (reference: string, valid = true) => {
+    const rawBody = JSON.stringify({ event: 'charge.success', data: { reference } });
+    const signingKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.PAYSTACK_SECRET_KEY), {
+      name: 'HMAC', hash: 'SHA-512'
+    }, false, ['sign']);
+    const signature = await crypto.subtle.sign('HMAC', signingKey, new TextEncoder().encode(rawBody));
+    const hex = valid
+      ? Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('')
+      : '0'.repeat(128);
+    return onRequest({
+      request: new Request('https://example.invalid/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Paystack-Signature': hex },
+        body: rawBody
+      }),
+      env: env as never
+    });
+  };
+
   try {
     const ownershipResponse = await request(users[0], '/api/customer/invoices/invoice-owner-b/payments', 'POST', { type: 'deposit' });
     assert(ownershipResponse.status === 404 && db.attempts.size === 0,
@@ -328,12 +347,22 @@ export async function runPaystackApiFlowTests(
     assert(recovery.status === 200 && recoveryBody.retryAllowed === true && oldAttempt.status === 'failed',
       'Only a Paystack-verified abandoned attempt is released for retry');
 
+    env.PAYSTACK_WEBHOOK_SECRET = '';
     const retry = await request(users[0], '/api/customer/invoices/invoice-abandoned/payments', 'POST', { type: 'deposit' });
     const retryBody = await retry.json() as { success?: boolean; reference?: string; amountKes?: number };
     const newAttempt = retryBody.reference ? db.attempts.get(retryBody.reference) : null;
     assert(retry.status === 200 && !!newAttempt && newAttempt.status === 'pending'
       && newAttempt.reference !== oldAttempt.reference && newAttempt.amount_kes === 200,
       'Customer can retry a verified abandoned checkout without staff editing D1');
+
+    const legacyReference = retryBody.reference || '';
+    providerStatuses.set(legacyReference, 'success');
+    const transitionsBeforeLegacy = db.successTransitions;
+    const invalidLegacyWebhook = await legacyWebhook(legacyReference, false);
+    const validLegacyWebhook = await legacyWebhook(legacyReference);
+    assert(invalidLegacyWebhook.status === 401 && validLegacyWebhook.status === 200
+      && newAttempt?.status === 'success' && db.successTransitions === transitionsBeforeLegacy + 1,
+      'Test-mode legacy webhook verifies raw-body X-Paystack-Signature without whsec and rejects invalid signatures');
 
     assert(initializeRequests.map((entry) => entry.amount).includes(40000)
       && initializeRequests.map((entry) => entry.amount).includes(60000)

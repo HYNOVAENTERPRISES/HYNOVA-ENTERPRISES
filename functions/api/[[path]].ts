@@ -1,5 +1,5 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
-import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackWebhookSignature } from '../shared/paystack';
+import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
   results: T[];
@@ -382,13 +382,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const method = request.method.toUpperCase();
 
   if (method === 'POST' && path === '/api/payments/webhook') {
-    const secret = env.PAYSTACK_WEBHOOK_SECRET || '';
-    if (!secret.startsWith('whsec_') || !env.PAYSTACK_SECRET_KEY?.startsWith('sk_test_')) {
+    const apiSecret = env.PAYSTACK_SECRET_KEY || '';
+    const webhookSecret = env.PAYSTACK_WEBHOOK_SECRET || '';
+    if (!apiSecret.startsWith('sk_test_') || (webhookSecret && !webhookSecret.startsWith('whsec_'))) {
       return json({ success: false, error: 'Paystack test-mode webhook configuration is not complete.' }, 503);
     }
     const rawBody = await request.arrayBuffer();
-    const signature = request.headers.get('Paystack-Signature');
-    if (!(await verifyPaystackWebhookSignature(rawBody, signature, secret))) {
+    const validSignature = webhookSecret
+      ? await verifyPaystackWebhookSignature(rawBody, request.headers.get('Paystack-Signature'), webhookSecret)
+      : await verifyPaystackLegacyWebhookSignature(rawBody, request.headers.get('X-Paystack-Signature'), apiSecret);
+    if (!validSignature) {
       return json({ success: false, error: 'Invalid Paystack webhook signature.' }, 401);
     }
     let event: { event?: unknown; data?: { reference?: unknown } };
@@ -980,8 +983,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (method === 'POST' && paymentInitMatch) {
       if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can initiate payment.' }, 403);
       const secretKey = env.PAYSTACK_SECRET_KEY || '';
-      if (!secretKey.startsWith('sk_test_') || !env.PAYSTACK_WEBHOOK_SECRET?.startsWith('whsec_')) {
-        return json({ success: false, error: 'Paystack test-mode secret and webhook signing secret are required.' }, 503);
+      if (!secretKey.startsWith('sk_test_')) {
+        return json({ success: false, error: 'Paystack test-mode secret key is required.' }, 503);
       }
       const invoiceId = decodeURIComponent(paymentInitMatch[1]);
       if (!auth.user.email) return json({ success: false, error: 'A verified account email is required for Paystack checkout.' }, 400);

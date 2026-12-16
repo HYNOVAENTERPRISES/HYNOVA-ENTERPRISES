@@ -52,6 +52,19 @@ const hmacSha512Hex = async (secret: string, message: Uint8Array): Promise<strin
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
+export const verifyPaystackLegacyWebhookSignature = async (
+  rawBody: ArrayBuffer | Uint8Array,
+  header: string | null,
+  secretKey: string
+): Promise<boolean> => {
+  if (!header || !secretKey.startsWith('sk_test_')) return false;
+  const signature = header.trim();
+  if (!/^[a-f0-9]{128}$/i.test(signature)) return false;
+  const bodyBytes = rawBody instanceof ArrayBuffer ? new Uint8Array(rawBody) : rawBody;
+  const expected = await hmacSha512Hex(secretKey, bodyBytes);
+  return constantTimeEqual(signature.toLowerCase(), expected);
+};
+
 export const verifyPaystackWebhookSignature = async (
   rawBody: ArrayBuffer | Uint8Array,
   header: string | null,
