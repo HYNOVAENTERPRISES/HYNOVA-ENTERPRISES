@@ -33,14 +33,14 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [leadRef, setLeadRef] = useState('');
   const [emailStatus, setEmailStatus] = useState('');
 
-  const steps = ['Your need', 'Size & price', 'A few details', 'Location', 'Your contact', 'Review'];
+  const steps = ['Choose a service', 'Tell us what you want to achieve', 'Size & price guide', 'Location', 'Your contact', 'Review'];
   const progress = useMemo(() => ((step + 1) / steps.length) * 100, [step]);
 
   const validPhone = /^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''));
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const canContinue = step === 0 ? Boolean(service)
-    : step === 1 ? true
-    : step === 2 ? details.trim().length >= 8
+    : step === 1 ? details.trim().length >= 8
+    : step === 2 ? true
     : step === 3 ? Boolean(county && town.trim())
     : step === 4 ? Boolean(name.trim() && validPhone && validEmail && consent)
     : true;
@@ -137,20 +137,20 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
               </div>
             )}
 
-            {step === 1 && <CustomerPricingAgent service={service} onQuote={setPricingSummary} />}
-
-            {step === 2 && (
+            {step === 1 && (
               <div>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E1B1C]">Tell us what you want to achieve.</h2>
-                <p className="mt-2 text-sm text-[#6c6263]">Use your own words. For example, describe what you want powered, where you need cameras, or the internet problem you want solved.</p>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E1B1C]">Tell us what you want to achieve with {service.toLowerCase()}.</h2>
+                <p className="mt-2 text-sm text-[#6c6263]">{({ 'CCTV installation':'Tell us which areas need monitoring, whether this is for a home or business, and what you want the cameras to help you protect.','Electric fencing':'Describe the property boundary, existing wall or fence, and the security concern you want the electric fence to address.','Razor wire installation':'Tell us about the perimeter wall or fence, its approximate length and the areas that need additional protection.','Automatic gate installation':'Describe your gate type, approximate width and weight, and whether you need a new motor or replacement.','Biometric access control':'Tell us how many doors or entry points need controlled access and whether you need fingerprint, face or card access.','Video intercom installation':'Tell us where the outdoor gate station and indoor screens are needed, and how many homes or units should connect.','Solar and backup power systems':'List the appliances or equipment you want powered, how long backup should last and whether you need solar generation or backup only.','Structured network cabling':'Tell us how many rooms, offices or network points need connections and whether this is a new installation or an upgrade.','Google Business Profile setup':'Tell us your business name, town, business type and whether you already have a Google Business Profile.','Website design and development':'Tell us what your business does, who the website should serve and whether you need enquiries, bookings or online sales.' } as Record<string,string>)[service] || 'Describe the result you want from this service.'}</p>
                 <label className="mt-5 block text-sm font-semibold text-[#332d2e]">Your request
                   <textarea rows={5} maxLength={1200} value={details} onChange={(e) => setDetails(e.target.value)}
-                    placeholder="I need backup power for the lights and fridge during outages…"
+                    placeholder={({ 'CCTV installation':'I need cameras covering the gate, parking area and shop floor…','Electric fencing':'I need an electric fence around my 50 × 100 ft property…','Razor wire installation':'I need razor wire installed along the top of my perimeter wall…','Automatic gate installation':'I have a sliding gate about 4 metres wide and need automation…','Biometric access control':'I need fingerprint access on 3 office doors…','Video intercom installation':'I need a gate station and indoor screens for 8 apartments…','Solar and backup power systems':'I need to power lights, a fridge and Wi-Fi during outages…','Structured network cabling':'I need 12 network points across 4 office rooms…','Google Business Profile setup':'I run a salon in Nakuru and need my business to appear on Google Maps…','Website design and development':'I need a 5-page website with services, contact details and WhatsApp enquiries…' } as Record<string,string>)[service] || 'Describe what you need…'}
                     className={`${inputClass} mt-2 resize-y`} />
                 </label>
                 <p className="mt-2 text-xs text-[#817678]">{details.length}/1200 characters. We will not add services you have not requested.</p>
               </div>
             )}
+
+            {step === 2 && <CustomerPricingAgent service={service} onQuote={setPricingSummary} />}
 
             {step === 3 && (
               <div>
