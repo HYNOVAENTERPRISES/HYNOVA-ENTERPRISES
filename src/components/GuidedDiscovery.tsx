@@ -21,7 +21,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [step, setStep] = useState(0);
   const [service, setService] = useState<Service | ''>('');
   const [details, setDetails] = useState('');
-  const [county, setCounty] = useState(initialCounty);
+  const [county, setCounty] = useState(initialCounty.replace(/ County$/i, ''));
   const [town, setTown] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -153,7 +153,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                 <p className="mt-2 text-sm text-[#6c6263]">We only need the county and nearest town or area for now.</p>
                 <label className="mt-5 block text-sm font-semibold text-[#332d2e]">County
                   <select value={county} onChange={(e) => setCounty(e.target.value)} className={`${inputClass} mt-2`}>
-                    {KENYAN_COUNTIES.map((item: any) => <option key={typeof item === 'string' ? item : item.name} value={typeof item === 'string' ? item : item.name}>{typeof item === 'string' ? item : item.name}</option>)}
+                    {KENYAN_COUNTIES.map((item) => <option key={item.code} value={item.name}>{item.name}</option>)}
                   </select>
                 </label>
                 <label className="mt-4 block text-sm font-semibold text-[#332d2e]">Town, estate or area
