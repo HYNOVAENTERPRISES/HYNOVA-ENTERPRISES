@@ -13,7 +13,7 @@ const cctv: Record<string, Record<number, number>> = {
 const packageNames: Record<string,string> = { analog:'Analog Smart Hybrid Light', analogColor:'Analog ColorVu with audio', ip2:'IP 2MP', ip4:'IP 4MP Smart', ipColor:'IP 4MP ColorVu' };
 
 export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
-  const [kind,setKind]=useState(''); const [count,setCount]=useState(8); const [property,setProperty]=useState('Home / bungalow');
+  const [kind,setKind]=useState(''); const [count,setCount]=useState(8); const [property,setProperty]=useState('Home / bungalow'); const [cameraPackage,setCameraPackage]=useState('analog');
   const [coil,setCoil]=useState('730'); const [perimeter,setPerimeter]=useState('combined');
   const [intercom,setIntercom]=useState('home'); const [units,setUnits]=useState(10);
   const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
@@ -22,12 +22,11 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV & security'){
       if(kind==='cctv'){
-        const key=property==='Home / bungalow'?'analog': 'ip4';
-        const actualKey=key;
+        const actualKey=cameraPackage;
         base=cctv[actualKey][count]||0; label=`${count}-camera ${packageNames[actualKey]} package`;
         notes.push('Includes equipment, cabling, installation and labour as stated in the HYNOVA package guide.');
         if(difficult){base+=count*500;notes.push('Difficult-site allowance: KES 500 per camera.');}
-        if(count===16 && actualKey==='ip4') notes.push('4TB storage included in the 16-camera tier.');
+        if(count===16 && actualKey.startsWith('ip')) notes.push('4TB storage included in the 16-camera tier.');
       } else if(kind==='razor'||kind==='fence'||kind==='combined'){
         const plot=property==='50 by 100 plot'?1:0;
         const table:any={razor:[[31500,38500,49000],[42000,52000,67000]],fence:[[82000],[95000]],combined:[[113500,120500,131000],[137000,147000,162000]]};
@@ -67,7 +66,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         <label className="text-xs font-semibold">Number of cameras
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={count} onChange={e=>setCount(Number(e.target.value))}>{[4,6,8,10,12,14,16].map(n=><option key={n} value={n}>{n} cameras</option>)}</select></label>
         <label className="text-xs font-semibold">Camera package
-        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property==='Home / bungalow'?'analog':'ip4'} disabled><option value="analog">Analog Smart Hybrid Light</option><option value="ip4">IP 4MP Smart</option></select></label>
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={cameraPackage} onChange={e=>setCameraPackage(e.target.value)}><option value="analog">Analog Smart Hybrid Light</option><option value="analogColor">Analog ColorVu with audio</option><option value="ip2">IP 2MP</option><option value="ip4">IP 4MP Smart</option><option value="ipColor">IP 4MP ColorVu</option></select></label>
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={difficult} onChange={e=>setDifficult(e.target.checked)}/> Difficult site (high walls, long cable runs or concealed wiring)</label></>}
       {(kind==='razor'||kind==='fence'||kind==='combined') && <><label className="text-xs font-semibold">Plot size
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property} onChange={e=>setProperty(e.target.value)}><option>40 by 60 plot</option><option>50 by 100 plot</option></select></label>
