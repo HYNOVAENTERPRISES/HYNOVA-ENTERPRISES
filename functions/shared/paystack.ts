@@ -7,14 +7,29 @@ export const toPaystackSubunits = (amountKes: number): number => {
   return subunits;
 };
 
-export const isSuccessfulPaystackTransaction = (
-  transaction: { status?: unknown; reference?: unknown; currency?: unknown; amount?: unknown },
+export interface PaystackTransaction {
+  status?: unknown;
+  reference?: unknown;
+  currency?: unknown;
+  amount?: unknown;
+  id?: unknown;
+}
+
+export const isMatchingPaystackTransaction = (
+  transaction: PaystackTransaction,
   expected: { reference: string; amountKes: number }
 ): boolean =>
-  transaction.status === 'success'
-  && transaction.reference === expected.reference
+  transaction.reference === expected.reference
   && transaction.currency === 'KES'
   && transaction.amount === toPaystackSubunits(expected.amountKes);
+
+export const isSuccessfulPaystackTransaction = (
+  transaction: PaystackTransaction,
+  expected: { reference: string; amountKes: number }
+): boolean => transaction.status === 'success' && isMatchingPaystackTransaction(transaction, expected);
+
+export const isTerminalUnpaidPaystackTransaction = (transaction: PaystackTransaction): boolean =>
+  transaction.status === 'failed' || transaction.status === 'abandoned';
 
 const constantTimeEqual = (left: string, right: string): boolean => {
   if (left.length !== right.length) return false;
