@@ -54,11 +54,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     } else if(service==='Website design and development') {
       label='Website design and development — scope assessment';notes.push('Website pricing and delivery are confirmed after agreeing the required pages, features, content and integrations.');
     } else {
-      const lower=service.toLowerCase(); const skill=lower.includes('plumb')?'plumber':lower.includes('electrical')?'electrician':null;
-      if(skill){const internalDayCost=INTERNAL_TRADE_COST_BASELINES[skill];base=Math.round(internalDayCost*workDays*(1+HYNOVA_MODELLING_MARGIN));label=service+' — estimated service price';notes.push('Planning estimate for a straightforward one-day visit. Materials, parts, access equipment, transport and complex work are assessed separately; HYNOVA confirms the fixed scope after review.');}
-      else {
-      label='Manual technical assessment'; notes.push('No approved HYNOVA package or reliable market unit rate is configured for this category yet. HYNOVA will prepare a scoped quotation without adding unrelated services.');
-      }
+      label='Manual technical assessment'; notes.push('HYNOVA will confirm the scope, price and delivery estimate for this service. No unrelated services are added to the quotation.');
     }
     const addonWebsite=service==='Google Business Profile setup' && addWebsite;
     const addonGoogle=service==='Website design and development' && addGoogleProfile;
@@ -71,7 +67,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,delivery,notes};
   },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,addWebsite,addGoogleProfile,workDays ]);
-  const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || service==='Google Business Profile setup' || service==='Website design and development' || service==='Structured network cabling';
+  const supported = ['CCTV installation','Electric fencing','Razor wire installation','Automatic gate installation','Biometric access control','Video intercom installation','Solar and backup power systems','Structured network cabling','Google Business Profile setup','Website design and development'].includes(service);
   React.useEffect(()=>{ if(supported) onQuote([`Service: ${result.label || service}`,...(result.base>0?[`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Total including VAT: ${money(result.total)}`]:['Price: HYNOVA to confirm after scope assessment']),`Estimated delivery: ${result.delivery}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote,service]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
