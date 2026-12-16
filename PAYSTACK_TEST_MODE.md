@@ -23,7 +23,7 @@ The API rejects any key that is not prefixed `sk_test_`. Do not add a live secre
 - `POST /api/customer/payments/verify`: server-side transaction verification after checkout returns.
 - `POST /api/payments/webhook`: verifies Paystack's timestamped `Paystack-Signature` against the raw request body, then verifies the transaction with Paystack before recording success.
 
-KES values are stored as whole shillings in D1 and converted to cents for Paystack. A successful deposit enables the remaining balance. A partial unique index permits only one pending payment per invoice, preventing simultaneous attempts from over-collecting.
+KES values are stored as whole shillings in D1 and converted to cents for Paystack. A successful deposit enables the remaining balance. A partial unique index permits only one pending payment per invoice, preventing simultaneous attempts from over-collecting. Before retrying a pending attempt, the API verifies its reference with Paystack. It releases the reservation only when Paystack returns a matching reference, KES currency, and amount with a terminal `failed` or `abandoned` status; `ongoing`, `pending`, `processing`, unavailable, or mismatched results stay reserved and can be resumed/reconciled.
 
 ## Deferred
 
