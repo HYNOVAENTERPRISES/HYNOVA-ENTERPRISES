@@ -23,7 +23,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [workDays,setWorkDays]=useState(1); const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25);
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
-    if(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')){
+    if(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')){
       if(kind==='cctv'){
         const actualKey=cameraPackage;
         base=cctv[actualKey][count]||0; label=`${count}-camera ${packageNames[actualKey]} package`;
@@ -62,7 +62,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,notes};
   },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin,workDays ]);
-  const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service) || ['plumb','electrical','carpentry','masonry','tiling','painting','welding'].some(k=>service.toLowerCase().includes(k));
+  const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security') || service.toLowerCase().includes('fenc')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service) || ['plumb','electrical','carpentry','masonry','tiling','painting','welding'].some(k=>service.toLowerCase().includes(k));
   React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Indicative total incl. VAT: ${money(result.total)}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
