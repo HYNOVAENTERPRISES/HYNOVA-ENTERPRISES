@@ -20,6 +20,7 @@ export const LeadInbox: React.FC = () => {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryingLead, setRetryingLead] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,6 +56,25 @@ export const LeadInbox: React.FC = () => {
       setLeads((current) => current.map((lead) => lead.lead_ref === leadRef ? { ...lead, follow_up_status: followUpStatus } : lead));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update enquiry status.');
+    }
+  };
+
+  const retryEmail = async (leadRef: string) => {
+    setRetryingLead(leadRef);
+    setError('');
+    try {
+      const response = await fetch(getApiUrl(`/api/operations/leads/${encodeURIComponent(leadRef)}/notify`), {
+        method: 'POST',
+        credentials: 'include',
+        headers: await getAuthHeaders()
+      });
+      const result = await response.json() as { success?: boolean; status?: string; error?: string };
+      if (!response.ok || !result.success) throw new Error(result.error || 'Email notification could not be sent.');
+      setLeads((current) => current.map((lead) => lead.lead_ref === leadRef ? { ...lead, email_notification_status: 'sent' } : lead));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Email notification could not be sent.');
+    } finally {
+      setRetryingLead(null);
     }
   };
 
@@ -98,6 +118,12 @@ export const LeadInbox: React.FC = () => {
                   <span className={`rounded-full px-3 py-1 font-semibold ${lead.email_notification_status === 'sent' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
                     Email: {lead.email_notification_status.replaceAll('_', ' ')}
                   </span>
+                  {lead.email_notification_status !== 'sent' && (
+                    <button type="button" disabled={retryingLead === lead.lead_ref} onClick={() => void retryEmail(lead.lead_ref)}
+                      className="rounded-full border border-[#e8e2e2] px-3 py-1 font-semibold text-[#554b4c] disabled:opacity-50">
+                      {retryingLead === lead.lead_ref ? 'Sending…' : 'Retry email'}
+                    </button>
+                  )}
                 </div>
               </div>
               <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[#554b4c]">{lead.customer_request}</p>
