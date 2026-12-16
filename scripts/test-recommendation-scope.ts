@@ -4,6 +4,7 @@ import { buildPreliminaryAssessment } from '../functions/shared/recommendation-p
 const cases = [
   ['Solar and backup power systems', 'I need backup power for my lights and fridge.'],
   ['CCTV installation', 'I need cameras covering the entrance to my shop.'],
+  ['Intruder alarm installation', 'I need an alarm system for my shop.'],
   ['Structured network cabling', 'I need data cabling in my new office.'],
   ['Automatic gate installation', 'I need an automated gate for my driveway.'],
   ['Electric fencing', 'I need an electric fence around my property.'],
