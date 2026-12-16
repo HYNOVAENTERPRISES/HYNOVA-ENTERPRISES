@@ -9,7 +9,7 @@ type Service = string;
 
 type LeadResponse = { success?: boolean; leadRef?: string; emailNotification?: string; error?: string };
 
-const services: Service[] = [...SERVICE_CATEGORIES.map((item) => item.label), 'Solar & backup power', 'CCTV & security', 'Internet & networking', 'Gates & access control'];
+const services: Service[] = SERVICE_CATEGORIES.map((item) => item.label);
 
 const inputClass = 'w-full rounded-xl border border-[#ded9d9] bg-white px-4 py-3 text-sm text-[#1E1B1C] outline-none transition focus:border-[#C01E25] focus:ring-2 focus:ring-[#C01E25]/10';
 
