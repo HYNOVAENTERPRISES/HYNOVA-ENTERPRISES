@@ -1,5 +1,5 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
-import { isSuccessfulPaystackTransaction, toPaystackSubunits, verifyPaystackWebhookSignature } from '../shared/paystack';
+import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
   results: T[];
@@ -348,6 +348,23 @@ const getPlatformOrganization = async (env: Env): Promise<string | null> => {
   return row?.tenant_id || null;
 };
 
+const recordVerifiedPaystackSuccess = async (
+  env: Env,
+  reference: string,
+  invoiceId: string,
+  transactionId: unknown
+): Promise<void> => {
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE payment_attempts SET status = 'success', provider_transaction_id = ?, updated_at = ? WHERE reference = ? AND status = 'pending'")
+      .bind(transactionId == null ? null : String(transactionId), now, reference),
+    env.DB.prepare(`UPDATE invoices SET status = 'paid'
+      WHERE invoice_id = ?
+        AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = ? AND status = 'success') >= amount_kes`)
+      .bind(invoiceId, invoiceId)
+  ]);
+};
+
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
   for (const header of sanitizedHeaders.keys()) {
@@ -394,15 +411,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       || !isSuccessfulPaystackTransaction(verified.data, { reference, amountKes: payment.amount_kes })) {
       return json({ success: false, error: 'Paystack transaction could not be verified.' }, 502);
     }
-    const now = new Date().toISOString();
-    await env.DB.batch([
-      env.DB.prepare("UPDATE payment_attempts SET status = 'success', provider_transaction_id = ?, updated_at = ? WHERE reference = ? AND status = 'pending'")
-        .bind(verified.data.id == null ? null : String(verified.data.id), now, reference),
-      env.DB.prepare(`UPDATE invoices SET status = 'paid'
-        WHERE invoice_id = (SELECT invoice_id FROM payment_attempts WHERE reference = ?)
-          AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = invoices.invoice_id AND status = 'success') >= amount_kes`)
-        .bind(reference)
-    ]);
+    const paymentInvoice = await env.DB.prepare('SELECT invoice_id FROM payment_attempts WHERE reference = ?')
+      .bind(reference).first<{ invoice_id: string }>();
+    if (!paymentInvoice) return json({ success: true, received: true });
+    await recordVerifiedPaystackSuccess(env, reference, paymentInvoice.invoice_id, verified.data.id);
     return json({ success: true, received: true });
   }
 
@@ -979,12 +991,49 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         .first<{ invoice_id: string; invoice_number: string; amount_kes: number; deposit_amount_kes: number; status: string }>();
       if (!invoice) return json({ success: false, error: 'Invoice not found.' }, 404);
       if (invoice.status !== 'issued') return json({ success: false, error: 'This invoice is not payable.' }, 409);
-      const active = await env.DB.prepare("SELECT reference, checkout_url FROM payment_attempts WHERE invoice_id = ? AND status = 'pending'")
-        .bind(invoiceId).first<{ reference: string; checkout_url: string | null }>();
+      const active = await env.DB.prepare("SELECT reference, amount_kes, checkout_url FROM payment_attempts WHERE invoice_id = ? AND status = 'pending'")
+        .bind(invoiceId).first<{ reference: string; amount_kes: number; checkout_url: string | null }>();
       if (active) {
+        let verifyResponse: Response;
+        let verified: { status?: boolean; data?: { status?: unknown; reference?: unknown; currency?: unknown; amount?: unknown; id?: unknown } };
+        try {
+          verifyResponse = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(active.reference)}`, {
+            headers: { Authorization: `Bearer ${secretKey}` }
+          });
+          verified = await verifyResponse.json() as typeof verified;
+        } catch {
+          return active.checkout_url
+            ? json({ success: true, reference: active.reference, authorizationUrl: active.checkout_url, resumed: true })
+            : json({ success: false, error: 'The existing payment is being reconciled. Retry shortly.' }, 503);
+        }
+        if (!verifyResponse.ok || verified.status !== true || !verified.data) {
+          return active.checkout_url
+            ? json({ success: true, reference: active.reference, authorizationUrl: active.checkout_url, resumed: true })
+            : json({ success: false, error: 'The existing payment is being reconciled. Retry shortly.' }, 503);
+        }
+        const expectedPayment = { reference: active.reference, amountKes: active.amount_kes };
+        if (!isMatchingPaystackTransaction(verified.data, expectedPayment)) {
+          return json({ success: false, error: 'Paystack returned details that do not match the pending invoice payment.' }, 502);
+        }
+        if (verified.data.status === 'success') {
+          await recordVerifiedPaystackSuccess(env, active.reference, invoiceId, verified.data.id);
+          return json({ success: true, status: 'success', reference: active.reference, reconciled: true });
+        }
+        if (isTerminalUnpaidPaystackTransaction(verified.data)) {
+          await env.DB.prepare("UPDATE payment_attempts SET status = 'failed', updated_at = ? WHERE reference = ? AND status = 'pending'")
+            .bind(new Date().toISOString(), active.reference).run();
+          const currentInvoice = await env.DB.prepare('SELECT status, amount_kes FROM invoices WHERE invoice_id = ? AND tenant_id = ? AND user_id = ?')
+            .bind(invoiceId, tenantId, auth.user.user_id).first<{ status: string; amount_kes: number }>();
+          const currentPaid = await env.DB.prepare("SELECT COALESCE(SUM(amount_kes), 0) AS paid_kes FROM payment_attempts WHERE invoice_id = ? AND status = 'success'")
+            .bind(invoiceId).first<{ paid_kes: number }>();
+          if (!currentInvoice || currentInvoice.status !== 'issued' || Number(currentPaid?.paid_kes || 0) >= currentInvoice.amount_kes) {
+            return json({ success: true, status: 'success', reference: active.reference, reconciled: true });
+          }
+          return json({ success: true, retryAllowed: true, reference: active.reference });
+        }
         return active.checkout_url
           ? json({ success: true, reference: active.reference, authorizationUrl: active.checkout_url, resumed: true })
-          : json({ success: false, error: 'A payment attempt is being prepared. Please retry shortly.' }, 409);
+          : json({ success: false, error: 'Paystack still reports this payment in progress. Retry shortly.' }, 409);
       }
       const totals = await env.DB.prepare(`SELECT COALESCE(SUM(amount_kes), 0) AS paid_kes
         FROM payment_attempts WHERE invoice_id = ? AND status = 'success'`).bind(invoiceId).first<{ paid_kes: number }>();
@@ -1064,14 +1113,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if (!isSuccessfulPaystackTransaction(result.data, { reference, amountKes: payment.amount_kes })) {
         return json({ success: false, error: 'Verified payment details do not match the invoice.' }, 409);
       }
-      const now = new Date().toISOString();
-      await env.DB.batch([
-        env.DB.prepare("UPDATE payment_attempts SET status = 'success', provider_transaction_id = ?, updated_at = ? WHERE reference = ? AND status = 'pending'")
-          .bind(result.data.id == null ? null : String(result.data.id), now, reference),
-        env.DB.prepare(`UPDATE invoices SET status = 'paid'
-          WHERE invoice_id = ? AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = ? AND status = 'success') >= amount_kes`)
-          .bind(payment.invoice_id, payment.invoice_id)
-      ]);
+      await recordVerifiedPaystackSuccess(env, reference, payment.invoice_id, result.data.id);
       return json({ success: true, status: 'success' });
     }
 
