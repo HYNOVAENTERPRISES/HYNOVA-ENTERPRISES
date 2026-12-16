@@ -1,7 +1,7 @@
 /** HYNOVA customer and internal pricing policy. Amounts are KES, before VAT unless stated. */
 export const HYNOVA_VAT_RATE = 0.16;
 export const REMOTE_SPECIALIST_RATES = {
-  Standard: 2500, Advanced: 3500, Senior: 5000, Expert: 7500
+  Standard: 2500, Advanced: null, Senior: null, Expert: null
 } as const;
 export const GOOGLE_BUSINESS_PROFILE = {
   listPrice: 20000, negotiationFloor: 15000, perkAllowed: true,
@@ -49,8 +49,8 @@ export const INTERNAL_LABOUR_RATES = {
 } as const;
 export function remoteProjectPrice(hours:number, level:keyof typeof REMOTE_SPECIALIST_RATES='Standard', marginPct=0.25, thirdPartyCosts=0) {
   const safeHours=Math.max(0,Math.min(1000,Number(hours)||0));
-  const labour=safeHours*REMOTE_SPECIALIST_RATES[level];
+  const configuredRate=REMOTE_SPECIALIST_RATES[level] ?? REMOTE_SPECIALIST_RATES.Standard;\n  const labour=safeHours*configuredRate;
   const margin=labour* Math.max(0,Math.min(2,marginPct));
   const subtotal=labour+margin+Math.max(0,thirdPartyCosts);
-  return {hours:safeHours,level,internalLabour:labour,margin,thirdPartyCosts:Math.max(0,thirdPartyCosts),subtotal,vat:Math.round(subtotal*HYNOVA_VAT_RATE),total:Math.round(subtotal*(1+HYNOVA_VAT_RATE))};
+  return {hours:safeHours,level,rate:configuredRate,internalLabour:labour,margin,thirdPartyCosts:Math.max(0,thirdPartyCosts),subtotal,vat:Math.round(subtotal*HYNOVA_VAT_RATE),total:Math.round(subtotal*(1+HYNOVA_VAT_RATE))};
 }
