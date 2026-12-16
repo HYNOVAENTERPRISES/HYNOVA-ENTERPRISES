@@ -70,7 +70,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     if(addonGoogle){base+=GOOGLE_BUSINESS_PROFILE.listPrice;label=`${label} + Google Business Profile setup`;notes.push('Google Business Profile add-on: KES 20,000 before VAT.');}
     const transportCost=transport?1000:0;
     const subtotal=base+transportCost;
-    const delivery = service==='CCTV installation' ? '1–2 working days' : service==='Electric fencing' || service==='Razor wire installation' ? '2–4 working days' : service==='Solar and backup power systems' ? '2–3 working days' : service==='Video intercom installation' || service==='Automatic gate installation' || service==='Biometric access control' ? '1–2 working days' : service==='Structured network cabling' ? '1–3 working days after site assessment' : service==='Website design and development' ? (websiteTier==='basic'?'7–10 working days':'10–15 working days') : service==='Google Business Profile setup' ? '3–5 working days after business verification and information are supplied' : 'Confirmed after scope review';
+    const delivery = '2–7 days';
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,delivery,notes};
