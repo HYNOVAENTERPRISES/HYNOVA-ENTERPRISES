@@ -31,7 +31,9 @@ const hmacSha512Hex = async (secret: string, message: Uint8Array): Promise<strin
     false,
     ['sign']
   );
-  const signature = await crypto.subtle.sign('HMAC', key, message);
+  const stableMessage = new Uint8Array(message.byteLength);
+  stableMessage.set(message);
+  const signature = await crypto.subtle.sign('HMAC', key, stableMessage.buffer as ArrayBuffer);
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
