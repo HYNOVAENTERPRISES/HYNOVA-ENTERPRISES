@@ -3,48 +3,30 @@ import { getApiUrl, getAuthHeaders } from './services/apiConfig';
 import React, { useState, useEffect } from 'react';
 import { AppView, UserRole } from './types';
 import { Navbar } from './components/Navbar';
-import { HeroSection } from './components/HeroSection';
 import { GuidedDiscovery } from './components/GuidedDiscovery';
-import { HowItWorksSection } from './components/HowItWorksSection';
-import { PopularPackagesSection } from './components/PopularPackagesSection';
-import { WhyHynovaSection } from './components/WhyHynovaSection';
-import { TechnicianPromoSection } from './components/TechnicianPromoSection';
-import { PartnersSection } from './components/PartnersSection';
-import { SuccessStoriesSection } from './components/SuccessStoriesSection';
-import { FinalConversionSection } from './components/FinalConversionSection';
 import { Footer } from './components/Footer';
 import { WhatsAppFloatingButton } from './components/WhatsAppFloatingButton';
 import { PortalLoginModal } from './components/PortalLoginModal';
-import { ContactModal } from './components/ContactModal';
 import { PrivacyTermsModal } from './components/PrivacyTermsModal';
-import { SiteSurveyModal } from './components/SiteSurveyModal';
 
 // Dedicated Views & Portals
-import { AIRecommendationPortal } from './components/AIRecommendationPortal';
 import { SolutionsView } from './components/SolutionsView';
 import { HowItWorksView } from './components/HowItWorksView';
 import { AboutView } from './components/AboutView';
-import { ContactView } from './components/ContactView';
 import { CustomerPortal } from './components/CustomerPortal';
 import { TechnicianPortal } from './components/TechnicianPortal';
 import { SupplierPortal } from './components/SupplierPortal';
 import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
-import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
 
 export default function App() {
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [activeRole, setActiveRole] = useState<UserRole>('customer');
   const [selectedCounty, setSelectedCounty] = useState<string>('Nairobi County');
-  const [quickPrompt, setQuickPrompt] = useState<string>('');
-  const [aiWidgetExpanded, setAiWidgetExpanded] = useState<boolean>(false);
-  const [crmLeads, setCrmLeads] = useState<any[]>([]);
 
   // Modals
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
-  const [isContactModalOpen, setIsContactModalOpen] = useState<boolean>(false);
-  const [isSiteSurveyModalOpen, setIsSiteSurveyModalOpen] = useState<boolean>(false);
   const [privacyTermsType, setPrivacyTermsType] = useState<'privacy' | 'terms' | null>(null);
 
   // Scroll to top on view change
@@ -69,29 +51,6 @@ export default function App() {
       return;
     }
     setCurrentView(view);
-  };
-
-  const handleQuickPrompt = (prompt: string) => {
-    setQuickPrompt(prompt);
-    setAiWidgetExpanded(true);
-  };
-
-  const handleScrollToWidget = () => {
-    setAiWidgetExpanded(true);
-    const el = document.getElementById('ai-recommendation-section');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      setCurrentView('home');
-      setTimeout(() => {
-        setAiWidgetExpanded(true);
-        document.getElementById('ai-recommendation-section')?.scrollIntoView({ behavior: 'smooth' });
-      }, 100);
-    }
-  };
-
-  const handleLeadCaptured = (lead: any) => {
-    setCrmLeads((prev) => [lead, ...prev]);
   };
 
   const handleSelectPortalFromLogin = (view: AppView, role: UserRole) => {
@@ -124,8 +83,8 @@ export default function App() {
         selectedCounty={selectedCounty}
         onSelectCounty={setSelectedCounty}
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
-        onOpenContactModal={() => setIsContactModalOpen(true)}
-        onOpenSiteSurveyModal={() => setIsSiteSurveyModalOpen(true)}
+        onOpenContactModal={() => handleNavigate('contact')}
+        onOpenSiteSurveyModal={() => handleNavigate('home')}
       />
 
       {/* Main View Router */}
@@ -164,10 +123,7 @@ export default function App() {
         )}
 
         {currentView === 'contact' && (
-          <ContactView 
-            onNavigate={handleNavigate} 
-            onOpenAI={() => handleNavigate('ai-recommendation')}
-          />
+          <GuidedDiscovery initialCounty={selectedCounty} />
         )}
 
         {/* ROLE PORTALS (Accessible only after login) */}
@@ -209,7 +165,7 @@ export default function App() {
       <Footer
         onNavigate={handleNavigate}
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
-        onOpenContactModal={() => setIsContactModalOpen(true)}
+        onOpenContactModal={() => handleNavigate('contact')}
         onOpenPrivacyModal={(type) => setPrivacyTermsType(type)}
       />
 
@@ -221,12 +177,6 @@ export default function App() {
         currentRole={activeRole}
       />
 
-      {/* Contact Modal */}
-      <ContactModal
-        isOpen={isContactModalOpen}
-        onClose={() => setIsContactModalOpen(false)}
-      />
-
       {/* Privacy Policy & Terms of Service Modal */}
       <PrivacyTermsModal
         isOpen={privacyTermsType !== null}
@@ -234,13 +184,7 @@ export default function App() {
         type={privacyTermsType || 'privacy'}
       />
 
-      {/* Direct Site Survey Booking Modal with Google Maps Pinning */}
-      <SiteSurveyModal
-        isOpen={isSiteSurveyModalOpen}
-        onClose={() => setIsSiteSurveyModalOpen(false)}
-        initialCounty={selectedCounty}
-        initialInterest="Physical Verification & BOM Survey"
-      />
+
     </div>
   );
 }
