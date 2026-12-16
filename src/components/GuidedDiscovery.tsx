@@ -40,7 +40,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const progress = useMemo(() => ((step + 1) / steps.length) * 100, [step]);
 
   const validPhone = /^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''));
-  const validEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim());
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const canContinue = step === 0 ? Boolean(service)
     : step === 1 ? details.trim().length >= 8
     : step === 2 ? Boolean(county && town.trim())
