@@ -35,9 +35,23 @@ export const ContactView: React.FC<ContactViewProps> = ({ onNavigate, onOpenAI }
   const officialEmail = 'info@hynovaenterprises.com';
 
   const handleWhatsApp = () => {
-    const text = encodeURIComponent(
-      `Jambo HYNOVA! I would like to inquire about ${requirement} in ${county}. My budget is approximately ${budgetRange}.`
-    );
+    const details: Array<[string, string]> = [
+      ['Name', fullName],
+      ['Phone / WhatsApp', phone],
+      ['County', county],
+      ['Solution', requirement],
+      ['Budget range', budgetRange],
+      ['Additional notes', notes],
+    ];
+    const capturedDetails = details
+      .filter(([, value]) => value.trim().length > 0)
+      .map(([label, value]) => `${label}: ${value.trim()}`)
+      .join('\n');
+    const message = [
+      'Jambo HYNOVA! I would like to arrange a consultation.',
+      capturedDetails,
+    ].filter(Boolean).join('\n\n');
+    const text = encodeURIComponent(message);
     window.open(`https://wa.me/${whatsappDigits}?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 

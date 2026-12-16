@@ -27,9 +27,21 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
   if (!isOpen) return null;
 
   const handleWhatsApp = () => {
-    const msg = encodeURIComponent(
-      `Jambo HYNOVA! I would like to speak with a technology advisor regarding ${requirement} in ${county}.`
-    );
+    const details: Array<[string, string]> = [
+      ['Name', name],
+      ['Phone / WhatsApp', phone],
+      ['County', county],
+      ['Solution', requirement],
+      ['Additional details', message],
+    ];
+    const capturedDetails = details
+      .filter(([, value]) => value.trim().length > 0)
+      .map(([label, value]) => `${label}: ${value.trim()}`)
+      .join('\n');
+    const msg = encodeURIComponent([
+      'Jambo HYNOVA! I would like to arrange a consultation.',
+      capturedDetails,
+    ].filter(Boolean).join('\n\n'));
     window.open(`https://wa.me/254727547310?text=${msg}`, '_blank', 'noopener,noreferrer');
   };
 
