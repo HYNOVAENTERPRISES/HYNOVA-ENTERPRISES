@@ -1,37 +1,27 @@
 # Cloudflare preview setup
 
-The Cloudflare Pages Functions and D1 integration in this branch is a preview implementation. It does not change DNS, production bindings, or production data.
+The Pages Functions and D1 binding use the same Google-only Firebase authentication as production. This setup does not change DNS or production data.
 
 ## Preview resources
 
 - Pages build command: `npm run build:pages`
 - Pages output directory: `dist`
-- D1 binding name: `DB`
+- D1 binding: `DB`
 - Preview database: `hynova-enterprises-preview`
-- Migration: `migrations/0001_cloudflare_multitenancy.sql`
+- Schema: `migrations/0001_cloudflare_multitenancy.sql`
 
-Apply the migration only to the preview database after reviewing the schema. Do not import the old SQLite database or customer rows.
-Authorize the stable Pages branch-preview hostname in Firebase Authentication before testing staff sign-in.
+The migration is already applied to preview. Do not rerun it against that database. Authorize the preview hostname in Firebase Authentication before testing Google sign-in.
 
-## Preview environment variables
+## Preview configuration
 
-Set these in Cloudflare Pages under **Preview** only:
+Required runtime values are `FIREBASE_PROJECT_ID`, `PLATFORM_ADMIN_UIDS`, `PLATFORM_ORGANIZATION_ID`, and the Wrangler D1 binding `DB`. `GEMINI_API_KEY` enables AI features; `GEMINI_MODEL` is optional.
 
-- `FIREBASE_PROJECT_ID`
-- `OTP_SECRET_SALT` — a long, random value used to hash OTPs
-- `PLATFORM_ADMIN_UIDS` — comma-separated Firebase UIDs authorized to create organizations
-- `PLATFORM_ORGANIZATION_ID` — the active HYNOVA service-organization tenant ID used to associate customer-created records with operations
-- SMS provider credentials: Twilio Verify (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`), Twilio SMS (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`), or Africa's Talking (`AT_API_KEY`, `AT_USERNAME`)
-- `GEMINI_API_KEY` for the AI assistant; `GEMINI_MODEL` is optional
-
-The OTP endpoint enforces cooldowns plus per-IP and per-phone request limits. These limits are a baseline; enable Cloudflare Turnstile or an equivalent abuse control before public production use.
-
-Never put these values in `VITE_*` variables or commit them to the repository. The Firebase ID token verifies staff identity; Google OAuth access tokens must not be used as HYNOVA roles.
+Google sign-in uses a Firebase ID token, verified server-side, and the paired D1 session is checked on each authenticated API request. Do not send Google OAuth access tokens as HYNOVA roles or session credentials.
 
 ## Current implementation limits
 
-- Customer phone OTP, verified Firebase staff sessions, organization membership, invitations, organization-scoped D1 records, quotes, support tickets, and basic technician/job writes are implemented in Pages Functions.
-- Google Sheets synchronization and direct Sheets writes are disabled; D1 is the preview data source.
-- M-Pesa payments are not connected. The preview must not report a survey as booked or paid.
-- Several legacy Express routes and the customer portal's full project, invoice, and messaging workflows have not yet been migrated.
-- Required Preview variables and the SQL migration must be configured/applied before API features can be exercised. The migration contains schema only.
+- Customer and enterprise sign-in use Google/Firebase.
+- Google Sheets synchronization and direct Sheets writes are disabled; D1 is the Pages data source.
+- M-Pesa payments are not connected.
+- Several legacy Express routes and customer portal project, invoice, and messaging workflows have not yet been migrated.
+- `otp_verifications` and `otp_rate_limits` are retained legacy tables and are unused. No migration drops them.

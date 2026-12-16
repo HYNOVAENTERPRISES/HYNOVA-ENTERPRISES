@@ -7,7 +7,6 @@ import sheetsRouter from "./src/server/sheetsRoutes";
 import { serverSheetsStore, extractAuth } from "./src/server/sheetsOperations";
 import { authMiddleware } from "./src/server/authMiddleware";
 import { HynovaDatabase } from "./src/server/database";
-import { sendPhoneOtp, verifyPhoneOtp } from "./src/server/phoneVerification";
 import { HynovaAdvisorEngine } from "./src/services/advisorEngine";
 
 dotenv.config();
@@ -55,33 +54,6 @@ app.use("/api/sheets", sheetsRouter);
 
 // SECTION 14 & 15 DIRECT API ENDPOINTS FOR TECHNICIAN REGISTRY
 // AUTH & MULTI-TENANT TOP-LEVEL API ENDPOINTS
-app.post("/api/auth/phone/send-otp", async (req, res) => {
-  const { phone } = req.body;
-  if (!phone) return res.status(400).json({ success: false, error: "Phone number is required." });
-  const result = await sendPhoneOtp(phone);
-  const status = result.status === "COOLDOWN" ? 429 : result.status === "BLOCKED" ? 503 : result.success ? 200 : 400;
-  return res.status(status).json(result);
-});
-
-app.post("/api/auth/phone/verify-otp", async (req, res) => {
-  const { phone, code } = req.body;
-  if (!phone || !code) return res.status(400).json({ success: false, error: "Phone and code required." });
-  const result = await verifyPhoneOtp(phone, code);
-  if (!result.success) {
-    const status = (result.status === "EXHAUSTED" || result.status === "EXPIRED") ? 410 : 400;
-    return res.status(status).json(result);
-  }
-  const isCrossSite = Boolean(req.headers.origin && !req.headers.origin.includes('localhost'));
-  res.cookie("hynova_session", result.sessionToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production" || isCrossSite,
-    sameSite: isCrossSite ? "none" : "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-    path: "/"
-  });
-  return res.json(result);
-});
-
 app.get("/api/auth/me", (req, res) => {
   const auth = extractAuth(req);
   if (!auth.authenticated) return res.json({ authenticated: false, role: "PUBLIC_CUSTOMER" });

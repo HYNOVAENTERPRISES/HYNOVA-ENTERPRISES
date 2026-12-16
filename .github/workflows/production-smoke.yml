@@ -31,5 +31,6 @@ jobs:
         run: npx tsx scripts/smoke-production.ts
         env:
           PRODUCTION_SMOKE_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.base_url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+          PRODUCTION_SMOKE_FIREBASE_ID_TOKEN: ${{ secrets.PRODUCTION_SMOKE_FIREBASE_ID_TOKEN }}
           PRODUCTION_SMOKE_SESSION_TOKEN: ${{ secrets.PRODUCTION_SMOKE_SESSION_TOKEN }}
           PRODUCTION_SMOKE_EXPECTED_TENANT_ID: ${{ vars.PRODUCTION_SMOKE_EXPECTED_TENANT_ID }}

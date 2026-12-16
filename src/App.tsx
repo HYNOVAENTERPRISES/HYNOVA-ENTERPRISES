@@ -1,5 +1,5 @@
 import { logout } from './services/authService';
-import { getApiUrl } from './services/apiConfig';
+import { getApiUrl, getAuthHeaders } from './services/apiConfig';
 import React, { useState, useEffect } from 'react';
 import { AppView, UserRole } from './types';
 import { Navbar } from './components/Navbar';
@@ -94,11 +94,10 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
-      const token = sessionStorage.getItem('hynova_session_token');
       await fetch(getApiUrl('/api/auth/logout'), {
         method: 'POST',
         credentials: 'include',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        headers: await getAuthHeaders()
       });
       sessionStorage.removeItem('hynova_session_token');
       await logout();
