@@ -1,9 +1,14 @@
 export const CUSTOMER_REQUESTED_SERVICES = [
-  'Solar & backup power',
-  'CCTV & security',
-  'Internet & networking',
-  'Gates & access control',
-  'Other'
+  'CCTV installation',
+  'Electric fencing',
+  'Razor wire installation',
+  'Automatic gate installation',
+  'Biometric access control',
+  'Video intercom installation',
+  'Solar and backup power systems',
+  'Structured network cabling',
+  'Google Business Profile setup',
+  'Website design and development'
 ] as const;
 
 export type CustomerRequestedService = typeof CUSTOMER_REQUESTED_SERVICES[number];
