@@ -374,15 +374,15 @@ type LeadEmailPayload = {
 };
 const sendLeadEmails = async (env: Env, lead: LeadEmailPayload): Promise<{ status: 'sent' | 'partial' | 'failed'; error: string | null }> => {
   if (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) return { status: 'failed', error: 'Email notification provider is not configured.' };
-  if (!lead.customer_email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(lead.customer_email)) return { status: 'failed', error: 'A valid customer email is required for both enquiry copies.' };
+  if (!lead.customer_email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.customer_email)) return { status: 'failed', error: 'A valid customer email is required for both enquiry copies.' };
   const common = [
     `Enquiry reference: ${lead.lead_ref}`, `Name: ${lead.customer_name}`, `Phone: ${lead.customer_phone}`,
     `Email: ${lead.customer_email}`, `Service requested: ${lead.requested_service}`,
     `Customer request: ${lead.customer_request}`, `Location: ${lead.town}, ${lead.county}`
   ];
   const messages = [
-    { recipient: env.BUSINESS_NOTIFICATION_EMAIL, suffix: 'business', subject: `New HYNOVA website enquiry: ${lead.lead_ref}`, text: [...common, 'Follow-up status: New'].join('\\n') },
-    { recipient: lead.customer_email, suffix: 'customer', subject: `We received your HYNOVA enquiry: ${lead.lead_ref}`, text: [`Jambo ${lead.customer_name},`, '', 'Thank you for contacting HYNOVA Enterprises. Here is a copy of your enquiry for your records:', '', ...common, '', 'Our team will review your request and contact you to agree on the next step. This acknowledgement is not a confirmed survey booking or final quotation.', '', 'HYNOVA Enterprises'].join('\\n') }
+    { recipient: env.BUSINESS_NOTIFICATION_EMAIL, suffix: 'business', subject: `New HYNOVA website enquiry: ${lead.lead_ref}`, text: [...common, 'Follow-up status: New'].join('\n') },
+    { recipient: lead.customer_email, suffix: 'customer', subject: `We received your HYNOVA enquiry: ${lead.lead_ref}`, text: [`Jambo ${lead.customer_name},`, '', 'Thank you for contacting HYNOVA Enterprises. Here is a copy of your enquiry for your records:', '', ...common, '', 'Our team will review your request and contact you to agree on the next step. This acknowledgement is not a confirmed survey booking or final quotation.', '', 'HYNOVA Enterprises'].join('\n') }
   ];
   const results = await Promise.allSettled(messages.map(async (message) => {
     const response = await fetch('https://api.resend.com/emails', {
