@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { GOOGLE_BUSINESS_PROFILE, HYNOVA_VAT_RATE, PLOT_PRESETS, REMOTE_SPECIALIST_RATES, remoteProjectPrice } from '../data/hynovaPricingPolicy';
+import { FIELD_LABOUR_MARKET_GUIDES, GOOGLE_BUSINESS_PROFILE, HYNOVA_VAT_RATE, PLOT_PRESETS, REMOTE_SPECIALIST_RATES, remoteProjectPrice } from '../data/hynovaPricingPolicy';
 
 type Props = { service: string; onQuote: (summary: string) => void };
 const VAT = HYNOVA_VAT_RATE;
@@ -20,7 +20,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
   const [transport,setTransport]=useState(false);
   const [plotSize,setPlotSize]=useState('50 × 100 ft (commonly called an eighth)'); const [customWidth,setCustomWidth]=useState(50); const [customDepth,setCustomDepth]=useState(100);
-  const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25);
+  const [workDays,setWorkDays]=useState(1); const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25);
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')){
@@ -50,7 +50,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     } else if(['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service)) {
       if(digitalService==='gbp'){base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup & optimisation';notes.push(GOOGLE_BUSINESS_PROFILE.note);}
       else {const q=remoteProjectPrice(remoteHours,specialistLevel,remoteMargin,0);base=q.subtotal;label='Remote specialist project — '+digitalService;notes.push('Fixed project estimate from internal hours, specialist level and margin; internal hourly calculations are not shown to customers.');}
-    } else if(service==='Other'){
+    } else {\n      const lower=service.toLowerCase(); const skill=lower.includes('plumb')?'plumber':lower.includes('electrical')?'electrician':lower.includes('carpentry')?'carpenter':lower.includes('masonry')||lower.includes('tiling')?'mason':lower.includes('painting')?'painter':lower.includes('welding')?'welder':null;\n      if(skill){const guide=(FIELD_LABOUR_MARKET_GUIDES as any)[skill];base=Math.round((guide.low+guide.high)/2*workDays);label=service+' — indicative labour only';notes.push('Kenya market guide range: KES '+guide.low.toLocaleString()+'–'+guide.high.toLocaleString()+' per '+guide.unit+'. Estimate uses midpoint × '+workDays+' day(s); materials, transport, access equipment and specialist certification are separate. HYNOVA confirms a fixed scope after review.');}\n      else if(service==='Other'){
       label='Specialist service assessment'; notes.push('For remote specialist work, internal labour baseline is KES 2,500/hour. Final fixed project price depends on scope, margin and third-party costs; request a tailored quote.');
     } else {
       label='Manual technical assessment'; notes.push('The attached approved schedule does not provide a fixed customer package for this request. HYNOVA will price the stated scope without adding unrelated services.');
@@ -60,8 +60,8 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,notes};
-  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin ]);
-  const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service);
+  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin,workDays ]);
+  const supported = ((service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')) && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || ((service==='Solar & backup power' || service.toLowerCase().includes('solar') || service.toLowerCase().includes('backup power')) && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service) || ['plumb','electrical','carpentry','masonry','tiling','painting','welding'].some(k=>service.toLowerCase().includes(k));
   React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Indicative total incl. VAT: ${money(result.total)}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
