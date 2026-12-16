@@ -10,6 +10,7 @@ for migration in (
     "0001_cloudflare_multitenancy.sql",
     "0002_seed_platform_organization.sql",
     "0003_paystack_invoices.sql",
+    "0004_public_lead_enquiries.sql",
 ):
     db.executescript((root / "migrations" / migration).read_text(encoding="utf-8"))
 
@@ -25,6 +26,10 @@ required = {
     "idx_invoices_organization",
     "idx_payment_attempts_invoice_status",
     "idx_payment_attempts_one_pending_per_invoice",
+    "lead_enquiries",
+    "public_lead_rate_limits",
+    "idx_lead_enquiries_org_created",
+    "idx_lead_enquiries_followup",
 }
 assert required <= objects, f"Missing migrated objects: {required - objects}"
 
@@ -76,4 +81,36 @@ insert_attempt("attempt-2", "HYNTEST3")
 assert db.execute(
     "SELECT COUNT(*) FROM payment_attempts WHERE invoice_id = 'test-invoice' AND status = 'pending'"
 ).fetchone()[0] == 1
-print("Paystack migration and partial unique index checks passed.")
+
+# Public enquiries are stored independently from customer accounts.
+db.execute(
+    """INSERT INTO lead_enquiries
+       (lead_id, lead_ref, organization_id, customer_name, customer_phone,
+        requested_service, customer_request, county, town, consent_to_contact,
+        created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+    ("lead-test", "HYN-ENQ-2026-TEST", "hynova-platform", "Lead Test",
+     "0712345678", "Solar & backup power", "Backup power for lights and fridge",
+     "Nairobi County", "Ruaka", "2026-12-16T00:00:00Z", "2026-12-16T00:00:00Z"),
+)
+assert db.execute(
+    "SELECT follow_up_status FROM lead_enquiries WHERE lead_ref = ?",
+    ("HYN-ENQ-2026-TEST",),
+).fetchone()[0] == "New"
+
+try:
+    db.execute(
+        """INSERT INTO lead_enquiries
+           (lead_id, lead_ref, customer_name, customer_phone, requested_service,
+            customer_request, county, town, consent_to_contact, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+        ("lead-invalid", "HYN-ENQ-2026-BAD", "Lead Test", "0712345678",
+         "Unrequested service", "Customer request", "Nairobi", "Ruaka",
+         "2026-12-16T00:00:00Z", "2026-12-16T00:00:00Z"),
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("Lead schema accepted an unapproved service or missing consent")
+
+print("Paystack and public lead migration constraint checks passed.")
