@@ -20,7 +20,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
   const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
   const [transport,setTransport]=useState(false);
   const [plotSize,setPlotSize]=useState('50 × 100 ft (commonly called an eighth)'); const [customWidth,setCustomWidth]=useState(50); const [customDepth,setCustomDepth]=useState(100);
-  const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25); const [gbpPerk,setGbpPerk]=useState(false);
+  const [digitalService,setDigitalService]=useState('gbp'); const [remoteHours,setRemoteHours]=useState(2); const [specialistLevel,setSpecialistLevel]=useState<keyof typeof REMOTE_SPECIALIST_RATES>('Standard'); const [remoteMargin,setRemoteMargin]=useState(0.25);
   const result=useMemo(()=>{
     let label='',base=0,notes:string[]=[];
     if(service==='CCTV & security' || service.toLowerCase().includes('cctv') || service.toLowerCase().includes('security')){
@@ -47,7 +47,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       base=prices[solar]||0; label=`Solar power — ${solar==='essential'?'Essential backup':solar}`;
       notes.push('Includes equipment and labour; transport is quoted separately. Final system size is confirmed after appliance/load assessment.');
     } else if(['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service)) {
-      if(digitalService==='gbp'){base=gbpPerk?GOOGLE_BUSINESS_PROFILE.negotiationFloor:GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup & optimisation';notes.push(GOOGLE_BUSINESS_PROFILE.note);}
+      if(digitalService==='gbp'){base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup & optimisation';notes.push(GOOGLE_BUSINESS_PROFILE.note);}
       else {const q=remoteProjectPrice(remoteHours,specialistLevel,remoteMargin,0);base=q.subtotal;label='Remote specialist project — '+digitalService;notes.push('Fixed project estimate from internal hours, specialist level and margin; internal hourly calculations are not shown to customers.');}
     } else if(service==='Other'){
       label='Specialist service assessment'; notes.push('For remote specialist work, internal labour baseline is KES 2,500/hour. Final fixed project price depends on scope, margin and third-party costs; request a tailored quote.');
@@ -59,7 +59,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const vat=Math.round(subtotal*VAT);
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,notes};
-  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin,gbpPerk]);
+  },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin ]);
   const supported = (service==='CCTV & security' && ['cctv','razor','fence','combined'].includes(kind)) || (service==='Gates & access control' && kind==='intercom') || (service==='Solar & backup power' && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service);
   React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Indicative total incl. VAT: ${money(result.total)}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
@@ -92,7 +92,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={digitalService} onChange={e=>setDigitalService(e.target.value)}>
           <option value="gbp">Google Business Profile setup</option><option value="seo">SEO / local search project</option><option value="website">Website configuration / fixes</option><option value="marketing">Digital marketing setup</option><option value="software">Software / platform configuration</option><option value="remote-support">Remote technical assistance</option>
         </select></label>
-      {digitalService==='gbp' ? <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={gbpPerk} onChange={e=>setGbpPerk(e.target.checked)}/> Apply negotiated / quote-perk price (KES 15,000)</label> : <>
+      {digitalService==='gbp' ? <p className="text-xs text-[#716769]">Standard one-off price: KES 20,000. HYNOVA may discuss a negotiated price or include this setup as a promotional perk in the final approved quotation.</p> : <>
         <label className="text-xs font-semibold">Estimated specialist hours<input type="number" min="0.5" max="200" step="0.5" value={remoteHours} onChange={e=>setRemoteHours(Math.max(.5,Number(e.target.value)||.5))} className="mt-1 w-full rounded-lg border p-3"/></label>
         <label className="text-xs font-semibold">Specialist level<select className="mt-1 w-full rounded-lg border p-3 text-sm" value={specialistLevel} onChange={e=>setSpecialistLevel(e.target.value as keyof typeof REMOTE_SPECIALIST_RATES)}>{Object.keys(REMOTE_SPECIALIST_RATES).map(k=><option key={k}>{k}</option>)}</select></label>
       </>}
