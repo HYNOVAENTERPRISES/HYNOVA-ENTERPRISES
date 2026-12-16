@@ -7,6 +7,7 @@
 import { HynovaAdvisorEngine, AUTHORITATIVE_CATALOG_PRODUCTS } from '../src/services/advisorEngine';
 import { isSuccessfulPaystackTransaction, toPaystackSubunits, verifyPaystackWebhookSignature } from '../functions/shared/paystack';
 import { onRequest as pagesOnRequest } from '../functions/api/[[path]]';
+import { runPaystackApiFlowTests } from './paystack-api-flow-tests';
 import { 
   serverSheetsStore, 
   checkSheetAccess, 
@@ -390,6 +391,8 @@ async function runTestSuite() {
   } finally {
     globalThis.fetch = originalFetch;
   }
+
+  await runPaystackApiFlowTests(assert);
 
   console.log('\n=== TEST SUITE COMPLETED ===');
   if (allPassed) {
