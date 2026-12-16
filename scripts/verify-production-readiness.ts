@@ -326,6 +326,66 @@ async function runTestSuite() {
   assert(!(await verifyPaystackWebhookSignature(webhookRaw, `t=${webhookTime},v1=whk_test:${signatureHex}`, 'fake-whsec', webhookTime)),
     'Webhook signing requires a whsec_ secret');
 
+  console.log('\n--- TEST 9: PAYSTACK WEBHOOK AUTH BOUNDARY ---');
+  const testReference = 'HYNREADINESS123';
+  const testWebhookBody = JSON.stringify({ event: 'charge.success', data: { reference: testReference } });
+  const testWebhookNow = Math.floor(Date.now() / 1000);
+  const testWebhookKey = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(webhookSecret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']
+  );
+  const testWebhookSignatureBytes = await crypto.subtle.sign(
+    'HMAC', testWebhookKey, new TextEncoder().encode(`${testWebhookNow}.${testWebhookBody}`)
+  );
+  const testWebhookSignature = Array.from(new Uint8Array(testWebhookSignatureBytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const testDbStatement = {
+    bind() { return this; },
+    first: async () => ({ reference: testReference, amount_kes: 1250 }),
+    all: async () => ({ results: [], success: true, meta: { changes: 0 } }),
+    run: async () => ({ results: [], success: true, meta: { changes: 1 } })
+  };
+  const testDb = {
+    prepare: () => testDbStatement,
+    batch: async () => [{ results: [], success: true, meta: { changes: 1 } }]
+  };
+  const webhookEnv = {
+    DB: testDb,
+    FIREBASE_PROJECT_ID: 'readiness-project-only',
+    PLATFORM_ADMIN_UIDS: 'readiness-uid-only',
+    PLATFORM_ORGANIZATION_ID: 'readiness-org-only',
+    PAYSTACK_SECRET_KEY: 'sk_test_readiness_only',
+    PAYSTACK_WEBHOOK_SECRET: webhookSecret
+  };
+  const originalFetch = globalThis.fetch;
+  let paystackVerifyCalls = 0;
+  globalThis.fetch = async () => {
+    paystackVerifyCalls += 1;
+    return new Response(JSON.stringify({
+      status: true,
+      data: { status: 'success', reference: testReference, currency: 'KES', amount: 125000, id: 99881 }
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const webhookResponse = await pagesOnRequest({
+      request: new Request('https://example.invalid/api/payments/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Paystack-Signature': `t=${testWebhookNow},v1=whk_readiness:${testWebhookSignature}` },
+        body: testWebhookBody
+      }),
+      env: webhookEnv as never
+    });
+    assert(webhookResponse.status === 200 && paystackVerifyCalls === 1,
+      'Valid Paystack webhook is processed without Firebase or session credentials');
+
+    const protectedResponse = await pagesOnRequest({
+      request: new Request('https://example.invalid/api/customer/invoices'),
+      env: webhookEnv as never
+    });
+    assert(protectedResponse.status === 401,
+      'Protected customer invoice route still rejects requests without Firebase/session authentication');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   console.log('\n=== TEST SUITE COMPLETED ===');
   if (allPassed) {
     console.log('ALL AUDIT TESTS EXECUTED AND PASSED SUCCESSFULLY!');
