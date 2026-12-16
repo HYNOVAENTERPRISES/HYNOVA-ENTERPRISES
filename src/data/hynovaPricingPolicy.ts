@@ -1,4 +1,4 @@
-/** HYNOVA customer and internal pricing policy. Amounts are KES, before VAT unless stated. */
+/** HYNOVA customer and internal pricing policy. Internal costs are never displayed to customers. */
 export const HYNOVA_VAT_RATE = 0.16;
 export const REMOTE_SPECIALIST_RATES = {
   Standard: 2500, Advanced: null, Senior: null, Expert: null
@@ -25,16 +25,10 @@ export const SERVICE_CATEGORIES = [
   { id:'smart-home', label:'Smart home, automation & IoT', group:'ICT & Automation' },
   { id:'plumbing', label:'Plumbing, water pumps & tank systems', group:'Building & Property' },
   { id:'hvac', label:'Air conditioning, refrigeration & ventilation', group:'Building & Property' },
-  { id:'welding', label:'Welding, fabrication, grills & metalwork', group:'Building & Property' },
-  { id:'carpentry', label:'Carpentry, cabinetry, doors & fittings', group:'Building & Property' },
-  { id:'masonry', label:'Masonry, tiling, plastering & concrete works', group:'Building & Property' },
-  { id:'painting', label:'Painting, waterproofing & finishing', group:'Building & Property' },
-  { id:'roofing', label:'Roofing, gutters & rainwater systems', group:'Building & Property' },
   { id:'appliance-repair', label:'Electrical appliance installation & repair', group:'Repairs & Maintenance' },
   { id:'tv-satellite', label:'TV mounting, satellite & audio visual', group:'ICT & Entertainment' },
   { id:'vehicle-tech', label:'Vehicle tracking, alarms & fleet electronics', group:'Automotive' },
-  { id:'maintenance', label:'Preventive maintenance, troubleshooting & repairs', group:'Repairs & Maintenance' },
-  { id:'other', label:'Other technical or specialist work', group:'Other' }
+  { id:'maintenance', label:'Preventive maintenance, troubleshooting & repairs', group:'Repairs & Maintenance' }
 ] as const;
 export const PLOT_PRESETS = [
   {label:'30 × 60 ft',width:30,depth:60},{label:'30 × 70 ft',width:30,depth:70},{label:'40 × 60 ft',width:40,depth:60},
@@ -42,17 +36,17 @@ export const PLOT_PRESETS = [
   {label:'50 × 100 ft (commonly called an eighth)',width:50,depth:100},
   {label:'60 × 100 ft',width:60,depth:100},{label:'100 × 100 ft (quarter-acre shorthand)',width:100,depth:100}
 ] as const;
-export const FIELD_LABOUR_MARKET_GUIDES = {
-  electrician:{low:1950,high:7800,unit:'day'}, plumber:{low:800,high:3200,unit:'day'}, carpenter:{low:500,high:2500,unit:'item'},
-  mason:{low:500,high:1500,unit:'day'}, painter:{low:1500,high:6000,unit:'day'}, welder:{low:800,high:3200,unit:'day'},
-  tiler:{low:1800,high:3000,unit:'day'}, solarInstaller:{low:2500,high:4000,unit:'day'}
+/** Internal modelling cost baselines (KES/day), not customer prices or guaranteed technician pay. */
+export const INTERNAL_TRADE_COST_BASELINES = {
+  electrician:2000, plumber:1800, solarInstaller:3000
 } as const;
+export const HYNOVA_MODELLING_MARGIN = 0.26;
 export const INTERNAL_LABOUR_RATES = {
   cctvPerCamera:1000, solarPerSystem:15000, networkPerDrop:1500,
   biometricPerDoor:4500, intercomPerStation:3500, electricFencePer100m:8000,
   gateMotorPerSystem:7500, surveyFee:2500, transportFrom:1000
 } as const;
-export function remoteProjectPrice(hours:number, level:keyof typeof REMOTE_SPECIALIST_RATES='Standard', marginPct=0.25, thirdPartyCosts=0) {
+export function remoteProjectPrice(hours:number, level:keyof typeof REMOTE_SPECIALIST_RATES='Standard', marginPct=HYNOVA_MODELLING_MARGIN, thirdPartyCosts=0) {
   const safeHours=Math.max(0,Math.min(1000,Number(hours)||0));
   const configuredRate=REMOTE_SPECIALIST_RATES[level] ?? REMOTE_SPECIALIST_RATES.Standard;
   const labour=safeHours*configuredRate;
