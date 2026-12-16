@@ -634,8 +634,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const consent = body.consent === true;
     const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
     const allowedServices = [
-      'Solar & backup power', 'CCTV & security', 'Internet & networking',
-      'Gates & access control', 'Other'
+      'Solar & backup power', 'CCTV & security', 'Internet & networking', 'Gates & access control', 'Other',
+      'CCTV, alarms & security systems', 'Electric fencing & razor wire', 'Automatic gates, motors & barriers',
+      'Biometric access, locks & attendance', 'Video/audio intercoms & door entry', 'Fire alarms, smoke detection & safety systems',
+      'Solar, inverters, batteries & backup power', 'Electrical installation, wiring & repairs', 'Generators, UPS & power conditioning',
+      'Wi-Fi, routers, LAN & structured cabling', 'Fibre optic installation, splicing & testing', 'Point-to-point wireless links & radio systems',
+      'Websites, Google Business, SEO & digital marketing', 'Software, cloud platforms & business systems', 'Smart home, automation & IoT',
+      'Plumbing, water pumps & tank systems', 'Air conditioning, refrigeration & ventilation', 'Welding, fabrication, grills & metalwork',
+      'Carpentry, cabinetry, doors & fittings', 'Masonry, tiling, plastering & concrete works', 'Painting, waterproofing & finishing',
+      'Roofing, gutters & rainwater systems', 'Electrical appliance installation & repair', 'TV mounting, satellite & audio visual',
+      'Vehicle tracking, alarms & fleet electronics', 'Preventive maintenance, troubleshooting & repairs', 'Other technical or specialist work'
     ];
     if (honeypot) return json({ success: true, leadRef: 'received' });
     if (!name || name.length > 120 || !phone || phone.length > 24
