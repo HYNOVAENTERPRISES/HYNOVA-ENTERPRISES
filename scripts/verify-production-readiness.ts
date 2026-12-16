@@ -5,6 +5,7 @@
  */
 
 import { HynovaAdvisorEngine, AUTHORITATIVE_CATALOG_PRODUCTS } from '../src/services/advisorEngine';
+import { isSuccessfulPaystackTransaction, toPaystackSubunits, verifyPaystackWebhookSignature } from '../functions/shared/paystack';
 import { onRequest as pagesOnRequest } from '../functions/api/[[path]]';
 import { 
   serverSheetsStore, 
@@ -301,6 +302,29 @@ async function runTestSuite() {
 
   assert(isJob1PaymentVerified === true, 'Payment Gate Passes for Funded Job 1');
   assert(isJob2PaymentVerified === false, 'Payment Gate Rejects Unfunded Job 2');
+
+  console.log('\n--- TEST 8: PAYSTACK TEST-MODE VALIDATION ---');
+  assert(toPaystackSubunits(5000) === 500000, 'KES converts to smallest Paystack subunits');
+  assert(isSuccessfulPaystackTransaction(
+    { status: 'success', reference: 'HYNTEST123', currency: 'KES', amount: 125000 },
+    { reference: 'HYNTEST123', amountKes: 1250 }
+  ), 'Paystack success requires matching reference, currency, and trusted amount');
+  assert(!isSuccessfulPaystackTransaction(
+    { status: 'success', reference: 'HYNTEST123', currency: 'KES', amount: 124999 },
+    { reference: 'HYNTEST123', amountKes: 1250 }
+  ), 'Paystack verification rejects amount mismatches');
+  const webhookRaw = '{"event":"charge.success","data":{"reference":"HYNTEST123"}}';
+  const webhookSecret = 'whsec_readiness_test_only';
+  const webhookTime = 1760000000;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(webhookSecret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+  const signatureBytes = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${webhookTime}.${webhookRaw}`));
+  const signatureHex = Array.from(new Uint8Array(signatureBytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  assert(await verifyPaystackWebhookSignature(webhookRaw, `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime),
+    'Paystack timestamped webhook signature accepts valid raw-body HMAC');
+  assert(!(await verifyPaystackWebhookSignature(webhookRaw, `t=${webhookTime},v1=whk_test:${signatureHex}`, webhookSecret, webhookTime + 301)),
+    'Paystack webhook signature rejects stale timestamps');
+  assert(!(await verifyPaystackWebhookSignature(webhookRaw, `t=${webhookTime},v1=whk_test:${signatureHex}`, 'fake-whsec', webhookTime)),
+    'Webhook signing requires a whsec_ secret');
 
   console.log('\n=== TEST SUITE COMPLETED ===');
   if (allPassed) {
