@@ -345,6 +345,24 @@ const getPlatformOrganization = async (env: Env): Promise<string | null> => {
   return row?.tenant_id || null;
 };
 
+export const ensurePlatformAdminMembership = async (
+  env: Env,
+  userId: string,
+  firebaseUid: string
+): Promise<boolean> => {
+  if (!getPlatformAdminUids(env).has(firebaseUid)) return false;
+
+  const tenantId = await getPlatformOrganization(env);
+  if (!tenantId) return false;
+
+  await env.DB.prepare(`
+    INSERT INTO tenant_memberships (tenant_id, user_id, role, status, created_at)
+    VALUES (?, ?, 'OWNER', 'active', ?)
+    ON CONFLICT(tenant_id, user_id) DO UPDATE SET role = 'OWNER', status = 'active'
+  `).bind(tenantId, userId, new Date().toISOString()).run();
+  return true;
+};
+
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
   for (const header of sanitizedHeaders.keys()) {
@@ -378,8 +396,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!claims.email || claims.email_verified !== true) return json({ success: false, error: 'A verified Google email is required.' }, 403);
 
     const user = await findUserByFirebaseUid(env, claims);
-    const memberships = await getMemberships(env, user.user_id);
     const platformAdmin = getPlatformAdminUids(env).has(claims.sub);
+    if (platformAdmin && !await ensurePlatformAdminMembership(env, user.user_id, claims.sub)) {
+      return json({ success: false, error: 'The configured platform organization is missing or inactive.' }, 503);
+    }
+    const memberships = await getMemberships(env, user.user_id);
     if (!memberships.length && !platformAdmin) {
       return json({ success: false, error: 'This Google account has no organization access. Ask an organization administrator for an invitation.' }, 403);
     }
