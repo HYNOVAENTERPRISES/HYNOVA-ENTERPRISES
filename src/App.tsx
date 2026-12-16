@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { AppView, UserRole } from './types';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
-import { EmbeddedAIWidget } from './components/EmbeddedAIWidget';
+import { GuidedDiscovery } from './components/GuidedDiscovery';
 import { HowItWorksSection } from './components/HowItWorksSection';
 import { PopularPackagesSection } from './components/PopularPackagesSection';
 import { WhyHynovaSection } from './components/WhyHynovaSection';
@@ -131,83 +131,12 @@ export default function App() {
       {/* Main View Router */}
       <main className="flex-grow">
         {currentView === 'home' && (
-          <>
-            {/* SECTION 1: HERO */}
-            <HeroSection
-              onNavigate={handleNavigate}
-              selectedCounty={selectedCounty}
-              onQuickPrompt={handleQuickPrompt}
-              onScrollToWidget={handleScrollToWidget}
-              onOpenLoginModal={() => setIsLoginModalOpen(true)}
-            />
-
-            {/* SECTION 2: AI RECOMMENDATION WIDGET (4 simple questions, no login required) */}
-            <EmbeddedAIWidget
-              selectedCounty={selectedCounty}
-              onSelectCounty={setSelectedCounty}
-              onNavigate={handleNavigate}
-              initialPrompt={quickPrompt}
-              isExpanded={aiWidgetExpanded}
-              onToggleExpand={setAiWidgetExpanded}
-              onOpenLoginModal={() => setIsLoginModalOpen(true)}
-              onOpenContactModal={() => setIsContactModalOpen(true)}
-            />
-
-            {/* SECTION 3: How HYNOVA Works (4 Steps) */}
-            <HowItWorksSection 
-              onNavigate={handleNavigate} 
-              onSelectPrompt={(prompt) => {
-                setQuickPrompt(prompt);
-                setAiWidgetExpanded(true);
-                handleScrollToWidget();
-              }}
-            />
-
-            {/* SECTION 4: Popular Packages */}
-            <PopularPackagesSection
-              onNavigate={handleNavigate}
-              onSelectPackageForAI={(pkgName) => {
-                setQuickPrompt(pkgName);
-                setAiWidgetExpanded(true);
-                handleScrollToWidget();
-              }}
-            />
-
-            {/* SECTION 5: Why HYNOVA */}
-            <WhyHynovaSection onNavigate={handleNavigate} />
-
-            {/* SECTION 6: Vetted & Certified Technicians Trust Guarantee */}
-            <TechnicianPromoSection
-              onNavigate={handleNavigate}
-              onOpenAI={() => handleNavigate('ai-recommendation')}
-              onOpenContact={() => setIsContactModalOpen(true)}
-            />
-
-            {/* SECTION 7: Trusted Equipment Brands & Kenyan Standards */}
-            <PartnersSection
-              onNavigate={handleNavigate}
-              onOpenAI={() => handleNavigate('ai-recommendation')}
-            />
-
-            {/* SECTION 8: Success Stories & Client Reviews */}
-            <SuccessStoriesSection />
-
-            {/* SECTION 9: Final Conversion (Primary: AI, Secondary: WhatsApp, Tertiary: Customer Login) */}
-            <FinalConversionSection
-              onNavigate={handleNavigate}
-              onScrollToWidget={handleScrollToWidget}
-            />
-          </>
+          <GuidedDiscovery initialCounty={selectedCounty} />
         )}
 
         {/* DEDICATED PUBLIC VIEWS */}
         {currentView === 'ai-recommendation' && (
-          <AIRecommendationPortal
-            onNavigate={handleNavigate}
-            initialPrompt={quickPrompt}
-            selectedCounty={selectedCounty}
-            onLeadCaptured={handleLeadCaptured}
-          />
+          <GuidedDiscovery initialCounty={selectedCounty} />
         )}
 
         {currentView === 'solutions' && (
@@ -274,8 +203,7 @@ export default function App() {
       {/* Global WhatsApp Floating Button */}
       <WhatsAppFloatingButton />
 
-      {/* Persistent AI Technology Advisor */}
-      <AIEcosystemChat />
+      {/* Public visitors are guided through one clear enquiry flow; internal AI remains inside authorized portals. */}
 
       {/* Global Footer (Strictly essential customer links, no exposed operational backends) */}
       <Footer
