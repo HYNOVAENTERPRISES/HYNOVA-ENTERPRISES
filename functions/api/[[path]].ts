@@ -369,14 +369,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!secret.startsWith('whsec_') || !env.PAYSTACK_SECRET_KEY?.startsWith('sk_test_')) {
       return json({ success: false, error: 'Paystack test-mode webhook configuration is not complete.' }, 503);
     }
-    const rawBody = await request.text();
+    const rawBody = await request.arrayBuffer();
     const signature = request.headers.get('Paystack-Signature');
     if (!(await verifyPaystackWebhookSignature(rawBody, signature, secret))) {
       return json({ success: false, error: 'Invalid Paystack webhook signature.' }, 401);
     }
     let event: { event?: unknown; data?: { reference?: unknown } };
     try {
-      event = JSON.parse(rawBody) as { event?: unknown; data?: { reference?: unknown } };
+      event = JSON.parse(new TextDecoder().decode(rawBody)) as { event?: unknown; data?: { reference?: unknown } };
     } catch {
       return json({ success: false, error: 'Invalid webhook JSON.' }, 400);
     }
