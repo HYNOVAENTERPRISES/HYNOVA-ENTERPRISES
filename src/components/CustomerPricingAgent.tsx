@@ -59,7 +59,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const addonWebsite=service==='Google Business Profile setup' && addWebsite;
     const addonGoogle=service==='Website design and development' && addGoogleProfile;
     if(addonWebsite) notes.push('Website design and development added as an optional add-on; HYNOVA will scope and price it separately.');
-    if(addonGoogle){label='Website design and development + Google Business Profile setup';notes.push('Google Business Profile add-on: KES 20,000 before VAT. Website price is quoted separately after scope assessment.');}
+    if(addonGoogle){base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile add-on';notes.push('This estimate covers the GBP add-on only (KES 20,000 before VAT). Website design and development is quoted separately after scope assessment.');}
     const transportCost=transport?1000:0;
     const subtotal=base+transportCost;
     const delivery = service==='CCTV installation' ? '1–2 working days' : service==='Electric fencing' || service==='Razor wire installation' ? '2–4 working days' : service==='Solar and backup power systems' ? '2–3 working days' : service==='Video intercom installation' || service==='Automatic gate installation' || service==='Biometric access control' ? '1–2 working days' : service==='Structured network cabling' ? '1–3 working days after site assessment' : 'Confirmed after scope review';
