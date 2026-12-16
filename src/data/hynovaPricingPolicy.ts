@@ -1,8 +1,5 @@
 /** HYNOVA customer and internal pricing policy. Internal costs are never displayed to customers. */
 export const HYNOVA_VAT_RATE = 0.16;
-export const REMOTE_SPECIALIST_RATES = {
-  Standard: 2500, Advanced: null, Senior: null, Expert: null
-} as const;
 export const GOOGLE_BUSINESS_PROFILE = {
   listPrice: 20000, negotiationFloor: 15000, perkAllowed: true,
   note: 'KES 20,000 standard one-off customer price. Sales may negotiate down to KES 15,000 or include it as an explicitly approved quote perk.'
@@ -46,11 +43,12 @@ export const INTERNAL_LABOUR_RATES = {
   biometricPerDoor:4500, intercomPerStation:3500, electricFencePer100m:8000,
   gateMotorPerSystem:7500, surveyFee:2500, transportFrom:1000
 } as const;
-export function remoteProjectPrice(hours:number, level:keyof typeof REMOTE_SPECIALIST_RATES='Standard', marginPct=HYNOVA_MODELLING_MARGIN, thirdPartyCosts=0) {
+/** Scope-priced remote specialist work. Hourly internal cost is supplied per job and never displayed to customers. */
+export function remoteProjectPrice(hours:number, internalHourlyCost:number, marginPct=HYNOVA_MODELLING_MARGIN, thirdPartyCosts=0) {
   const safeHours=Math.max(0,Math.min(1000,Number(hours)||0));
-  const configuredRate=REMOTE_SPECIALIST_RATES[level] ?? REMOTE_SPECIALIST_RATES.Standard;
-  const labour=safeHours*configuredRate;
-  const margin=labour* Math.max(0,Math.min(2,marginPct));
+  const safeHourlyCost=Math.max(0,Math.min(1000000,Number(internalHourlyCost)||0));
+  const labour=safeHours*safeHourlyCost;
+  const margin=labour*Math.max(0,Math.min(2,marginPct));
   const subtotal=labour+margin+Math.max(0,thirdPartyCosts);
-  return {hours:safeHours,level,rate:configuredRate,internalLabour:labour,margin,thirdPartyCosts:Math.max(0,thirdPartyCosts),subtotal,vat:Math.round(subtotal*HYNOVA_VAT_RATE),total:Math.round(subtotal*(1+HYNOVA_VAT_RATE))};
+  return {hours:safeHours,internalLabour:labour,margin,thirdPartyCosts:Math.max(0,thirdPartyCosts),subtotal,vat:Math.round(subtotal*HYNOVA_VAT_RATE),total:Math.round(subtotal*(1+HYNOVA_VAT_RATE))};
 }
