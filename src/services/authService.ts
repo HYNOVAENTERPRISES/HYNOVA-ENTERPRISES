@@ -1,36 +1,31 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { 
+import {
   initializeAuth,
   inMemoryPersistence,
   browserPopupRedirectResolver,
-  signInWithPopup, 
-  GoogleAuthProvider, 
-  onAuthStateChanged, 
-  User, 
-  signOut 
+  signInWithPopup,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  User,
+  signOut
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Reuse existing Firebase app instance if already initialized
+// Reuse existing Firebase app instance if already initialized.
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const auth = initializeAuth(app, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver });
+export const auth = initializeAuth(app, {
+  persistence: inMemoryPersistence,
+  popupRedirectResolver: browserPopupRedirectResolver
+});
 
-export const WORKSPACE_SCOPES = [
-  'https://www.googleapis.com/auth/drive',
-  'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/drive.readonly',
-  'https://www.googleapis.com/auth/spreadsheets',
-  'https://www.googleapis.com/auth/spreadsheets.readonly'
-];
-
+// GoogleAuthProvider's default OAuth request is limited to identity scopes:
+// openid, email, and profile. Add any future API scope only at its point of use.
 const provider = new GoogleAuthProvider();
-// Add all Google Workspace scopes for HYNOVA Google Sheets Operations
-WORKSPACE_SCOPES.forEach(scope => provider.addScope(scope));
 provider.setCustomParameters({
   prompt: 'select_account'
 });
 
-// In-memory access token cache - NEVER stored in localStorage or sessionStorage per skill guidelines
+// In-memory access token cache; never stored in localStorage or sessionStorage.
 let cachedAccessToken: string | null = null;
 let isSigningIn = false;
 
@@ -53,7 +48,7 @@ export const initAuth = (
   });
 };
 
-// Must be called from a button click or user interaction
+// Must be called from a button click or user interaction.
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string; idToken: string } | null> => {
   try {
     isSigningIn = true;
@@ -70,7 +65,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string;
       idToken: await result.user.getIdToken()
     };
   } catch (error: any) {
-    console.error('HYNOVA Google Workspace Sign In Error:', error);
+    console.error('HYNOVA Google Identity Sign In Error:', error);
     throw error;
   } finally {
     isSigningIn = false;
