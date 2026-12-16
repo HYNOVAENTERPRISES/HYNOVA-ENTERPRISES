@@ -376,12 +376,17 @@ async function runTestSuite() {
     assert(webhookResponse.status === 200 && paystackVerifyCalls === 1,
       'Valid Paystack webhook is processed without Firebase or session credentials');
 
-    const protectedResponse = await pagesOnRequest({
-      request: new Request('https://example.invalid/api/customer/invoices'),
-      env: webhookEnv as never
-    });
-    assert(protectedResponse.status === 401,
-      'Protected customer invoice route still rejects requests without Firebase/session authentication');
+    const protectedRoutes = [
+      new Request('https://example.invalid/api/auth/me'),
+      new Request('https://example.invalid/api/customer/invoices'),
+      new Request('https://example.invalid/api/customer/quotes'),
+      new Request('https://example.invalid/api/finance/invoices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    ];
+    const protectedResponses = await Promise.all(protectedRoutes.map((request) =>
+      pagesOnRequest({ request, env: webhookEnv as never })
+    ));
+    assert(protectedResponses.every((response) => response.status === 401),
+      'Auth, customer, quote, and finance routes reject requests without Firebase/session authentication');
   } finally {
     globalThis.fetch = originalFetch;
   }
