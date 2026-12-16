@@ -40,10 +40,11 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const progress = useMemo(() => ((step + 1) / steps.length) * 100, [step]);
 
   const validPhone = /^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''));
+  const validEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email.trim());
   const canContinue = step === 0 ? Boolean(service)
     : step === 1 ? details.trim().length >= 8
     : step === 2 ? Boolean(county && town.trim())
-    : step === 3 ? Boolean(name.trim() && validPhone && consent)
+    : step === 3 ? Boolean(name.trim() && validPhone && validEmail && consent)
     : true;
 
   const submit = async () => {
@@ -176,8 +177,8 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                   <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} type="tel" autoComplete="tel" placeholder="07XX XXX XXX" className={`${inputClass} mt-2`} />
                   {phone && !validPhone && <span className="mt-1 block text-xs font-normal text-rose-700">Enter a valid Kenyan mobile number, e.g. 0712 345 678.</span>}
                 </label>
-                <label className="mt-4 block text-sm font-semibold text-[#332d2e]">Email (optional)
-                  <input value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} type="email" autoComplete="email" className={`${inputClass} mt-2`} />
+                <label className="mt-4 block text-sm font-semibold text-[#332d2e]">Email address (required)
+                  <input value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} type="email" required autoComplete="email" placeholder="you@example.com" className={`${inputClass} mt-2`} />\n                  {email && !validEmail && <span className="mt-1 block text-xs font-normal text-rose-700">Enter a valid email address. We will send you a copy of this enquiry.</span>}
                 </label>
                 <label className="mt-5 flex items-start gap-3 text-xs leading-relaxed text-[#665b5d]">
                   <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#C01E25]" />
@@ -190,7 +191,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
             {step === 4 && (
               <div>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E1B1C]">Check your request.</h2>
-                <p className="mt-2 text-sm text-[#6c6263]">We’ll send these details to our team. Nothing extra will be added to your request.</p>
+                <p className="mt-2 text-sm text-[#6c6263]">We’ll send these details to our team and email you a copy. Nothing extra will be added to your request.</p>
                 <dl className="mt-5 divide-y divide-[#eee8e8] rounded-2xl border border-[#eee8e8] px-4">
                   {[
                     ['Service', service],
@@ -198,7 +199,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                     ['Location', `${town}, ${county}`],
                     ['Name', name],
                     ['Phone', phone],
-                    ['Email', email || 'Not provided']
+                    ['Email', email]
                   ].map(([label, value]) => <div key={label} className="py-3"><dt className="text-xs font-semibold text-[#817678]">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm text-[#332d2e]">{value}</dd></div>)}
                 </dl>
                 <p className="mt-4 rounded-xl bg-[#f7f3f3] p-3 text-xs leading-relaxed text-[#665b5d]">
