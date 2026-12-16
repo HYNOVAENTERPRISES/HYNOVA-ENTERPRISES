@@ -1,3 +1,4 @@
+import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -740,31 +741,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         ? body.needs[0]
         : '';
     const customerRequest = typeof body.customerRequest === 'string'
-      ? body.customerRequest.trim()
-      : typeof body.goals === 'string' ? body.goals.trim() : '';
-    const allowedServices = [
-      'Solar & backup power', 'CCTV & security', 'Internet & networking',
-      'Gates & access control', 'Other'
-    ];
-    if (!allowedServices.includes(requestedService) || customerRequest.length < 8 || customerRequest.length > 1200) {
+      ? body.customerRequest
+      : typeof body.goals === 'string' ? body.goals : '';
+    const assessment = buildPreliminaryAssessment(requestedService, customerRequest);
+    if (!assessment) {
       return json({
         success: false,
         error: 'Select exactly one requested service and describe what you need. We will not infer additional services.'
       }, 400);
     }
-    return json({
-      success: true,
-      data: {
-        requestedService,
-        customerRequest,
-        status: 'survey_required',
-        estimatedProjectRangeKES: null,
-        estimatedCosts: null,
-        hardwareBillOfMaterials: [],
-        recommendations: [],
-        message: 'No equipment list or price has been generated because the required measurements and quantities have not yet been confirmed. HYNOVA will size only the service you requested after clarification or a site survey.'
-      }
-    });
+    return json({ success: true, data: assessment });
   }
 
   if (method === 'POST' && (path === '/api/ai-agent' || path === '/api/ai-agent-query')) {
