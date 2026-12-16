@@ -968,7 +968,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (method === 'POST' && paymentInitMatch) {
       if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can initiate payment.' }, 403);
       const secretKey = env.PAYSTACK_SECRET_KEY || '';
-      if (!secretKey.startsWith('sk_test_')) return json({ success: false, error: 'Paystack test-mode secret key is not configured.' }, 503);
+      if (!secretKey.startsWith('sk_test_') || !env.PAYSTACK_WEBHOOK_SECRET?.startsWith('whsec_')) {
+        return json({ success: false, error: 'Paystack test-mode secret and webhook signing secret are required.' }, 503);
+      }
       const invoiceId = decodeURIComponent(paymentInitMatch[1]);
       if (!auth.user.email) return json({ success: false, error: 'A verified account email is required for Paystack checkout.' }, 400);
       const invoice = await env.DB.prepare(`SELECT invoice_id, invoice_number, amount_kes, deposit_amount_kes, status
