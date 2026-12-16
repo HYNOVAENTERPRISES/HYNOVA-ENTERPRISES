@@ -101,9 +101,7 @@ export default function App() {
         {currentView === 'solutions' && (
           <SolutionsView
             onNavigate={handleNavigate}
-            onSelectSolutionForAI={(solTitle) => {
-              setQuickPrompt(`AI Assessment for ${solTitle} in ${selectedCounty}`);
-            }}
+            onSelectSolutionForAI={() => handleNavigate('ai-recommendation')}
           />
         )}
 
@@ -111,10 +109,7 @@ export default function App() {
           <HowItWorksView
             onNavigate={handleNavigate}
             onOpenAI={() => handleNavigate('ai-recommendation')}
-            onSelectPrompt={(prompt) => {
-              setQuickPrompt(prompt);
-              handleNavigate('ai-recommendation');
-            }}
+            onSelectPrompt={() => handleNavigate('ai-recommendation')}
           />
         )}
 
