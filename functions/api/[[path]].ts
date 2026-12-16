@@ -713,7 +713,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, leadRef, followUpStatus: status });
   }
 
-  const leadNotifyMatch = path.match(/^\\/api\\/operations\\/leads\\/([^/]+)\\/notify$/);
+  const leadNotifyMatch = path.match(/^\/api\/operations\/leads\/([^/]+)\/notify$/);
   if (method === 'POST' && leadNotifyMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -760,7 +760,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
             `Customer request: ${lead.customer_request}`,
             `Location: ${lead.town}, ${lead.county}`,
             'Follow-up status: New'
-          ].join('\\n')
+          ].join('\n')
         })
       });
       if (!mailResponse.ok) throw new Error(`Email provider returned HTTP ${mailResponse.status}`);
