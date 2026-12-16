@@ -41,6 +41,23 @@ export const LeadInbox: React.FC = () => {
 
   useEffect(() => { void load(); }, [load]);
 
+  const updateStatus = async (leadRef: string, followUpStatus: string) => {
+    setError('');
+    try {
+      const response = await fetch(getApiUrl(`/api/operations/leads/${encodeURIComponent(leadRef)}`), {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { ...(await getAuthHeaders()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ followUpStatus })
+      });
+      const result = await response.json() as { success?: boolean; error?: string };
+      if (!response.ok || !result.success) throw new Error(result.error || 'Could not update enquiry status.');
+      setLeads((current) => current.map((lead) => lead.lead_ref === leadRef ? { ...lead, follow_up_status: followUpStatus } : lead));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update enquiry status.');
+    }
+  };
+
   return (
     <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -72,7 +89,12 @@ export const LeadInbox: React.FC = () => {
                   <p className="mt-1 text-sm font-semibold text-[#554b4c]">{lead.requested_service}</p>
                 </div>
                 <div className="flex flex-wrap gap-2 text-xs">
-                  <span className="rounded-full bg-[#f4eeee] px-3 py-1 font-bold text-[#554b4c]">{lead.follow_up_status}</span>
+                  <label className="sr-only" htmlFor={`lead-status-${lead.lead_ref}`}>Follow-up status for {lead.lead_ref}</label>
+                  <select id={`lead-status-${lead.lead_ref}`} value={lead.follow_up_status}
+                    onChange={(event) => void updateStatus(lead.lead_ref, event.target.value)}
+                    className="rounded-full border border-[#e8e2e2] bg-white px-3 py-1 text-xs font-bold text-[#554b4c]">
+                    {['New', 'Contacted', 'Survey Requested', 'Survey Booked', 'Survey Completed', 'Quote Prepared', 'Converted', 'Closed'].map((status) => <option key={status} value={status}>{status}</option>)}
+                  </select>
                   <span className={`rounded-full px-3 py-1 font-semibold ${lead.email_notification_status === 'sent' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
                     Email: {lead.email_notification_status.replaceAll('_', ' ')}
                   </span>
