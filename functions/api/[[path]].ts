@@ -688,7 +688,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, leadRef, emailNotification }, 201);
   }
 
-  const leadStatusMatch = path.match(/^\\/api\\/operations\\/leads\\/([^/]+)$/);
+  const leadStatusMatch = path.match(/^\/api\/operations\/leads\/([^/]+)$/);
   if (method === 'PATCH' && leadStatusMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
