@@ -38,6 +38,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         label=kind==='razor'?'Razor wire only':kind==='fence'?'Electric fence only':'Razor wire and electric fence';
         notes.push('Perimeter pricing is subject to site survey; brackets, supports and binding wire for razor-only installations are quoted after survey.');
       } else { label='CCTV and security assessment'; notes.push('Choose a CCTV or perimeter option to calculate a published package price.'); }
+    } else if(service.toLowerCase().includes('gate') && kind==='gateMotor') { base=90000; label='Standard residential sliding gate automation (market benchmark)'; notes.push('Competitive planning benchmark KES 60,000–150,000 installed depending on motor capacity, gate weight, safety accessories and civil works; KES 90,000 midpoint shown for planning only. Final price follows site survey and equipment selection.');
     } else if((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom'){
       const prices:any={home:21000,office:27000,apartment:82000,multi:221500,institution:97500};
       base=intercom==='multi'?66500+15500*units:prices[intercom]; label=`Video intercom — ${intercom==='multi'?units+' apartment units':intercom}`;
@@ -60,7 +61,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     const total=subtotal+vat;
     return {label,base,transportCost,subtotal,vat,total,notes};
   },[service,kind,count,property,cameraPackage,coil,perimeter,intercom,units,solar,difficult,transport,plotSize,customWidth,customDepth,digitalService,remoteHours,specialistLevel,remoteMargin ]);
-  const supported = (service==='CCTV & security' && ['cctv','razor','fence','combined'].includes(kind)) || (service==='Gates & access control' && kind==='intercom') || (service==='Solar & backup power' && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service);
+  const supported = (service==='CCTV & security' && ['cctv','razor','fence','combined'].includes(kind)) || ((service==='Gates & access control' || service.toLowerCase().includes('intercom')) && kind==='intercom') || (service.toLowerCase().includes('gate') && kind==='gateMotor') || (service==='Solar & backup power' && Boolean(solar)) || ['Digital & Remote','Websites, Google Business, SEO & digital marketing','Google Business Profile setup'].includes(service);
   React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Indicative total incl. VAT: ${money(result.total)}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
   return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
     <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
@@ -81,8 +82,8 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
         {kind!=='fence' && <label className="text-xs font-semibold">Razor coil size
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={coil} onChange={e=>setCoil(e.target.value)}><option value="450">450mm</option><option value="730">730mm</option><option value="900">900mm</option></select></label>}</>}
     </div>}
-    {(service==='Gates & access control' || service.toLowerCase().includes('intercom')) && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Intercom type
-      <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose</option><option value="intercom">Video intercom</option></select></label>
+    {(service==='Gates & access control' || service.toLowerCase().includes('intercom') || service.toLowerCase().includes('gate')) && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Intercom type
+      <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose</option><option value="intercom">Video intercom</option><option value="gateMotor">Automatic gate motor</option></select></label>
       {kind==='intercom' && <><label className="text-xs font-semibold">Property package
         <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={intercom} onChange={e=>setIntercom(e.target.value)}><option value="home">Single home — KES 21,000</option><option value="office">Office — KES 27,000</option><option value="apartment">Apartment gate — KES 82,000</option><option value="multi">Multi-unit apartment</option><option value="institution">Institution — KES 97,500</option></select></label>
         {intercom==='multi' && <label className="text-xs font-semibold">Number of units (up to 15)<input className="mt-1 w-full rounded-lg border p-3 text-sm" type="number" min="1" max="15" value={units} onChange={e=>setUnits(Math.min(15,Math.max(1,Number(e.target.value)||1)))}/></label>}</>}
