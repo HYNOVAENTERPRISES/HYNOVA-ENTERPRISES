@@ -335,8 +335,10 @@ export async function runPaystackApiFlowTests(
       && newAttempt.reference !== oldAttempt.reference && newAttempt.amount_kes === 200,
       'Customer can retry a verified abandoned checkout without staff editing D1');
 
-    assert(initializeRequests.every((entry) => entry.amount === entry.amount),
-      'Paystack initialization requests are captured for the API integration flow');
+    assert(initializeRequests.map((entry) => entry.amount).includes(40000)
+      && initializeRequests.map((entry) => entry.amount).includes(60000)
+      && initializeRequests.map((entry) => entry.amount).includes(20000),
+      'API sends exact deposit, remaining-balance, and retry amounts to Paystack in cents');
   } finally {
     globalThis.fetch = originalFetch;
   }
