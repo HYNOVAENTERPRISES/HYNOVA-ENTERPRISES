@@ -610,10 +610,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!name || name.length > 120 || !phone || phone.length > 24
       || !allowedServices.includes(service) || details.length < 8 || details.length > 1200
       || !county || county.length > 100 || !town || town.length > 120 || !consent
-      || (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) {
+      || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
       return json({ success: false, error: 'Please check your details and consent before submitting.' }, 400);
     }
-    if (!/^((\\+?254)|0)?[17]\\d{8}$/.test(phone.replace(/[\\s-]/g, ''))) {
+    if (!/^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''))) {
       return json({ success: false, error: 'Enter a valid Kenyan mobile number.' }, 400);
     }
 
@@ -670,7 +670,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
               `Customer request: ${details}`,
               `Location: ${town}, ${county}`,
               'Follow-up status: New'
-            ].join('\\n')
+            ].join('\n')
           })
         });
         if (!mailResponse.ok) throw new Error(`Email provider returned HTTP ${mailResponse.status}`);
