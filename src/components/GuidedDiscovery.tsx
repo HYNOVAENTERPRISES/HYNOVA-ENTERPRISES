@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
 import { getApiUrl } from '../services/apiConfig';
 import { KENYAN_COUNTIES } from '../data/mockData';
+import { CustomerPricingAgent } from './CustomerPricingAgent';
 
 type Service = 'Solar & backup power' | 'CCTV & security' | 'Internet & networking' | 'Gates & access control' | 'Other';
 
@@ -21,6 +22,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [step, setStep] = useState(0);
   const [service, setService] = useState<Service | ''>('');
   const [details, setDetails] = useState('');
+  const [pricingSummary, setPricingSummary] = useState('');
   const [county, setCounty] = useState(() => {
     const requested = initialCounty.replace(/ County$/i, '').trim().toLowerCase();
     return KENYAN_COUNTIES.find((item) => item.name.toLowerCase() === requested)?.name || 'Nairobi';
@@ -36,15 +38,13 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [leadRef, setLeadRef] = useState('');
   const [emailStatus, setEmailStatus] = useState('');
 
-  const steps = ['Your need', 'A few details', 'Location', 'Your contact', 'Review'];
+  const steps = ['Your need', 'Size & price', 'A few details', 'Location', 'Your contact', 'Review'];
   const progress = useMemo(() => ((step + 1) / steps.length) * 100, [step]);
 
   const validPhone = /^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''));
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const canContinue = step === 0 ? Boolean(service)
-    : step === 1 ? details.trim().length >= 8
-    : step === 2 ? Boolean(county && town.trim())
-    : step === 3 ? Boolean(name.trim() && validPhone && validEmail && consent)
+    
     : true;
 
   const submit = async () => {
@@ -57,7 +57,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
         credentials: 'omit',
         body: JSON.stringify({
           service,
-          details: details.trim(),
+          details: [details.trim(), pricingSummary].filter(Boolean).join('\n\n'),
           county,
           town: town.trim(),
           name: name.trim(),
@@ -87,6 +87,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
       `Enquiry reference: ${leadRef}`,
       `Service requested: ${service}`,
       `My request: ${details.trim()}`,
+      pricingSummary,
       `Location: ${town.trim()}, ${county}`,
       `Name: ${name.trim()}`,
       `Phone: ${phone.trim()}`,
@@ -138,7 +139,9 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
               </div>
             )}
 
-            {step === 1 && (
+            {step === 1 && <CustomerPricingAgent service={service} onQuote={setPricingSummary} />}
+
+            {step === 5 && (
               <div>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E1B1C]">Tell us what you want to achieve.</h2>
                 <p className="mt-2 text-sm text-[#6c6263]">Use your own words. For example, describe what you want powered, where you need cameras, or the internet problem you want solved.</p>
@@ -196,6 +199,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                   {[
                     ['Service', service],
                     ['What you need', details],
+                    ['Sizing / estimate', pricingSummary || 'To be confirmed by HYNOVA'],
                     ['Location', `${town}, ${county}`],
                     ['Name', name],
                     ['Phone', phone],
