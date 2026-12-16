@@ -52,6 +52,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [currentView]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('payment') !== 'return' || !params.get('reference')) return;
+    setActiveRole('customer');
+    setCurrentView('customer-portal');
+  }, []);
+
   const handleNavigate = (view: AppView) => {
     if (view === 'privacy') {
       setPrivacyTermsType('privacy');
