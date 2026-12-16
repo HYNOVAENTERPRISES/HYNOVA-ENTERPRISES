@@ -1,0 +1,93 @@
+import React, { useMemo, useState } from 'react';
+
+type Props = { service: string; onQuote: (summary: string) => void };
+const VAT = 0.16;
+const money = (n: number) => new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(n);
+const cctv: Record<string, Record<number, number>> = {
+  analog: {4:29000,6:44500,8:52000,10:67000,12:74500,14:86000,16:106500},
+  analogColor: {4:33000,6:50500,8:60000,10:77000,12:86500,14:100000,16:122500},
+  ip2: {4:76880,6:87320,8:97260,10:107700,12:117640,14:133080,16:156020},
+  ip4: {4:88480,6:104720,8:120460,10:136700,12:152440,14:173680,16:202420},
+  ipColor: {4:97680,6:118520,8:138860,10:159700,12:180040,14:205880,16:239220}
+};
+const packageNames: Record<string,string> = { analog:'Analog Smart Hybrid Light', analogColor:'Analog ColorVu with audio', ip2:'IP 2MP', ip4:'IP 4MP Smart', ipColor:'IP 4MP ColorVu' };
+
+export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
+  const [kind,setKind]=useState(''); const [count,setCount]=useState(8); const [property,setProperty]=useState('Home / bungalow');
+  const [coil,setCoil]=useState('730'); const [perimeter,setPerimeter]=useState('combined');
+  const [intercom,setIntercom]=useState('home'); const [units,setUnits]=useState(10);
+  const [solar,setSolar]=useState('home'); const [difficult,setDifficult]=useState(false);
+  const [transport,setTransport]=useState(false);
+  const result=useMemo(()=>{
+    let label='',base=0,notes:string[]=[];
+    if(service==='CCTV & security'){
+      if(kind==='cctv'){
+        const key=property==='Home / bungalow'?'analog': 'ip4';
+        const actualKey=key==='analog'?(kind==='cctv'?'analog':'analog'):key;
+        base=cctv[actualKey][count]||0; label=`${count}-camera ${packageNames[actualKey]} package`;
+        notes.push('Includes equipment, cabling, installation and labour as stated in the HYNOVA package guide.');
+        if(difficult){base+=count*500;notes.push('Difficult-site allowance: KES 500 per camera.');}
+        if(count===16 && (actualKey==='ip4'||actualKey==='ip2'||actualKey==='ipColor')) notes.push('4TB storage included in the 16-camera tier.');
+      } else if(kind==='razor'||kind==='fence'||kind==='combined'){
+        const plot=property==='50 by 100 plot'?1:0;
+        const table:any={razor:[[31500,38500,49000],[42000,52000,67000]],fence:[[82000],[95000]],combined:[[113500,120500,131000],[137000,147000,162000]]};
+        base=table[kind][plot][kind==='fence'?0:['450','730','900'].indexOf(coil)];
+        label=kind==='razor'?'Razor wire only':kind==='fence'?'Electric fence only':'Razor wire and electric fence';
+        notes.push('Perimeter pricing is subject to site survey; brackets, supports and binding wire for razor-only installations are quoted after survey.');
+      } else { label='CCTV and security assessment'; notes.push('Choose a CCTV or perimeter option to calculate a published package price.'); }
+    } else if(service==='Gates & access control' && kind==='intercom'){
+      const prices:any={home:21000,office:27000,apartment:82000,multi:221500,institution:97500};
+      base=intercom==='multi'?66500+15500*units:prices[intercom]; label=`Video intercom — ${intercom==='multi'?units+' apartment units':intercom}`;
+      notes.push('Electric gate locks are quoted separately. Apartment shared equipment plus KES 15,500 per unit, up to 15 units.');
+    } else if(service==='Solar & backup power'){
+      const prices:any={essential:35000,home:331000,large:378000};
+      base=prices[solar]||0; label=`Solar power — ${solar==='essential'?'Essential backup':solar}`;
+      notes.push('Includes equipment and labour; transport is quoted separately. Final system size is confirmed after appliance/load assessment.');
+    } else if(service==='Other'){
+      label='Specialist service assessment'; notes.push('For remote specialist work, internal labour baseline is KES 2,500/hour. Final fixed project price depends on scope, margin and third-party costs; request a tailored quote.');
+    } else {
+      label='Manual technical assessment'; notes.push('The attached approved schedule does not provide a fixed customer package for this request. HYNOVA will price the stated scope without adding unrelated services.');
+    }
+    const transportCost=transport?1000:0;
+    const subtotal=base+transportCost;
+    const vat=Math.round(subtotal*VAT);
+    const total=subtotal+vat;
+    return {label,base,transportCost,subtotal,vat,total,notes};
+  },[service,kind,count,property,coil,perimeter,intercom,units,solar,difficult,transport]);
+  const supported = (service==='CCTV & security' && ['cctv','razor','fence','combined'].includes(kind)) || (service==='Gates & access control' && kind==='intercom') || (service==='Solar & backup power' && Boolean(solar));
+  React.useEffect(()=>{ if(supported && result.base>0) onQuote([`Preliminary sizing/quote: ${result.label}`,`Subtotal excl. VAT: ${money(result.subtotal)}`,`VAT (16%): ${money(result.vat)}`,`Indicative total incl. VAT: ${money(result.total)}`,...result.notes].join(' | ')); else onQuote(''); },[supported,result,onQuote]);
+  return <div className="mt-6 rounded-2xl border border-[#e8e2e2] bg-[#fbf9f9] p-4 sm:p-5">
+    <h3 className="text-base font-extrabold text-[#1E1B1C]">HYNOVA sizing & price guide</h3>
+    <p className="mt-1 text-xs text-[#716769]">Answer the questions for the service you selected. Prices use the attached HYNOVA schedule; final scope is confirmed by survey.</p>
+    {service==='CCTV & security' && <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <label className="text-xs font-semibold">What do you need?
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose</option><option value="cctv">CCTV cameras</option><option value="razor">Razor wire</option><option value="fence">Electric fence</option><option value="combined">Both perimeter systems</option></select></label>
+      {kind==='cctv' && <><label className="text-xs font-semibold">Property
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property} onChange={e=>setProperty(e.target.value)}><option>Home / bungalow</option><option>Apartment / office / institution</option></select></label>
+        <label className="text-xs font-semibold">Number of cameras
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={count} onChange={e=>setCount(Number(e.target.value))}>{[4,6,8,10,12,14,16].map(n=><option key={n} value={n}>{n} cameras</option>)}</select></label>
+        <label className="text-xs font-semibold">Camera package
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property==='Home / bungalow'?'analog':'ip4'} disabled><option value="analog">Analog Smart Hybrid Light</option><option value="ip4">IP 4MP Smart</option></select></label>
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={difficult} onChange={e=>setDifficult(e.target.checked)}/> Difficult site (high walls, long cable runs or concealed wiring)</label></>}
+      {(kind==='razor'||kind==='fence'||kind==='combined') && <><label className="text-xs font-semibold">Plot size
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={property} onChange={e=>setProperty(e.target.value)}><option>40 by 60 plot</option><option>50 by 100 plot</option></select></label>
+        {kind!=='fence' && <label className="text-xs font-semibold">Razor coil size
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={coil} onChange={e=>setCoil(e.target.value)}><option value="450">450mm</option><option value="730">730mm</option><option value="900">900mm</option></select></label>}</>}
+    </div>}
+    {service==='Gates & access control' && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Intercom type
+      <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={kind} onChange={e=>setKind(e.target.value)}><option value="">Choose</option><option value="intercom">Video intercom</option></select></label>
+      {kind==='intercom' && <><label className="text-xs font-semibold">Property package
+        <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={intercom} onChange={e=>setIntercom(e.target.value)}><option value="home">Single home — KES 21,000</option><option value="office">Office — KES 27,000</option><option value="apartment">Apartment gate — KES 82,000</option><option value="multi">Multi-unit apartment</option><option value="institution">Institution — KES 97,500</option></select></label>
+        {intercom==='multi' && <label className="text-xs font-semibold">Number of units (up to 15)<input className="mt-1 w-full rounded-lg border p-3 text-sm" type="number" min="1" max="15" value={units} onChange={e=>setUnits(Math.min(15,Math.max(1,Number(e.target.value)||1)))}/></label>}</>}
+    </div>}
+    {service==='Solar & backup power' && <label className="mt-4 block text-xs font-semibold">What best describes your need?
+      <select className="mt-1 w-full rounded-lg border p-3 text-sm" value={solar} onChange={e=>setSolar(e.target.value)}><option value="essential">Essential backup — KES 35,000</option><option value="home">Home — KES 331,000</option><option value="large">Large — KES 378,000</option></select></label>}
+    <label className="mt-4 flex items-center gap-2 text-xs"><input type="checkbox" checked={transport} onChange={e=>setTransport(e.target.checked)}/> Include standard KES 1,000 transport allowance (where applicable)</label>
+    <div className="mt-4 rounded-xl bg-white p-4">
+      <div className="text-xs font-bold text-[#716769]">{result.label || 'Select an option to see your estimate'}</div>
+      {result.base>0 ? <><div className="mt-3 flex justify-between text-sm"><span>Package / service</span><strong>{money(result.base)}</strong></div>{result.transportCost>0&&<div className="mt-1 flex justify-between text-sm"><span>Transport allowance</span><strong>{money(result.transportCost)}</strong></div>}<div className="mt-2 flex justify-between border-t pt-2 text-sm"><span>Subtotal before VAT</span><strong>{money(result.subtotal)}</strong></div><div className="mt-1 flex justify-between text-sm"><span>VAT (16%)</span><strong>{money(result.vat)}</strong></div><div className="mt-3 flex justify-between border-t pt-3 text-base font-black"><span>Estimated total incl. VAT</span><span className="text-[#A71920]">{money(result.total)}</span></div></>:<p className="mt-2 text-xs text-[#716769]">Select the relevant service option to calculate a price from the approved schedule.</p>}
+      {result.notes.map((n,i)=><p key={i} className="mt-2 text-xs text-[#716769]">{n}</p>)}
+      <p className="mt-3 text-[11px] text-[#817678]">Indicative estimate only. The PDF states that a site survey confirms the final price; transport, monitors, trunking, civil works and unlisted items may be additional. VAT is calculated at the workbook's standard 16% rate and must be confirmed on the formal tax invoice.</p>
+    </div>
+  </div>;
+};
