@@ -6,6 +6,7 @@ export const GOOGLE_BUSINESS_PROFILE = {
 } as const;
 export const SERVICE_CATEGORIES = [
   { id:'cctv', label:'CCTV installation', group:'Security systems' },
+  { id:'intruder-alarm', label:'Intruder alarm installation', group:'Security systems' },
   { id:'electric-fence', label:'Electric fencing', group:'Perimeter security' },
   { id:'razor-wire', label:'Razor wire installation', group:'Perimeter security' },
   { id:'gate-automation', label:'Automatic gate installation', group:'Access systems' },
