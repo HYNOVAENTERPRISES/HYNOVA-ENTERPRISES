@@ -23,7 +23,7 @@ const constantTimeEqual = (left: string, right: string): boolean => {
   return diff === 0;
 };
 
-const hmacSha512Hex = async (secret: string, message: string): Promise<string> => {
+const hmacSha512Hex = async (secret: string, message: Uint8Array): Promise<string> => {
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
@@ -31,12 +31,12 @@ const hmacSha512Hex = async (secret: string, message: string): Promise<string> =
     false,
     ['sign']
   );
-  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  const signature = await crypto.subtle.sign('HMAC', key, message);
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
 
 export const verifyPaystackWebhookSignature = async (
-  rawBody: string,
+  rawBody: ArrayBuffer | Uint8Array,
   header: string | null,
   secret: string,
   nowSeconds = Math.floor(Date.now() / 1000)
@@ -57,6 +57,11 @@ export const verifyPaystackWebhookSignature = async (
     }
   }
   if (timestamp === null || !signatures.length || Math.abs(nowSeconds - Number(timestamp)) > 300) return false;
-  const expected = await hmacSha512Hex(secret, `${timestamp}.${rawBody}`);
+  const bodyBytes = rawBody instanceof ArrayBuffer ? new Uint8Array(rawBody) : rawBody;
+  const prefix = new TextEncoder().encode(`${timestamp}.`);
+  const signedMessage = new Uint8Array(prefix.length + bodyBytes.length);
+  signedMessage.set(prefix);
+  signedMessage.set(bodyBytes, prefix.length);
+  const expected = await hmacSha512Hex(secret, signedMessage);
   return signatures.some((signature) => /^[a-f0-9]{128}$/.test(signature) && constantTimeEqual(signature, expected));
 };
