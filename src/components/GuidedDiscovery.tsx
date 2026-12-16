@@ -179,7 +179,8 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                   {phone && !validPhone && <span className="mt-1 block text-xs font-normal text-rose-700">Enter a valid Kenyan mobile number, e.g. 0712 345 678.</span>}
                 </label>
                 <label className="mt-4 block text-sm font-semibold text-[#332d2e]">Email address (required)
-                  <input value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} type="email" required autoComplete="email" placeholder="you@example.com" className={`${inputClass} mt-2`} />\n                  {email && !validEmail && <span className="mt-1 block text-xs font-normal text-rose-700">Enter a valid email address. We will send you a copy of this enquiry.</span>}
+                  <input value={email} onChange={(e) => setEmail(e.target.value)} maxLength={160} type="email" required autoComplete="email" placeholder="you@example.com" className={`${inputClass} mt-2`} />
+                  {email && !validEmail && <span className="mt-1 block text-xs font-normal text-rose-700">Enter a valid email address. We will send you a copy of this enquiry.</span>}
                 </label>
                 <label className="mt-5 flex items-start gap-3 text-xs leading-relaxed text-[#665b5d]">
                   <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#C01E25]" />
