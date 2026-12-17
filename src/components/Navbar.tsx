@@ -87,7 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     },
     { label: 'How It Works', view: 'how-it-works' },
     { label: 'About', view: 'about' },
-    { label: 'Join HYTECH', view: 'technician-apply' },
+    { label: 'Join HYNOVA', view: 'technician-apply' },
     { label: 'Contact', view: 'contact', action: handleContactClick },
   ];
 
