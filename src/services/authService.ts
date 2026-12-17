@@ -98,6 +98,10 @@ export const sendCustomerPasswordReset = async (email: string) => {
   await sendPasswordResetEmail(auth, email.trim());
 };
 
+export const resendCustomerVerificationEmail = async (user: User) => {
+  await sendEmailVerification(user);
+};
+
 export const refreshCurrentFirebaseUser = async () => {
   const user = auth.currentUser;
   if (!user) return null;
