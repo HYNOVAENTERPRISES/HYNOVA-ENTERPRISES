@@ -21,7 +21,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate }) => {
             <p className="mt-6 max-w-xl text-base leading-relaxed text-[#5C4D50] sm:text-lg">From CCTV installations to electrical work and property maintenance, HYNOVA connects you with vetted technical professionals and makes getting work done easier.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <button onClick={() => onNavigate('ai-recommendation')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#C01E25] px-6 py-3 text-sm font-extrabold text-white transition hover:bg-[#a1181e]">GET A QUOTE <ArrowRight className="h-4 w-4" /></button>
-              <button onClick={() => onNavigate('solutions')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#DB7D81]/60 bg-white px-6 py-3 text-sm font-bold text-[#1E1B1C] transition hover:bg-[#F0C9CB]/30">EXPLORE OUR SOLUTIONS</button>
+              <button onClick={() => onNavigate('solutions')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#DB7D81]/60 bg-white px-6 py-3 text-sm font-bold text-[#1E1B1C] transition hover:bg-[#F0C9CB]/30">EXPLORE OUR SERVICES</button>
             </div>
             <div className="mt-9 flex flex-wrap gap-x-6 gap-y-3">
               {benefits.map((benefit) => <span key={benefit} className="inline-flex items-center gap-2 text-sm font-semibold text-[#332d2e]"><CheckCircle2 className="h-4 w-4 text-[#C01E25]" />{benefit}</span>)}
