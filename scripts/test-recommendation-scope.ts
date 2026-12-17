@@ -76,3 +76,6 @@ assert.ok(!pricingUi.includes('base=networkDrops*1500'), 'Network labour-only ra
 assert.ok(!pricingUi.includes('perimeterFeet-200'), 'Perimeter pricing must not linearly extrapolate unsupported plot sizes');
 const pricingPolicy = readFileSync(new URL('../src/data/hynovaPricingPolicy.ts', import.meta.url), 'utf8');
 assert.ok(!pricingPolicy.includes('15,000') && !pricingPolicy.includes('negotiationFloor'), 'Internal GBP negotiation floor must not be shipped in the public pricing module');
+
+assert.ok(pricingUi.includes('Upgrade recorder storage from 1TB to 4TB (+KES 13,000 before VAT)'), 'CCTV storage upgrade must be an explicit optional selection');
+assert.ok(pricingUi.includes("useState(false)") && pricingUi.includes('checked={upgradeStorage}'), 'CCTV storage upgrade must not be preselected');
