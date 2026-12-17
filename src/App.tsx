@@ -10,6 +10,7 @@ import { PortalLoginModal } from './components/PortalLoginModal';
 import { PrivacyTermsModal } from './components/PrivacyTermsModal';
 
 // Dedicated Views & Portals
+import { HomeView } from './components/HomeView';
 import { SolutionsView } from './components/SolutionsView';
 import { HowItWorksView } from './components/HowItWorksView';
 import { AboutView } from './components/AboutView';
@@ -91,7 +92,7 @@ export default function App() {
       {/* Main View Router */}
       <main className="flex-grow">
         {currentView === 'home' && (
-          <GuidedDiscovery initialCounty={selectedCounty} />
+          <HomeView onNavigate={handleNavigate} />
         )}
 
         {/* DEDICATED PUBLIC VIEWS */}

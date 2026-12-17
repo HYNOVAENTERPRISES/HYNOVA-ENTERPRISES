@@ -76,19 +76,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   // Customer-facing public navigation items
-  const navItems: { label: string; view: AppView; action?: () => void; badge?: string }[] = [
+  const navItems: { label: string; view: AppView }[] = [
     { label: 'Solutions', view: 'solutions' },
-    { label: 'Get a Quote', view: 'ai-recommendation' },
-    { 
-      label: 'Site Survey', 
-      view: 'home', 
-      action: onOpenSiteSurveyModal ? onOpenSiteSurveyModal : () => onNavigate('ai-recommendation'),
-      badge: 'Maps Pinned'
-    },
     { label: 'How It Works', view: 'how-it-works' },
     { label: 'About', view: 'about' },
     { label: 'Join HYNOVA', view: 'technician-apply' },
-    { label: 'Contact', view: 'contact', action: handleContactClick },
+    { label: 'Get a Quote', view: 'ai-recommendation' },
   ];
 
   const handleNavigateAndClose = (view: AppView) => {
