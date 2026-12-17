@@ -421,7 +421,7 @@ const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): Uint8Array =>
     String(workflow.requested_service || ''),
     '',
     'APPROVED SCOPE',
-    ...String(workflow.project_scope || '').match(/.{1,88}(?:\\s|$)/g) || [String(workflow.project_scope || '')],
+    ...String(workflow.project_scope || '').match(/.{1,88}(?:\s|$)/g) || [String(workflow.project_scope || '')],
     '',
     `Equipment and materials: KES ${Number(workflow.hardware_subtotal_kes || 0).toLocaleString('en-KE')}`,
     `Labour and installation: KES ${Number(workflow.labour_kes || 0).toLocaleString('en-KE')}`,
@@ -445,7 +445,7 @@ const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): Uint8Array =>
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${new TextEncoder().encode(stream).length} >>\\nstream\\n${stream}\\nendstream`
+    `<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}\nendstream`
   ];
   let pdf = '%PDF-1.4\n';
   const offsets = [0];
