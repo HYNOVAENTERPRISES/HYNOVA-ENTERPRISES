@@ -33,8 +33,8 @@ Use the public guided customer journey to submit this fictitious enquiry:
 - Name: HYNOVA Preview Test Customer
 - Phone: a reserved/test-only number controlled by the operator
 - Email: a test mailbox controlled by the operator
-- Service: Google Business Profile setup
-- Request: "Preview-only test. Set up a Google Business Profile for a fictitious business in Westlands. Confirm the business details with the customer before publishing."
+- Service: CCTV installation
+- Request: "Preview-only test. Install the published 4-camera analog Smart Hybrid Light CCTV package at a fictitious small office in Westlands. Confirm camera locations and cable routes during the site survey."
 - County: Nairobi
 - Town: Westlands
 
@@ -47,7 +47,7 @@ Submit a separate fictitious HYNOVA Technician Application using a test identity
 In **HYNOVA Central Command → Quotes & Project Workflow**:
 
 1. Select the test enquiry and run **Preliminary scope check**. Confirm it returns `survey_required` and does not invent a bill of materials, quantities, or a price.
-2. Enter the verified test scope. For this fictitious test, use equipment/materials KES 0 and labour/service KES 20,000. The test quote should show VAT KES 3,200 and total KES 23,200. This mirrors the approved HYNOVA GBP list price, but the test business itself is fictitious.
+2. Enter the verified test scope. For this fictitious test, select the published 4-camera analog Smart Hybrid Light package: KES 29,000 before VAT. Enter KES 29,000 as the package/equipment subtotal and KES 0 as additional labour because the published CCTV package already includes cabling, installation and labour. The test quote should show VAT KES 4,640 and total KES 33,640. Do not add the CCTV per-camera labour guide a second time.
 3. Prepare the quotation, generate and inspect the PDF, then select **Approve & issue quote**.
 4. Open the customer quote link in a separate private browser session and accept it. Confirm the workflow changes to `CUSTOMER_ACCEPTED` and that the linked quote record changes to Accepted.
 5. Assign the newly onboarded test technician as HYNOVA Professional with 4 approved hours. At the current configured KES 650/hour and 25% platform fee (KES 750 minimum), expected technician payout is KES 2,600 and HYNOVA platform fee is KES 750.
