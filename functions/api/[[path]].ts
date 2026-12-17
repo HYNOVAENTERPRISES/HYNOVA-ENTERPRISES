@@ -623,6 +623,65 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   }
 
 
+  const pricingSettingsPath = path === '/api/operations/technician-pricing-settings';
+  if ((method === 'GET' || method === 'PUT') && pricingSettingsPath) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Pricing configuration is restricted to authorized HYNOVA administrators.' }, 403);
+    }
+    if (method === 'GET') {
+      const settings = await env.DB.prepare('SELECT associate_hourly_kes, professional_hourly_kes, specialist_hourly_kes, platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first();
+      return settings ? json({ success: true, settings }) : json({ success: false, error: 'Compensation settings are not initialized. Apply migration 0005.' }, 503);
+    }
+    const values = [body.associateHourlyKes, body.professionalHourlyKes, body.specialistHourlyKes, body.platformMarkupBps, body.minimumPlatformFeeKes];
+    if (values.some(v => !Number.isInteger(v) || Number(v) < 0) || Number(body.platformMarkupBps) > 10000
+      || Number(body.associateHourlyKes) > 100000 || Number(body.professionalHourlyKes) > 100000 || Number(body.specialistHourlyKes) > 100000
+      || Number(body.minimumPlatformFeeKes) > 1000000) return json({ success: false, error: 'Enter valid non-negative whole-number pricing settings.' }, 400);
+    await env.DB.prepare(`UPDATE technician_compensation_settings SET associate_hourly_kes = ?, professional_hourly_kes = ?, specialist_hourly_kes = ?, platform_markup_bps = ?, minimum_platform_fee_kes = ?, updated_at = ?, updated_by = ? WHERE settings_id = 1`)
+      .bind(...values, new Date().toISOString(), auth.user.user_id).run();
+    return json({ success: true });
+  }
+
+  if (method === 'POST' && path === '/api/operations/technician-calculations') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Technician pricing is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const projectRef = typeof body.projectRef === 'string' ? body.projectRef.trim() : '';
+    const customerRef = typeof body.customerRef === 'string' ? body.customerRef.trim() : '';
+    const service = typeof body.serviceCategory === 'string' ? body.serviceCategory.trim() : '';
+    const description = typeof body.projectDescription === 'string' ? body.projectDescription.trim() : '';
+    const technician = typeof body.technicianName === 'string' ? body.technicianName.trim() : '';
+    const level = typeof body.technicianLevel === 'string' ? body.technicianLevel : '';
+    const settings = await env.DB.prepare('SELECT associate_hourly_kes, professional_hourly_kes, specialist_hourly_kes, platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first<any>();
+    if (!settings) return json({ success: false, error: 'Apply migration 0005 before saving calculations.' }, 503);
+    const rateByLevel: Record<string,number> = {ASSOCIATE:settings.associate_hourly_kes,PROFESSIONAL:settings.professional_hourly_kes,SPECIALIST:settings.specialist_hourly_kes};
+    const rate = body.hourlyRateOverride === undefined ? rateByLevel[level] : Number(body.hourlyRateOverride);
+    const hours = Number(body.approvedHours), extra = Number(body.additionalApprovedHours || 0);
+    const transport = Number(body.transportKes || 0), materials = Number(body.materialsKes || 0), equipment = Number(body.equipmentKes || 0);
+    const other = Number(body.otherExpensesKes || 0), tax = Number(body.taxAmountKes || 0);
+    if (!projectRef || projectRef.length > 100 || !service || service.length > 120 || !description || description.length > 2000
+      || !technician || technician.length > 160 || !(level in rateByLevel) || !Number.isFinite(rate) || rate < 0 || rate > 100000
+      || !Number.isFinite(hours) || hours <= 0 || hours > 1000 || !Number.isFinite(extra) || extra < 0 || extra > 1000
+      || [transport,materials,equipment,other,tax].some(v => !Number.isFinite(v) || v < 0 || v > 100000000)
+      || (body.hourlyRateOverride !== undefined && (typeof body.overrideReason !== 'string' || body.overrideReason.trim().length < 5))) {
+      return json({ success: false, error: 'Check project details, approved hours, compensation level and expense amounts. Rate overrides require a reason.' }, 400);
+    }
+    const labour = Math.round(rate * (hours + extra));
+    const fee = Math.max(Math.round(labour * settings.platform_markup_bps / 10000), settings.minimum_platform_fee_kes);
+    const customerTotal = labour + fee + transport + materials + equipment + other + tax;
+    const id = `tcalc_${randomHex(16)}`, now = new Date().toISOString();
+    await env.DB.prepare(`INSERT INTO technician_project_calculations
+      (calculation_id, project_ref, customer_ref, service_category, project_description, technician_name, technician_level, hourly_rate_kes, approved_hours, additional_approved_hours, technician_labour_kes, platform_fee_kes, transport_kes, materials_kes, equipment_kes, other_expenses_kes, tax_amount_kes, customer_total_kes, technician_payout_kes, platform_revenue_kes, created_by, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, projectRef, customerRef || null, service, description, technician, level, rate, hours, extra, labour, fee, transport, materials, equipment, other, tax, customerTotal, labour, fee, auth.user.user_id, now).run();
+    return json({ success: true, calculation: { calculationId:id, projectRef, technicianLevel:level, hourlyRateKes:rate, approvedHours:hours, additionalApprovedHours:extra, technicianLabourKes:labour, platformFeeKes:fee, transportKes:transport, materialsKes:materials, equipmentKes:equipment, otherExpensesKes:other, taxAmountKes:tax, customerTotalKes:customerTotal, technicianPayoutKes:labour, platformRevenueKes:fee } }, 201);
+  }
+
   if (method === 'POST' && path === '/api/technician-applications') {
     const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
     if (honeypot) return json({ success: true, applicationRef: 'received' });
