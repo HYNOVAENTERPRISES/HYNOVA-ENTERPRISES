@@ -891,8 +891,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const technicianId = createRecordId('HYN-TECH');
     const technician = {technicianId,applicationRef,fullName:application.full_name,phone:application.phone,email:application.email,baseCounty:application.county,town:application.town,specialties:JSON.parse(application.specialties_json||'[]'),status:'Active',availability:'Available',onboardedAt:new Date().toISOString()};
     await saveTenantRecord(env,auth.tenantId,env.PLATFORM_ORGANIZATION_ID || auth.tenantId,'technicians',technicianId,technician);
-    await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,workflow_id,'TECHNICIAN_ONBOARDED',?,?,? FROM project_workflows WHERE 1=0")
-      .bind(`evt_${randomHex(16)}`,auth.user.user_id,'{}',new Date().toISOString()).run();
     return json({success:true,technician},201);
   }
 
