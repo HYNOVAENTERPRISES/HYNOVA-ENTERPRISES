@@ -92,6 +92,11 @@ export const signInWithCustomerEmail = async (email: string, password: string) =
   return result.user;
 };
 
+const accountActionSettings = (route: '/login' | '/register') => ({
+  url: new URL(route, window.location.origin).toString(),
+  handleCodeInApp: false
+});
+
 export const createCustomerEmailAccount = async (
   email: string,
   password: string,
@@ -99,16 +104,16 @@ export const createCustomerEmailAccount = async (
 ) => {
   const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
   await updateProfile(result.user, { displayName: displayName.trim() });
-  await sendEmailVerification(result.user);
+  await sendEmailVerification(result.user, accountActionSettings('/register'));
   return result.user;
 };
 
 export const sendCustomerPasswordReset = async (email: string) => {
-  await sendPasswordResetEmail(auth, email.trim());
+  await sendPasswordResetEmail(auth, email.trim(), accountActionSettings('/login'));
 };
 
 export const resendCustomerVerificationEmail = async (user: User) => {
-  await sendEmailVerification(user);
+  await sendEmailVerification(user, accountActionSettings('/register'));
 };
 
 export const refreshCurrentFirebaseUser = async () => {
