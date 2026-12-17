@@ -1,7 +1,7 @@
 /** HYNOVA customer and internal pricing policy. Internal costs are never displayed to customers. */
 export const HYNOVA_VAT_RATE = 0.16;
 export const GOOGLE_BUSINESS_PROFILE = {
-  listPrice: 20000, negotiationFloor: 15000, perkAllowed: true,
+  listPrice: 20000,
   note: 'KES 20,000 standard one-off customer price before VAT.'
 } as const;
 export const SERVICE_CATEGORIES = [
