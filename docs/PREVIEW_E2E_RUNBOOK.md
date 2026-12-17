@@ -9,7 +9,7 @@
 
 ## 1. Deploy the correct commit to Preview
 
-Deploy branch `feature/customer-journey-rebuild`, commit `500af78d8de03f9ca1d8205967627e9466a49a9e` or a later CI-passing commit from that branch.
+Deploy branch `feature/customer-journey-rebuild`, commit `36965377a737b95ea7e9aa25a4a4c5faa87b8a27` (CI run #166 passed all 12 checks). If the branch advances, use the newer commit only after its own CI run passes.
 
 After deployment, record the Pages deployment ID, URL, commit SHA, and the Preview D1 binding target. Confirm that the binding named `DB` points to `hynova-enterprises-preview`, not Production.
 
