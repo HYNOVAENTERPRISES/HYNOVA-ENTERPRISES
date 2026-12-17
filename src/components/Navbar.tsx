@@ -76,7 +76,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   // Customer-facing public navigation items
-  const navItems: { label: string; view: AppView }[] = [
+  const navItems: { label: string; view: AppView; badge?: string }[] = [
     { label: 'Solutions', view: 'solutions' },
     { label: 'How It Works', view: 'how-it-works' },
     { label: 'About', view: 'about' },
