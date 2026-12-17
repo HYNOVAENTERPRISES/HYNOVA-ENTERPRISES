@@ -31,9 +31,24 @@ export default function App() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
   const [privacyTermsType, setPrivacyTermsType] = useState<'privacy' | 'terms' | null>(null);
 
-  // Scroll to top on view change
+  // Scroll to top and keep metadata aligned with the active public journey.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentView]);
+
+  useEffect(() => {
+    const metadata: Partial<Record<AppView, { title: string; description: string }>> = {
+      home: { title: 'HYNOVA | Property Technical Services in Kenya', description: 'Explore technical services for homes and businesses in Kenya. Request a quote or connect with the HYNOVA technician network.' },
+      solutions: { title: 'Property Technical Solutions | HYNOVA Kenya', description: 'Explore CCTV, electrical, networking, access control, solar and property maintenance services for homes and businesses.' },
+      'how-it-works': { title: 'How HYNOVA Works | Request Technical Services', description: 'Learn how to request property technical services, review a quotation, confirm your booking and coordinate the work with HYNOVA.' },
+      about: { title: 'About HYNOVA | Technical Services and Technician Network', description: 'Learn how HYNOVA connects property owners and businesses with skilled technical professionals through clear scopes and coordinated service.' },
+      'technician-apply': { title: 'Join the HYNOVA Technician Network | Apply in Kenya', description: 'Apply to join the HYNOVA technician network. Share your trade skills, experience, service locations and availability.' },
+      contact: { title: 'Contact HYNOVA | Property Technical Services Kenya', description: 'Talk to HYNOVA about technical services for your home, property or business, or request a quotation.' }
+    };
+    const page = metadata[currentView] || { title: 'HYNOVA Enterprises | Property Technical Services in Kenya', description: 'HYNOVA connects property owners and businesses with skilled technical professionals.' };
+    document.title = page.title;
+    const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (description) description.content = page.description;
   }, [currentView]);
 
   useEffect(() => {
@@ -132,7 +147,7 @@ export default function App() {
           />
         )}
 
-        {currentView === 'technician-apply' && <TechnicianApplication />}
+        {currentView === 'technician-apply' && <TechnicianApplication onNavigate={handleNavigate} />}
 
         {currentView === 'technician-portal' && (
           <TechnicianPortal />
