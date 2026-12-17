@@ -25,6 +25,7 @@ import {
   signInWithCustomerEmail,
   createCustomerEmailAccount,
   sendCustomerPasswordReset,
+  resendCustomerVerificationEmail,
   refreshCurrentFirebaseUser
 } from '../services/authService';
 import { getApiUrl } from '../services/apiConfig';
@@ -195,7 +196,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
       const user = await refreshCurrentFirebaseUser();
       if (!user) throw new Error('Please sign in with your Google or email account first.');
       if (!user.emailVerified) {
-        await (await import('firebase/auth')).sendEmailVerification(user);
+        await resendCustomerVerificationEmail(user);
         throw new Error('Please verify your email using the link we just sent, then select Complete customer registration again.');
       }
       await completeCustomerRegistration(await user.getIdToken(true), regFullName || user.displayName || '', regPhone);
@@ -215,7 +216,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
       const current = await refreshCurrentFirebaseUser();
       if (current && current.email?.toLowerCase() === regEmail.trim().toLowerCase()) {
         if (!current.emailVerified) {
-          await (await import('firebase/auth')).sendEmailVerification(current);
+          await resendCustomerVerificationEmail(current);
           setCanCompleteRegistration(true);
           setCustomerAuthMessage('Verify your email using the link we sent. Return here and select Complete customer registration.');
           return;
@@ -353,10 +354,10 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                 <span>HYNOVA Customer Portal</span>
               </div>
               <h2 className="text-xl font-black text-[#1E1B1C]">
-                Sign in with Google
+                Access your HYNOVA account
               </h2>
               <p className="text-xs text-[#5C4D50]">
-                Google authentication for HYNOVA accounts
+                Customer login, registration and secure account access
               </p>
             </div>
           )}
