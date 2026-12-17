@@ -99,4 +99,37 @@ if (!authApi.includes("['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTI
   throw new Error('Backend operations endpoints are missing their staff-role authorization check.');
 }
 
-console.log('Approved HYNOVA public-page content, technician journey, navigation and authentication boundary regression checks passed.');
+
+const authService = read('src/services/authService.ts');
+for (const [name, source, value] of [
+  ['Customer registration uses existing Firebase identity', loginModal, 'createCustomerEmailAccount'],
+  ['Google customer registration uses the customer endpoint', loginModal, '/api/auth/customer/register'],
+  ['Customer email/password login', authService, 'signInWithEmailAndPassword'],
+  ['Customer email verification', authService, 'sendEmailVerification'],
+  ['Customer password recovery', authService, 'sendPasswordResetEmail'],
+  ['Customer account creation requires verified email', authApi, 'claims.email_verified !== true'],
+  ['Customer registration assigns the server-side customer role', authApi, "'CUSTOMER'"],
+  ['Customer registration creates a customer tenant', authApi, "tenant_type, name, status, created_at"],
+  ['Customer registration creates a server session', authApi, 'createSession(env, user.user_id, membership.tenant_id)'],
+  ['Customer registration validates phone ownership', authApi, 'That phone number is already linked to another account.'],
+  ['Registration cannot choose its own role', authApi, "VALUES (?, ?, 'CUSTOMER', 'active', ?)"],
+  ['Technician applicants are sent to the dedicated application', loginModal, "onNavigate?.('technician-apply')"],
+]) {
+  if (!source.includes(value)) throw new Error('Customer registration and role policy regression: ' + name);
+}
+const technicianApplyHandler = loginModal.slice(
+  loginModal.indexOf('const handleTechApplySubmit'),
+  loginModal.indexOf('// Supplier access is invitation-controlled')
+);
+if (technicianApplyHandler.includes("onSelectPortal('technician-portal'")) {
+  throw new Error('A technician application must never grant technician portal access.');
+}
+const supplierApplyHandler = loginModal.slice(
+  loginModal.indexOf('const handleSupApplySubmit'),
+  loginModal.indexOf('return (')
+);
+if (supplierApplyHandler.includes("onSelectPortal('supplier-portal'")) {
+  throw new Error('A supplier application must never grant supplier portal access.');
+}
+
+console.log('Approved HYNOVA public-page content, technician journey, navigation, customer registration and authentication boundary regression checks passed.');
