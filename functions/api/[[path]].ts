@@ -874,6 +874,28 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({evidenceCount:safeEvidence.length}),now).run();
     return json({success:true,status:'AWAITING_CUSTOMER_CONFIRMATION',customerCompletionUrl:`${new URL(request.url).origin}/c/${completionToken}`});
   }
+
+  const technicianOnboardMatch = path.match(new RegExp("^/api/operations/technician-applications/([^/]+)/onboard$"));
+  if (method === 'POST' && technicianOnboardMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) return json({success:false,error:'Technician onboarding is restricted to authorized HYNOVA operations staff.'},403);
+    const applicationRef = decodeURIComponent(technicianOnboardMatch[1]);
+    const application = await env.DB.prepare("SELECT application_ref,full_name,phone,email,county,town,specialties_json,status FROM technician_applications WHERE application_ref=?").bind(applicationRef).first<any>();
+    if (!application) return json({success:false,error:'HYNOVA Technician Application not found.'},404);
+    if (application.status !== 'APPROVED') return json({success:false,error:'Approve the technician application before onboarding.'},409);
+    const existingRows = await env.DB.prepare("SELECT record_id,data_json FROM tenant_records WHERE collection='technicians' AND organization_id=?").bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
+    const existing = existingRows.results.find((row:any)=>{try{return JSON.parse(row.data_json).applicationRef===applicationRef;}catch{return false;}});
+    if (existing) return json({success:true,technician:JSON.parse(existing.data_json),alreadyOnboarded:true});
+    const technicianId = createRecordId('HYN-TECH');
+    const technician = {technicianId,applicationRef,fullName:application.full_name,phone:application.phone,email:application.email,baseCounty:application.county,town:application.town,specialties:JSON.parse(application.specialties_json||'[]'),status:'Active',availability:'Available',onboardedAt:new Date().toISOString()};
+    await saveTenantRecord(env,auth.tenantId,env.PLATFORM_ORGANIZATION_ID || auth.tenantId,'technicians',technicianId,technician);
+    await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,workflow_id,'TECHNICIAN_ONBOARDED',?,?,? FROM project_workflows WHERE 1=0")
+      .bind(`evt_${randomHex(16)}`,auth.user.user_id,'{}',new Date().toISOString()).run();
+    return json({success:true,technician},201);
+  }
+
   if (method === 'POST' && path === '/api/technician-applications') {
     const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
     if (honeypot) return json({ success: true, applicationRef: 'received' });
