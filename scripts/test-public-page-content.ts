@@ -101,18 +101,26 @@ if (!authApi.includes("['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTI
 
 
 const authService = read('src/services/authService.ts');
+const viteConfig = read('vite.config.ts');
 for (const [name, source, value] of [
   ['Customer registration uses existing Firebase identity', loginModal, 'createCustomerEmailAccount'],
   ['Google customer registration uses the customer endpoint', loginModal, '/api/auth/customer/register'],
   ['Customer email/password login', authService, 'signInWithEmailAndPassword'],
   ['Customer email verification', authService, 'sendEmailVerification'],
   ['Customer password recovery', authService, 'sendPasswordResetEmail'],
+  ['Preview Firebase project must be isolated', viteConfig, 'Preview builds require an isolated Firebase project.'],
+  ['Preview build checks all Firebase client variables', viteConfig, 'missingPreviewFirebaseKeys'],
+
   ['Customer account creation requires verified email', authApi, 'claims.email_verified !== true'],
   ['Customer registration assigns the server-side customer role', authApi, "'CUSTOMER'"],
   ['Customer registration creates a customer tenant', authApi, "tenant_type, name, status, created_at"],
   ['Customer registration creates a server session', authApi, 'createSession(env, user.user_id, membership.tenant_id)'],
   ['Customer registration validates phone ownership', authApi, 'That phone number is already linked to another account.'],
   ['Registration cannot choose its own role', authApi, "VALUES (?, ?, 'CUSTOMER', 'active', ?)"],
+  ['Technician invitation requires approved application', authApi, 'Technician access requires an approved HYNOVA technician application.'],
+  ['Technician onboarding checks application approval', authApi, "application.status !== 'APPROVED'"],
+  ['Manual technician creation cannot activate a technician', authApi, "status: 'Onboarding'"],
+
   ['Technician applicants are sent to the dedicated application', loginModal, "onNavigate?.('technician-apply')"],
   ['Direct login URL opens account access', app, "path === '/login'"],
   ['Direct registration URL opens account access', app, "path === '/register'"],
