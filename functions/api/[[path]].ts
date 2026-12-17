@@ -708,7 +708,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'Complete the required fields, select at least one skill, and accept the privacy and professional commitments.' }, 400);
     }
     const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
-    const ipHash = await sha256(`hynova-hytech-application:${ip}`);
+    const ipHash = await sha256(`hynova-technician-application:${ip}`);
     const nowMs = Date.now(), windowStart = nowMs - 60 * 60 * 1000;
     await env.DB.prepare(`INSERT INTO public_lead_rate_limits (ip_hash, window_started_at, request_count)
       VALUES (?, ?, 1) ON CONFLICT(ip_hash) DO UPDATE SET
@@ -719,8 +719,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(ipHash).first<{request_count:number}>();
     if ((rate?.request_count || 0) > 3) return json({ success: false, error: 'Application limit reached. Please try again later.' }, 429);
     const now = new Date().toISOString();
-    const applicationId = `hta_${randomHex(16)}`;
-    const applicationRef = `HYT-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
+    const applicationId = `hna_${randomHex(16)}`;
+    const applicationRef = `HYN-TECH-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
     const safe = {
       preferredName: typeof body.preferredName === 'string' ? body.preferredName.slice(0,120) : '',
       whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.slice(0,24) : '',
@@ -754,9 +754,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
       try {
         const mail = await fetch('https://api.resend.com/emails', {method:'POST',
-          headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`hytech-application-${applicationRef}`},
-          body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[env.BUSINESS_NOTIFICATION_EMAIL],subject:`New HYTECH application: ${applicationRef}`,
-            text:`A new HYNOVA HYTECH application has been submitted.\\nReference: ${applicationRef}\\nApplicant: ${fullName}\\nEmail: ${email}\\nCounty: ${county}\\nTown: ${town}\\nStatus: PENDING REVIEW. Sign in to the HYNOVA Operations Portal to review the application.`})});
+          headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`hynova-technician-application-${applicationRef}`},
+          body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[env.BUSINESS_NOTIFICATION_EMAIL],subject:`New HYNOVA Technician Application: ${applicationRef}`,
+            text:`A new HYNOVA Technician Application has been submitted.\\nReference: ${applicationRef}\\nApplicant: ${fullName}\\nEmail: ${email}\\nCounty: ${county}\\nTown: ${town}\\nStatus: PENDING REVIEW. Sign in to the HYNOVA Operations Portal to review the application.`})});
         notificationStatus = mail.ok ? 'sent' : 'failed';
         await env.DB.prepare('UPDATE technician_applications SET notification_status = ?, notification_error = ?, updated_at = ? WHERE application_ref = ?')
           .bind(notificationStatus, mail.ok ? null : `Email provider returned HTTP ${mail.status}.`, new Date().toISOString(), applicationRef).run();
@@ -1204,7 +1204,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!fullName || !phone || !baseCounty) return json({ success: false, error: 'Name, phone number, and base county are required.' }, 400);
     const technician = {
       ...body,
-      technicianId: createRecordId('HYTECH'),
+      technicianId: createRecordId('HYN-TECH'),
       fullName, phone, baseCounty,
       status: typeof body.status === 'string' && ['Active', 'Inactive', 'Onboarding'].includes(body.status) ? body.status : 'Onboarding',
       availability: 'Unavailable'
