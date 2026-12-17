@@ -61,3 +61,7 @@ CREATE TABLE technician_project_calculations (
   created_at TEXT NOT NULL
 );
 CREATE INDEX idx_technician_calculations_project ON technician_project_calculations(project_ref, created_at DESC);
+
+ALTER TABLE technician_project_calculations ADD COLUMN rate_override_reason TEXT;
+ALTER TABLE technician_project_calculations ADD COLUMN additional_hours_reason TEXT;
+ALTER TABLE technician_project_calculations ADD COLUMN customer_variation_approved INTEGER NOT NULL DEFAULT 0 CHECK (customer_variation_approved IN (0,1));
