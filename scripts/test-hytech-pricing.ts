@@ -9,5 +9,4 @@ const cases=[
  {name:'Reimbursements excluded from markup',input:{hourlyRateKes:650,approvedHours:8,platformMarkupBps:2500,minimumPlatformFeeKes:750,transportKes:800,materialsKes:500},expected:{technicianLabourKes:5200,platformFeeKes:1300,customerTotalKes:7800}}
 ];
 for(const test of cases){const result=calculateTechnicianProjectPricing(test.input);for(const [key,value] of Object.entries(test.expected)){if((result as any)[key]!==value)throw new Error(test.name+' '+key+': expected '+value+', got '+(result as any)[key]);}}
-let rejected=false;try{calculateTechnicianProjectPricing({hourlyRateKes:650,approvedHours:8,additionalApprovedHours:2,customerVariationApproved:false,platformMarkupBps:2500,minimumPlatformFeeKes:750});}catch{rejected=false;}
 console.log('HYTECH pricing checks passed: '+cases.length+' cases.');
