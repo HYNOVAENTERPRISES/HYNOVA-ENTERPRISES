@@ -1,5 +1,5 @@
 import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
-import { calculateTechnicianProjectPricing } from '../shared/hytech-pricing';
+import { calculateTechnicianProjectPricing } from '../shared/hynova-technician-pricing';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
