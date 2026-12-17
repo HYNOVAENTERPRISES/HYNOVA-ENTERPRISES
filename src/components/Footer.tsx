@@ -96,10 +96,17 @@ export const Footer: React.FC<FooterProps> = ({
             </button>
 
             <button
+              onClick={() => onNavigate('technician-apply')}
+              className="hover:text-[#C01E25] transition-colors cursor-pointer"
+            >
+              Join HYNOVA
+            </button>
+
+            <button
               onClick={handleContactClick}
               className="hover:text-[#C01E25] transition-colors cursor-pointer"
             >
-              Contact
+              Request a Quote
             </button>
 
             <button
