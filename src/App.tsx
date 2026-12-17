@@ -25,6 +25,7 @@ import { AIAgentOSView } from './components/AIAgentOSView';
 export default function App() {
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [activeRole, setActiveRole] = useState<UserRole>('customer');
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [selectedCounty, setSelectedCounty] = useState<string>('Nairobi County');
 
   // Modals
@@ -58,6 +59,21 @@ export default function App() {
     setCurrentView('customer-portal');
   }, []);
 
+  const dashboardForRole = (role: UserRole): AppView => {
+    if (role === 'technician') return 'technician-portal';
+    if (role === 'admin' || role === 'superadmin') return 'admin-portal';
+    if (role === 'staff') return 'staff-portal';
+    if (role === 'supplier') return 'supplier-portal';
+    if (role === 'partner') return 'partner-portal';
+    if (role === 'ai-service') return 'agent-os';
+    return 'customer-portal';
+  };
+
+  const protectedViews: AppView[] = [
+    'customer-portal', 'technician-portal', 'supplier-portal',
+    'partner-portal', 'staff-portal', 'admin-portal', 'agent-os'
+  ];
+
   const handleNavigate = (view: AppView) => {
     if (view === 'privacy') {
       setPrivacyTermsType('privacy');
@@ -67,12 +83,22 @@ export default function App() {
       setPrivacyTermsType('terms');
       return;
     }
+    if (protectedViews.includes(view)) {
+      if (!isAuthenticated) {
+        setIsLoginModalOpen(true);
+        return;
+      }
+      const allowedDashboard = dashboardForRole(activeRole);
+      setCurrentView(view === allowedDashboard ? view : allowedDashboard);
+      return;
+    }
     setCurrentView(view);
   };
 
   const handleSelectPortalFromLogin = (view: AppView, role: UserRole) => {
     setActiveRole(role);
-    setCurrentView(view);
+    setIsAuthenticated(true);
+    setCurrentView(dashboardForRole(role) === view ? view : dashboardForRole(role));
   };
 
   const handleSignOut = async () => {
@@ -88,6 +114,7 @@ export default function App() {
       // Continue cleanup on error
     }
     setActiveRole('customer');
+    setIsAuthenticated(false);
     setCurrentView('home');
   };
 
@@ -100,6 +127,8 @@ export default function App() {
         selectedCounty={selectedCounty}
         onSelectCounty={setSelectedCounty}
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
+        isAuthenticated={isAuthenticated}
+        authenticatedView={dashboardForRole(activeRole)}
         onOpenContactModal={() => handleNavigate('contact')}
       />
 
