@@ -27,6 +27,8 @@ jobs:
         run: npx tsx scripts/test-recommendation-scope.ts
       - name: HYNOVA technician pricing formula tests
         run: npx tsx scripts/test-hynova-technician-pricing.ts
+      - name: HYNOVA technician branding checks
+        run: npx tsx scripts/test-hynova-technician-branding.ts
       - name: Production readiness suite
         run: npx tsx scripts/verify-production-readiness.ts
         env:
