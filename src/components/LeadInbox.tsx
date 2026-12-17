@@ -13,6 +13,7 @@ type Lead = {
   town: string;
   follow_up_status: string;
   email_notification_status: string;
+  email_notification_error: string | null;
   created_at: string;
 };
 
@@ -118,6 +119,7 @@ export const LeadInbox: React.FC = () => {
                   <span className={`rounded-full px-3 py-1 font-semibold ${lead.email_notification_status === 'sent' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
                     Email: {lead.email_notification_status.replaceAll('_', ' ')}
                   </span>
+                  {lead.email_notification_error && <span className="basis-full text-xs text-amber-800">Notification detail: {lead.email_notification_error}</span>}
                   {lead.email_notification_status !== 'sent' && (
                     <button type="button" disabled={retryingLead === lead.lead_ref} onClick={() => void retryEmail(lead.lead_ref)}
                       className="rounded-full border border-[#e8e2e2] px-3 py-1 font-semibold text-[#554b4c] disabled:opacity-50">
