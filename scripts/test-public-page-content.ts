@@ -8,13 +8,14 @@ const how = read('src/components/HowItWorksView.tsx');
 const about = read('src/components/AboutView.tsx');
 const navbar = read('src/components/Navbar.tsx');
 const app = read('src/App.tsx');
+const technician = read('src/components/TechnicianApplication.tsx');
 
 const required: Array<[string, string, string]> = [
   ['Home headline', home, 'Your Property. Trusted Technicians. One Reliable Connection.'],
   ['Solutions headline', solutions, 'Technical Solutions for Every Property.'],
   ['About headline', about, 'Making Reliable Technical Services Easier to Access.'],
   ['Home CTA', home, 'GET A QUOTE'],
-  ['Home secondary CTA', home, 'EXPLORE OUR SOLUTIONS'],
+  ['Home secondary CTA', home, 'EXPLORE OUR SERVICES'],
   ['Home category', home, 'HYNOVA HOME'],
   ['Business category', home, 'HYNOVA BUSINESS'],
   ['Diaspora property section', solutions, 'Manage Your Property from Anywhere.'],
@@ -43,4 +44,28 @@ if (!navbar.includes("{ label: 'Solutions', view: 'solutions' }") ||
     !navbar.includes("{ label: 'Join HYNOVA', view: 'technician-apply' }")) {
   throw new Error('Required public navigation link is missing.');
 }
-console.log('Approved HYNOVA public-page content and navigation regression checks passed.');
+
+for (const [name, value] of [
+  ['Technician welcome headline', 'Join the HYNOVA Technician Network.'],
+  ['Progress indicator', 'role="progressbar"'],
+  ['Personal information step', 'Personal information'],
+  ['Location step', 'Where are you based?'],
+  ['Trade-specific expertise', 'tradeGroups'],
+  ['Conditional qualification fields', "selectedTrades.some(x=>x==='Electrical & solar')"],
+  ['Availability step', 'Availability and work preferences'],
+  ['Tools and equipment step', 'Tools and equipment'],
+  ['Review step', 'Review your application'],
+  ['Existing application endpoint', '/api/technician-applications'],
+  ['Existing application confirmation', 'PENDING REVIEW'],
+  ['Back navigation', 'const goBack='],
+  ['Forward navigation', 'const goNext='],
+  ['Learn how it works action', 'Learn how HYNOVA works'],
+]) if (!technician.includes(value)) throw new Error('Missing technician application journey feature: ' + name);
+if (!technician.includes('form.specialties.length===0') || !technician.includes('form.experienceSummary.trim().length<20')) {
+  throw new Error('Technician application required-field validation is incomplete.');
+}
+if (navbar.includes('Pin Location for Site Survey') || navbar.includes('mobile-header-ai-cta')) {
+  throw new Error('A dead or duplicate public navigation CTA remains.');
+}
+
+console.log('Approved HYNOVA public-page content, technician journey and navigation regression checks passed.');
