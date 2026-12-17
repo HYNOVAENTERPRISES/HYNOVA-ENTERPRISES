@@ -122,7 +122,7 @@ const AcceptedQuoteInvoices: React.FC = () => {
 
 
 export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
-  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI' | 'leads'>('leads');
+  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI' | 'leads' | 'hynova-technicians' | 'hynova-technician-pricing'>('leads');
 
   // Operating Agreement Section 9: Central Product Cost Database State
   const [products, setProducts] = useState<ProductCostItem[]>(() => ProductCostDatabaseService.getProducts());
