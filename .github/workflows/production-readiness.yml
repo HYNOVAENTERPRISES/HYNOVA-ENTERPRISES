@@ -25,7 +25,7 @@ jobs:
         run: python3 scripts/test_paystack_schema.py
       - name: Strict customer recommendation scope
         run: npx tsx scripts/test-recommendation-scope.ts
-      - name: Production readiness suite
+      - name: HYTECH pricing formula tests\n        run: npx tsx scripts/test-hytech-pricing.ts\n      - name: Production readiness suite
         run: npx tsx scripts/verify-production-readiness.ts
         env:
           NODE_ENV: test
