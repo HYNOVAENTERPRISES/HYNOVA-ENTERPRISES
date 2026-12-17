@@ -4,6 +4,11 @@ import {
   inMemoryPersistence,
   browserPopupRedirectResolver,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+  updateProfile,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
@@ -70,6 +75,34 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string;
   } finally {
     isSigningIn = false;
   }
+};
+
+
+export const signInWithCustomerEmail = async (email: string, password: string) => {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return result.user;
+};
+
+export const createCustomerEmailAccount = async (
+  email: string,
+  password: string,
+  displayName: string
+) => {
+  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  await updateProfile(result.user, { displayName: displayName.trim() });
+  await sendEmailVerification(result.user);
+  return result.user;
+};
+
+export const sendCustomerPasswordReset = async (email: string) => {
+  await sendPasswordResetEmail(auth, email.trim());
+};
+
+export const refreshCurrentFirebaseUser = async () => {
+  const user = auth.currentUser;
+  if (!user) return null;
+  await user.reload();
+  return auth.currentUser;
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
