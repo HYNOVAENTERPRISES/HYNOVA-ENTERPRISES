@@ -15,7 +15,8 @@ export type AppView =
   | 'terms'
   | 'security-architecture'
   | 'roadmap'
-  | 'agent-os'\n  | 'technician-apply';
+  | 'agent-os'
+  | 'technician-apply';
 
 export type UserRole = 
   | 'customer' 
