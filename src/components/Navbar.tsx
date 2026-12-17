@@ -9,7 +9,6 @@ import {
   ArrowRight, 
   FileSpreadsheet, 
   ChevronDown, 
-  MapPin, 
   ShieldCheck, 
   Layers, 
   Wrench, 
