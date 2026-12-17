@@ -623,6 +623,100 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   }
 
 
+  if (method === 'POST' && path === '/api/technician-applications') {
+    const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
+    if (honeypot) return json({ success: true, applicationRef: 'received' });
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const county = typeof body.county === 'string' ? body.county.trim() : '';
+    const town = typeof body.town === 'string' ? body.town.trim() : '';
+    const experience = Number(body.experienceYears);
+    const summary = typeof body.experienceSummary === 'string' ? body.experienceSummary.trim() : '';
+    const specialties = Array.isArray(body.specialties) ? body.specialties.filter((v): v is string => typeof v === 'string').slice(0, 30) : [];
+    if (!fullName || fullName.length > 120 || !/^((\\+?254)|0)?[17]\\d{8}$/.test(phone.replace(/[\\s-]/g, ''))
+      || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 160
+      || !county || county.length > 100 || !town || town.length > 120
+      || !Number.isInteger(experience) || experience < 0 || experience > 60
+      || summary.length < 20 || summary.length > 4000 || specialties.length === 0
+      || body.privacyConsent !== true || body.termsAccepted !== true) {
+      return json({ success: false, error: 'Complete the required fields, select at least one skill, and accept the privacy and professional commitments.' }, 400);
+    }
+    const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+    const ipHash = await sha256(`hynova-hytech-application:${ip}`);
+    const nowMs = Date.now(), windowStart = nowMs - 60 * 60 * 1000;
+    await env.DB.prepare(`INSERT INTO public_lead_rate_limits (ip_hash, window_started_at, request_count)
+      VALUES (?, ?, 1) ON CONFLICT(ip_hash) DO UPDATE SET
+      request_count = CASE WHEN window_started_at <= ? THEN 1 ELSE request_count + 1 END,
+      window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END`)
+      .bind(ipHash, nowMs, windowStart, windowStart, nowMs).run();
+    const rate = await env.DB.prepare('SELECT request_count FROM public_lead_rate_limits WHERE ip_hash = ?')
+      .bind(ipHash).first<{request_count:number}>();
+    if ((rate?.request_count || 0) > 3) return json({ success: false, error: 'Application limit reached. Please try again later.' }, 429);
+    const now = new Date().toISOString();
+    const applicationId = `hta_${randomHex(16)}`;
+    const applicationRef = `HYT-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
+    const safe = {
+      preferredName: typeof body.preferredName === 'string' ? body.preferredName.slice(0,120) : '',
+      whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.slice(0,24) : '',
+      workLocations: typeof body.workLocations === 'string' ? body.workLocations.slice(0,500) : '',
+      experienceYears: experience, specialties, otherSkills: typeof body.otherSkills === 'string' ? body.otherSkills.slice(0,1000) : '',
+      systemsKnowledge: typeof body.systemsKnowledge === 'string' ? body.systemsKnowledge.slice(0,3000) : '',
+      qualifications: typeof body.qualifications === 'string' ? body.qualifications.slice(0,3000) : '',
+      trainingInstitutions: typeof body.trainingInstitutions === 'string' ? body.trainingInstitutions.slice(0,1000) : '',
+      references: typeof body.references === 'string' ? body.references.slice(0,2000) : '',
+      experienceSummary: summary, availability: typeof body.availability === 'string' ? body.availability.slice(0,500) : '',
+      workingHours: typeof body.workingHours === 'string' ? body.workingHours.slice(0,200) : '',
+      engagement: typeof body.engagement === 'string' ? body.engagement.slice(0,40) : '',
+      emergency: body.emergency === true, travel: body.travel === true,
+      typicalCharge: typeof body.typicalCharge === 'string' ? body.typicalCharge.slice(0,200) : '',
+      chargeBasis: typeof body.chargeBasis === 'string' ? body.chargeBasis.slice(0,40) : '',
+      typicalHours: typeof body.typicalHours === 'string' ? body.typicalHours.slice(0,100) : '',
+      transport: typeof body.transport === 'string' ? body.transport.slice(0,200) : '',
+      materials: typeof body.materials === 'string' ? body.materials.slice(0,200) : '',
+      preferredHourlyRate: typeof body.preferredHourlyRate === 'string' ? body.preferredHourlyRate.slice(0,100) : '',
+      projectPayment: body.projectPayment === true,
+      paymentMethod: typeof body.paymentMethod === 'string' ? body.paymentMethod.slice(0,40) : '',
+      privacyConsent: true, termsAccepted: true
+    };
+    await env.DB.prepare(`INSERT INTO technician_applications
+      (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?)`)
+      .bind(applicationId, applicationRef, fullName, phone, email, county, town, JSON.stringify(specialties),
+        JSON.stringify(safe), now, now).run();
+    return json({ success: true, applicationRef, status: 'PENDING REVIEW' }, 201);
+  }
+
+  if (method === 'GET' && path === '/api/operations/technician-applications') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Technician application access is restricted to authorized HYNOVA operations staff.' }, 403);
+    }
+    const result = await env.DB.prepare(`SELECT application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, review_note, created_at, updated_at
+      FROM technician_applications ORDER BY created_at DESC LIMIT 200`).all();
+    return json({ success: true, applications: result.results.map((row: any) => ({...row, specialties: JSON.parse(row.specialties_json || '[]'), details: JSON.parse(row.application_json || '{}')})) });
+  }
+
+  const technicianReviewMatch = path.match(/^\\/api\\/operations\\/technician-applications\\/([^/]+)$/);
+  if (method === 'PATCH' && technicianReviewMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Technician application review is restricted to authorized HYNOVA operations staff.' }, 403);
+    }
+    const status = typeof body.status === 'string' ? body.status : '';
+    const allowed = ['PENDING REVIEW', 'UNDER VERIFICATION', 'APPROVED', 'REJECTED', 'INACTIVE'];
+    if (!allowed.includes(status)) return json({ success: false, error: 'Unsupported application status.' }, 400);
+    const ref = decodeURIComponent(technicianReviewMatch[1]);
+    const note = typeof body.reviewNote === 'string' ? body.reviewNote.trim().slice(0,1000) : '';
+    const updated = await env.DB.prepare('UPDATE technician_applications SET status = ?, review_note = ?, reviewed_by = ?, updated_at = ? WHERE application_ref = ?')
+      .bind(status, note || null, auth.user.user_id, new Date().toISOString(), ref).run();
+    return updated.meta.changes ? json({ success: true, applicationRef: ref, status }) : json({ success: false, error: 'Application not found.' }, 404);
+  }
+
   if (method === 'POST' && path === '/api/leads') {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
