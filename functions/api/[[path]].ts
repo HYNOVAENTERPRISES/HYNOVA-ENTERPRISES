@@ -745,11 +745,28 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       privacyConsent: true, termsAccepted: true
     };
     await env.DB.prepare(`INSERT INTO technician_applications
-      (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?)`)
+      (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at, notification_status, notification_error)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?, 'pending_configuration', ?)`)
       .bind(applicationId, applicationRef, fullName, phone, email, county, town, JSON.stringify(specialties),
-        JSON.stringify(safe), now, now).run();
-    return json({ success: true, applicationRef, status: 'PENDING REVIEW' }, 201);
+        JSON.stringify(safe), now, now,
+        (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) ? 'Email notification provider is not configured.' : null).run();
+    let notificationStatus = 'pending_configuration';
+    if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
+      try {
+        const mail = await fetch('https://api.resend.com/emails', {method:'POST',
+          headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`hytech-application-${applicationRef}`},
+          body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[env.BUSINESS_NOTIFICATION_EMAIL],subject:`New HYTECH application: ${applicationRef}`,
+            text:`A new HYNOVA HYTECH application has been submitted.\\nReference: ${applicationRef}\\nApplicant: ${fullName}\\nEmail: ${email}\\nCounty: ${county}\\nTown: ${town}\\nStatus: PENDING REVIEW. Sign in to the HYNOVA Operations Portal to review the application.`})});
+        notificationStatus = mail.ok ? 'sent' : 'failed';
+        await env.DB.prepare('UPDATE technician_applications SET notification_status = ?, notification_error = ?, updated_at = ? WHERE application_ref = ?')
+          .bind(notificationStatus, mail.ok ? null : `Email provider returned HTTP ${mail.status}.`, new Date().toISOString(), applicationRef).run();
+      } catch {
+        notificationStatus = 'failed';
+        await env.DB.prepare('UPDATE technician_applications SET notification_status = ?, notification_error = ?, updated_at = ? WHERE application_ref = ?')
+          .bind(notificationStatus, 'Email notification request failed.', new Date().toISOString(), applicationRef).run();
+      }
+    }
+    return json({ success: true, applicationRef, status: 'PENDING REVIEW', notificationStatus }, 201);
   }
 
   if (method === 'GET' && path === '/api/operations/technician-applications') {
