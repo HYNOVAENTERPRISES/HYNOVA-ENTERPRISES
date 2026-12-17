@@ -17,7 +17,16 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 
 // Reuse existing Firebase app instance if already initialized.
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+const configuredFirebase = {
+  ...firebaseConfig,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId
+};
+const app = getApps().length === 0 ? initializeApp(configuredFirebase) : getApp();
 export const auth = initializeAuth(app, {
   persistence: inMemoryPersistence,
   popupRedirectResolver: browserPopupRedirectResolver
