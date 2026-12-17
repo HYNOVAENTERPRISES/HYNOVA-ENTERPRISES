@@ -22,6 +22,9 @@ assert.equal(isAllowedProjectWorkflowTransition('QUOTE_DRAFT', 'CUSTOMER_ACCEPTE
 assert.equal(isAllowedProjectWorkflowTransition('IN_PROGRESS', 'COMPLETED'), false);
 assert.equal(isAllowedProjectWorkflowTransition('COMPLETED', 'IN_PROGRESS'), false);
 assert.deepEqual(getProjectWorkflowNextStatuses('UNKNOWN'), []);
+const quotePdfRoute = new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf))?$");
+assert.ok(quotePdfRoute.test('/api/operations/project-workflows/wf_test/quote.pdf'));
+assert.ok(quotePdfRoute.test('/api/operations/project-workflows/wf_test/approve'));
 
 const payout = calculateTechnicianProjectPricing({
   hourlyRateKes: 650,
