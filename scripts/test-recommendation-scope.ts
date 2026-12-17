@@ -79,3 +79,5 @@ assert.ok(!pricingPolicy.includes('15,000') && !pricingPolicy.includes('negotiat
 
 assert.ok(pricingUi.includes('Upgrade recorder storage from 1TB to 4TB (+KES 13,000 before VAT)'), 'CCTV storage upgrade must be an explicit optional selection');
 assert.ok(pricingUi.includes("useState(false)") && pricingUi.includes('checked={upgradeStorage}'), 'CCTV storage upgrade must not be preselected');
+
+assert.match(pricingUi, /transportApplicable=\['CCTV installation'.*'Structured network cabling'\]/, 'Transport allowance must be limited to on-site installation categories');
