@@ -1,5 +1,6 @@
 import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
 import { calculateTechnicianProjectPricing } from '../shared/hynova-technician-pricing';
+import { isAllowedProjectWorkflowTransition } from '../shared/project-workflow';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -775,7 +776,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const tokenHash = await sha256(decodeURIComponent(publicQuoteAcceptMatch[1]));
     const now = new Date().toISOString();
     const row = await env.DB.prepare(`SELECT workflow_id, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
-    if (!row || row.status !== 'QUOTE_APPROVED' || row.quote_token_expires_at < Date.now()) return json({ success: false, error: 'This quotation cannot be accepted. Ask HYNOVA for a current link.' }, 409);
+    if (!row || !isAllowedProjectWorkflowTransition(row.status, 'CUSTOMER_ACCEPTED') || row.quote_token_expires_at < Date.now()) return json({ success: false, error: 'This quotation cannot be accepted. Ask HYNOVA for a current link.' }, 409);
     const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'CUSTOMER_ACCEPTED', customer_accepted_at = ?, updated_at = ? WHERE workflow_id = ? AND status = 'QUOTE_APPROVED'`)
       .bind(now, now, row.workflow_id).run();
     if (!updated.meta.changes) return json({ success: false, error: 'This quotation has already been actioned.' }, 409);
@@ -789,7 +790,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const tokenHash = await sha256(decodeURIComponent(publicCompletionConfirmMatch[1]));
     const now = new Date().toISOString();
     const row = await env.DB.prepare(`SELECT workflow_id, status, completion_token_expires_at, hourly_rate_kes, approved_hours, technician_level FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
-    if (!row || row.status !== 'AWAITING_CUSTOMER_CONFIRMATION' || row.completion_token_expires_at < Date.now()) return json({ success: false, error: 'This completion confirmation link is invalid or expired.' }, 409);
+    if (!row || !isAllowedProjectWorkflowTransition(row.status, 'COMPLETED') || row.completion_token_expires_at < Date.now()) return json({ success: false, error: 'This completion confirmation link is invalid or expired.' }, 409);
     const settings = await env.DB.prepare('SELECT platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first<any>();
     if (!settings) return json({ success: false, error: 'Technician compensation settings are not initialized.' }, 503);
     const totals = calculateTechnicianProjectPricing({
@@ -900,7 +901,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
     if (action === 'approve') {
-      if (workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can be approved.'},409);
+      if (!isAllowedProjectWorkflowTransition(workflow.status, 'QUOTE_APPROVED')) return json({success:false,error:'Only a draft quotation can be approved.'},409);
       const quoteToken = randomHex(32), quoteTokenHash = await sha256(quoteToken), quoteExpiry = Date.now()+14*24*60*60*1000;
       await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_token_hash=?,quote_token_expires_at=?,quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND status='QUOTE_DRAFT'")
         .bind(quoteTokenHash,quoteExpiry,auth.user.user_id,now,now,id).run();
@@ -912,7 +913,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({success:true,status:'QUOTE_APPROVED',quoteRef:workflow.quote_ref,customerQuoteUrl:`${new URL(request.url).origin}/q/${quoteToken}`});
     }
     if (action === 'assign') {
-      if (workflow.status !== 'CUSTOMER_ACCEPTED') return json({success:false,error:'Customer acceptance is required before technician assignment.'},409);
+      if (!isAllowedProjectWorkflowTransition(workflow.status, 'TECHNICIAN_ASSIGNED')) return json({success:false,error:'Customer acceptance is required before technician assignment.'},409);
       const technicianRef = typeof body.technicianRef === 'string' ? body.technicianRef.trim() : '';
       const level = typeof body.technicianLevel === 'string' ? body.technicianLevel : '';
       const hours = Number(body.approvedHours);
@@ -931,7 +932,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({success:true,status:'TECHNICIAN_ASSIGNED',technicianName:tech.fullName,approvedHours:hours});
     }
     if (action === 'start') {
-      if (workflow.status !== 'TECHNICIAN_ASSIGNED') return json({success:false,error:'Assign a technician before starting work.'},409);
+      if (!isAllowedProjectWorkflowTransition(workflow.status, 'IN_PROGRESS')) return json({success:false,error:'Assign a technician before starting work.'},409);
       await env.DB.prepare("UPDATE project_workflows SET status='IN_PROGRESS',started_at=?,updated_at=? WHERE workflow_id=? AND status='TECHNICIAN_ASSIGNED'")
         .bind(now,now,id).run();
       await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'WORK_STARTED',?,'{}',?)")
@@ -941,7 +942,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const notes = typeof body.completionNotes === 'string' ? body.completionNotes.trim() : '';
     const evidence = Array.isArray(body.evidence) ? body.evidence : [];
     const safeEvidence = evidence.filter((item:any)=>item && ['photo','video','document'].includes(item.type) && typeof item.url==='string' && item.url.length<=1000 && /^https:\/\//i.test(item.url) && typeof item.description==='string').slice(0,12);
-    if (workflow.status !== 'IN_PROGRESS' || notes.length < 10 || safeEvidence.length < 1) return json({success:false,error:'Work must be in progress. Add completion notes and at least one HTTPS evidence link.'},409);
+    if (!isAllowedProjectWorkflowTransition(workflow.status, 'AWAITING_CUSTOMER_CONFIRMATION') || notes.length < 10 || safeEvidence.length < 1) return json({success:false,error:'Work must be in progress. Add completion notes and at least one HTTPS evidence link.'},409);
     const completionToken = randomHex(32), completionHash = await sha256(completionToken), expiry = Date.now()+14*24*60*60*1000;
     await env.DB.prepare("UPDATE project_workflows SET status='AWAITING_CUSTOMER_CONFIRMATION',completion_notes=?,evidence_json=?,completion_token_hash=?,completion_token_expires_at=?,updated_at=? WHERE workflow_id=? AND status='IN_PROGRESS'")
       .bind(notes,JSON.stringify(safeEvidence),completionHash,expiry,now,id).run();
