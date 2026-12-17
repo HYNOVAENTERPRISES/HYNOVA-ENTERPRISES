@@ -58,3 +58,21 @@ assert.ok(migrationSql.includes("'Structured network cabling'"), "D1 must accept
 assert.ok(migrationSql.includes("'Google Business Profile setup'"), "D1 must accept service Google Business Profile setup");
 assert.ok(migrationSql.includes("'Website design and development'"), "D1 must accept service Website design and development");
 assert.match(migrationSql, /'pending_configuration', 'sent', 'partial', 'failed'/, 'D1 must accept partial email delivery status.');
+
+
+const pricingUi = readFileSync(new URL('../src/components/CustomerPricingAgent.tsx', import.meta.url), 'utf8');
+for (const assumedDefault of [
+  'useState(8)', 'useState(4)', 'useState(2)', 'useState(12)', 'useState(10)',
+  "useState('Home / bungalow')", "useState('50 × 100 ft (commonly called an eighth)')"
+]) {
+  assert.ok(!pricingUi.includes(assumedDefault), `Customer sizing must not prefill assumed input: ${assumedDefault}`);
+}
+assert.match(pricingUi, /Property \/ environment: \\$\{property\}/, 'CCTV property/environment must be included in the saved quote summary');
+assert.match(pricingUi, /only the listed package quantities receive an automatic package price/i, 'CCTV package pricing must not extrapolate unpublished quantities');
+assert.match(pricingUi, /internal labour guide only—not a complete customer price/i, 'Labour-only biometric/network rates must not be represented as complete installed prices');
+assert.match(pricingUi, /60,000–150,000 installed/i, 'Gate sizing should present a market range rather than a fabricated fixed midpoint');
+assert.ok(!pricingUi.includes('base=doorCount*4500'), 'Biometric labour-only rate must not be used as the customer total');
+assert.ok(!pricingUi.includes('base=networkDrops*1500'), 'Network labour-only rate must not be used as the customer total');
+assert.ok(!pricingUi.includes('perimeterFeet-200'), 'Perimeter pricing must not linearly extrapolate unsupported plot sizes');
+const pricingPolicy = readFileSync(new URL('../src/data/hynovaPricingPolicy.ts', import.meta.url), 'utf8');
+assert.ok(!pricingPolicy.match(/note:.*15,000/), 'Internal GBP negotiation floor must not leak into customer-facing copy');
