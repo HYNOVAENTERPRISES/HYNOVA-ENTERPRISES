@@ -180,15 +180,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             </a>
 
             <button
-              id="mobile-header-ai-cta"
-              onClick={() => onNavigate('ai-recommendation')}
-              className="hidden sm:flex bg-[#C01E25] text-[#FFFFFF] font-extrabold text-xs px-3 py-2 rounded-xl items-center gap-1 shadow-xs cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Get a Quote</span>
-            </button>
-
-            <button
               id="mobile-menu-toggle"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className={`p-2 rounded-xl transition-colors cursor-pointer min-w-[44px] min-h-[44px] flex items-center justify-center ${
@@ -315,18 +306,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
 
-                  {onOpenSiteSurveyModal && (
-                    <button
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        onOpenSiteSurveyModal();
-                      }}
-                      className="w-full bg-white hover:bg-gray-50 text-gray-800 font-bold text-xs py-2 rounded-xl flex items-center justify-center gap-1.5 border border-gray-200 transition-colors cursor-pointer"
-                    >
-                      <MapPin className="w-3.5 h-3.5 text-[#C01E25]" />
-                      <span>Pin Location for Site Survey</span>
-                    </button>
-                  )}
                 </div>
               </div>
 
