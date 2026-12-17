@@ -100,6 +100,14 @@ if (!authApi.includes("['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTI
 }
 
 
+const worksheetRoute = authApi.slice(
+  authApi.indexOf("if (method === 'GET' && path === '/api/sheets/worksheets')"),
+  authApi.indexOf("if (method === 'POST' && path === '/api/sheets/customer/register')")
+);
+if (!worksheetRoute.includes("['OWNER', 'ADMIN', 'SALES', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE']") ||
+    worksheetRoute.includes("'TECHNICIAN'") || worksheetRoute.includes("'SUPPLIER'") || worksheetRoute.includes("'PARTNER'")) {
+  throw new Error('Technicians, suppliers and partners must not receive organization-wide worksheet data.');
+}
 const authService = read('src/services/authService.ts');
 const viteConfig = read('vite.config.ts');
 for (const [name, source, value] of [
