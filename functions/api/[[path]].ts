@@ -1325,9 +1325,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
-    const staffRoles = ['OWNER', 'ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'];
+    const operationsRoles = ['OWNER', 'ADMIN', 'SALES', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'];
     const customer = auth.role === 'CUSTOMER';
-    if (!customer && !staffRoles.includes(auth.role)) return json({ success: false, error: 'Your role cannot view operational records.' }, 403);
+    if (!customer && !operationsRoles.includes(auth.role)) {
+      return json({ success: false, error: 'Your role cannot view organization-wide operational records.' }, 403);
+    }
     const organizationId = customer ? null : auth.tenantId;
     const data: Record<string, unknown> = {
       customers: await readTenantRecords(env, auth.tenantId, organizationId, 'customers'),
