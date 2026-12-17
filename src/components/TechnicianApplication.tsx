@@ -22,7 +22,9 @@ const steps=['Welcome','Personal information','Location','Technical expertise','
 const inputClass='mt-1 w-full rounded-xl border border-[#DDD7D8] bg-white p-3 text-sm font-normal focus:border-[#C01E25] focus:outline-none focus:ring-2 focus:ring-[#C01E25]/15';
 const Field:React.FC<{label:string;children:React.ReactNode;hint?:string;required?:boolean}>=({label,children,hint,required})=><label className="block text-sm font-semibold text-[#1E1B1C]">{label}{required&&<span className="text-[#C01E25]"> *</span>}{children}{hint&&<span className="mt-1 block text-xs font-normal text-[#716669]">{hint}</span>}</label>;
 
-interface TechnicianApplicationProps { onNavigate?: (view: import('../types').AppView) => void; }\n\nexport const TechnicianApplication: React.FC<TechnicianApplicationProps> = ({ onNavigate }) => {
+interface TechnicianApplicationProps { onNavigate?: (view: import('../types').AppView) => void; }
+
+export const TechnicianApplication: React.FC<TechnicianApplicationProps> = ({ onNavigate }) => {
   const [form,setForm]=useState<FormState>(initialForm);
   const [step,setStep]=useState(0);
   const [busy,setBusy]=useState(false);
