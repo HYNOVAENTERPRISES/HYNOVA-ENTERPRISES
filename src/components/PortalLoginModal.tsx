@@ -34,12 +34,14 @@ interface PortalLoginModalProps {
   onClose: () => void;
   onSelectPortal: (view: AppView, role: UserRole) => void;
   currentRole?: UserRole;
+  onNavigate?: (view: AppView) => void;
 }
 
 export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   isOpen,
   onClose,
   onSelectPortal,
+  onNavigate,
 }) => {
   // Main view: 'customer' or 'enterprise'
   const [gatewayView, setGatewayView] = useState<'customer' | 'enterprise'>('customer');
@@ -306,26 +308,17 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     }
   };
 
-  // Handle Technician Application Submit
+  // Applications never grant portal access. Technician applications use the dedicated,
+  // backend-connected application journey; activation requires an administrator approval.
   const handleTechApplySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setTechAppliedSuccess(true);
-    setTimeout(() => {
-      setTechAppliedSuccess(false);
-      onSelectPortal('technician-portal', 'technician');
-      onClose();
-    }, 2000);
   };
 
-  // Handle Supplier Application Submit
+  // Supplier access is invitation-controlled; a public form cannot assign this role.
   const handleSupApplySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSupAppliedSuccess(true);
-    setTimeout(() => {
-      setSupAppliedSuccess(false);
-      onSelectPortal('supplier-portal', 'supplier');
-      onClose();
-    }, 2000);
   };
 
   return (
@@ -519,7 +512,14 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEnterpriseAction('apply')}
+                    onClick={() => {
+                      if (selectedEnterpriseRole === 'technician') {
+                        onNavigate?.('technician-apply');
+                        onClose();
+                        return;
+                      }
+                      setEnterpriseAction('apply');
+                    }}
                     className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
                       enterpriseAction === 'apply' ? 'bg-[#FFFFFF] text-[#C01E25]' : 'text-[#5C4D50]'
                     }`}
@@ -535,9 +535,9 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                 techAppliedSuccess ? (
                   <div className="p-6 rounded-2xl bg-[#F0C9CB]/30 border border-[#C01E25] text-center space-y-2">
                     <CheckCircle2 className="w-8 h-8 text-[#C01E25] mx-auto" />
-                    <h4 className="font-bold text-[#1E1B1C]">Application Submitted for Vetting</h4>
+                    <h4 className="font-bold text-[#1E1B1C]">Application Review Required</h4>
                     <p className="text-xs text-[#5C4D50]">
-                      National ID and certifications under verification. Logging you into the Technician Demo Sandbox...
+                      Your application must be reviewed and approved before technician account access is granted.
                     </p>
                   </div>
                 ) : (
