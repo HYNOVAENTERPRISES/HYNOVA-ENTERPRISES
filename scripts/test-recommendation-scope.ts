@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildPreliminaryAssessment } from '../functions/shared/recommendation-policy';
 
 const cases = [
@@ -43,3 +44,17 @@ for (const excluded of ['SEO and digital marketing','Plumbing and water tanks','
 }
 
 console.log('Strict customer-request recommendation policy checks passed.');
+
+const migrationSql = readFileSync(new URL('../migrations/0004_public_lead_enquiries.sql', import.meta.url), 'utf8');
+assert.ok(migrationSql.includes("'CCTV installation'"), "D1 must accept service CCTV installation");
+assert.ok(migrationSql.includes("'Intruder alarm installation'"), "D1 must accept service Intruder alarm installation");
+assert.ok(migrationSql.includes("'Electric fencing'"), "D1 must accept service Electric fencing");
+assert.ok(migrationSql.includes("'Razor wire installation'"), "D1 must accept service Razor wire installation");
+assert.ok(migrationSql.includes("'Automatic gate installation'"), "D1 must accept service Automatic gate installation");
+assert.ok(migrationSql.includes("'Biometric access control'"), "D1 must accept service Biometric access control");
+assert.ok(migrationSql.includes("'Video intercom installation'"), "D1 must accept service Video intercom installation");
+assert.ok(migrationSql.includes("'Solar and backup power systems'"), "D1 must accept service Solar and backup power systems");
+assert.ok(migrationSql.includes("'Structured network cabling'"), "D1 must accept service Structured network cabling");
+assert.ok(migrationSql.includes("'Google Business Profile setup'"), "D1 must accept service Google Business Profile setup");
+assert.ok(migrationSql.includes("'Website design and development'"), "D1 must accept service Website design and development");
+assert.match(migrationSql, /'pending_configuration', 'sent', 'partial', 'failed'/, 'D1 must accept partial email delivery status.');
