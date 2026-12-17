@@ -749,12 +749,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, calculation: { calculationId:id, projectRef, technicianLevel:level, hourlyRateKes:rate, approvedHours:hours, additionalApprovedHours:extra, technicianLabourKes:labour, platformFeeKes:fee, transportKes:transport, materialsKes:materials, equipmentKes:equipment, otherExpensesKes:other, taxAmountKes:tax, customerTotalKes:customerTotal, technicianPayoutKes:labour, platformRevenueKes:fee } }, 201);
   }
 
-
-  const publicQuoteMatch = path.match(/^\\/api\\/public\\/quotes\\/([^/]+)$/);
-  const publicQuoteAcceptMatch = path.match(/^\\/api\\/public\\/quotes\\/([^/]+)\\/accept$/);
-  const publicCompletionMatch = path.match(/^\\/api\\/public\\/completions\\/([^/]+)$/);
-  const publicCompletionConfirmMatch = path.match(/^\\/api\\/public\\/completions\\/([^/]+)\\/confirm$/);
-  const publicQuotePageMatch = path.match(/^\\/q\\/([^/]+)$/);
+  const publicQuoteMatch = path.match(/^\/api\/public\/quotes\/([^/]+)$/);
+  const publicQuoteAcceptMatch = path.match(/^\/api\/public\/quotes\/([^/]+)\/accept$/);
+  const publicCompletionMatch = path.match(/^\/api\/public\/completions\/([^/]+)$/);
+  const publicCompletionConfirmMatch = path.match(/^\/api\/public\/completions\/([^/]+)\/confirm$/);
+  const publicQuotePageMatch = path.match(/^\/q\/([^/]+)$/);
+  const publicCompletionPageMatch = path.match(/^\/c\/([^/]+)$/);
   const publicCompletionPageMatch = path.match(/^\\/c\\/([^/]+)$/);
 
   if ((method === 'GET' && publicQuoteMatch) || (method === 'GET' && publicCompletionMatch)) {
@@ -823,7 +823,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const evidenceHtml = evidence.map((item) => `<li><a href="${escapeHtml(item.url)}" rel="noopener noreferrer">${escapeHtml(item.description || item.type)}</a></li>`).join('');
     const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA completion confirmation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}li{margin:8px 0}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Completion confirmation — ${escapeHtml(completion.quote_ref)}</h2><p>Hello ${escapeHtml(completion.customer_name)},</p><p>Service: ${escapeHtml(completion.requested_service)}</p><h3>Technician completion notes</h3><p>${escapeHtml(completion.completion_notes)}</p><h3>Evidence supplied</h3><ul>${evidenceHtml}</ul><p>Please confirm only if the work has been completed to your satisfaction.</p><button id="confirm">Confirm completed work</button><p id="result" role="status"></p></main><script>document.getElementById('confirm').addEventListener('click',async()=>{const b=document.getElementById('confirm'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/completions/${encodeURIComponent(token)}/confirm',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not confirm completion');r.textContent='Thank you. HYNOVA has recorded your confirmation.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Confirm completed work'}})</script></body></html>`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
-  }
+  const workflowIdMatch = path.match(/^\/api\/operations\/project-workflows\/([^/]+)(?:\/(approve|assign|start|complete|quote\.pdf))?$/);
 
   const workflowIdMatch = path.match(/^\\/api\\/operations\\/project-workflows\\/([^/]+)(?:\\/(approve|assign|start|complete|quote\\.pdf))?$/);
   if (method === 'GET' && path === '/api/operations/project-workflows') {
