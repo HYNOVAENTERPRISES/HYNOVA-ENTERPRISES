@@ -55,8 +55,9 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('payment') !== 'return' || !params.get('reference')) return;
-    setActiveRole('customer');
-    setCurrentView('customer-portal');
+    // Payment return is not proof of identity. Require the existing login flow
+    // before opening the customer account and reconciling the payment.
+    setIsLoginModalOpen(true);
   }, []);
 
   const dashboardForRole = (role: UserRole): AppView => {
