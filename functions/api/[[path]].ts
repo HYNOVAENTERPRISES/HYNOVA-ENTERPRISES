@@ -779,6 +779,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'CUSTOMER_ACCEPTED', customer_accepted_at = ?, updated_at = ? WHERE workflow_id = ? AND status = 'QUOTE_APPROVED'`)
       .bind(now, now, row.workflow_id).run();
     if (!updated.meta.changes) return json({ success: false, error: 'This quotation has already been actioned.' }, 409);
+    await env.DB.prepare("UPDATE quotes SET status='Accepted' WHERE quote_ref=(SELECT quote_ref FROM project_workflows WHERE workflow_id=?)").bind(row.workflow_id).run();
     await env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at) VALUES (?, ?, 'CUSTOMER_ACCEPTED_QUOTE', NULL, '{}', ?)`)
       .bind(`evt_${randomHex(16)}`, row.workflow_id, now).run();
     return json({ success: true, status: 'CUSTOMER_ACCEPTED' });
@@ -864,6 +865,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await env.DB.prepare(`INSERT INTO project_workflows (workflow_id,lead_ref,quote_ref,organization_id,customer_name,customer_phone,customer_email,requested_service,customer_request,county,town,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,quote_token_hash,quote_token_expires_at,created_by,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'QUOTE_DRAFT',?,?,?,?,?)`)
       .bind(workflowId,leadRef,quoteRef,orgId,lead.customer_name,lead.customer_phone,lead.customer_email,lead.requested_service,lead.customer_request,lead.county,lead.town,scope,hardware,labour,vat,total,await sha256(token),tokenExpiry,auth.user.user_id,now,now).run();
+    const quoteRecord = { quoteRef, purchaserName: lead.customer_name, quoteDate: now.slice(0,10), salesRep: auth.user.display_name || auth.user.email || 'HYNOVA', projectScope: scope, validity: '14 Days', terms: 'Final scope is subject to site conditions and written approval.', hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Draft' };
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO quotes (quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,created_at,raw_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(quoteRef,auth.tenantId,orgId,auth.user.user_id,lead.customer_name,scope,hardware,labour,vat,total,'Draft',now,JSON.stringify(quoteRecord)),
+      env.DB.prepare(`INSERT INTO tenant_records (tenant_id,organization_id,collection,record_id,data_json,created_at,updated_at) VALUES (?,?, 'quotes', ?, ?, ?, ?)`)
+        .bind(auth.tenantId,orgId,quoteRef,JSON.stringify(quoteRecord),now,now)
+    ]);
     await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_DRAFTED',?,?,?)")
       .bind(`evt_${randomHex(16)}`,workflowId,auth.user.user_id,JSON.stringify({quoteRef,leadRef,hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,totalKes:total}),now).run();
     await env.DB.prepare("UPDATE lead_enquiries SET follow_up_status = 'Quote Prepared', updated_at = ? WHERE lead_ref = ? AND organization_id = ?")
@@ -886,20 +894,22 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const action = workflowIdMatch[2];
-    const rolesByAction:Record<string,string[]> = {approve:['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'],assign:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],start:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE','TECHNICIAN'],complete:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE','TECHNICIAN']};
+    const rolesByAction:Record<string,string[]> = {approve:['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'],assign:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],start:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],complete:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE']};
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !rolesByAction[action].includes(auth.role || ''))) return json({success:false,error:'You are not authorized to perform this project action.'},403);
     const id = decodeURIComponent(workflowIdMatch[1]), now = new Date().toISOString(), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
     if (action === 'approve') {
       if (workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can be approved.'},409);
-      await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND status='QUOTE_DRAFT'")
-        .bind(auth.user.user_id,now,now,id).run();
-      await env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE quote_ref=?").bind(workflow.quote_ref).run().catch(()=>undefined);
+      const quoteToken = randomHex(32), quoteTokenHash = await sha256(quoteToken), quoteExpiry = Date.now()+14*24*60*60*1000;
+      await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_token_hash=?,quote_token_expires_at=?,quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND status='QUOTE_DRAFT'")
+        .bind(quoteTokenHash,quoteExpiry,auth.user.user_id,now,now,id).run();
+      await env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE quote_ref=?").bind(workflow.quote_ref).run();
+      await env.DB.prepare("UPDATE tenant_records SET data_json=json_set(data_json,'$.status','Active Quote'),updated_at=? WHERE collection='quotes' AND record_id=? AND organization_id=?")
+        .bind(now,workflow.quote_ref,orgId).run();
       await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_APPROVED',?,?,?)")
         .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({quoteRef:workflow.quote_ref}),now).run();
-      const tokenRow = await env.DB.prepare('SELECT quote_token_hash FROM project_workflows WHERE workflow_id=?').bind(id).first<any>();
-      return json({success:true,status:'QUOTE_APPROVED',quoteRef:workflow.quote_ref,customerQuoteUrl:'Use the customer quotation link created when the draft was prepared.'});
+      return json({success:true,status:'QUOTE_APPROVED',quoteRef:workflow.quote_ref,customerQuoteUrl:`${new URL(request.url).origin}/q/${quoteToken}`});
     }
     if (action === 'assign') {
       if (workflow.status !== 'CUSTOMER_ACCEPTED') return json({success:false,error:'Customer acceptance is required before technician assignment.'},409);
