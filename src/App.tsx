@@ -101,7 +101,6 @@ export default function App() {
         onSelectCounty={setSelectedCounty}
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
         onOpenContactModal={() => handleNavigate('contact')}
-        onOpenSiteSurveyModal={() => handleNavigate('home')}
       />
 
       {/* Main View Router */}
