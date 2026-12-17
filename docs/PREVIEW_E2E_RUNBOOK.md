@@ -1,0 +1,79 @@
+# HYNOVA Preview end-to-end test runbook
+
+## Release boundary
+
+- Target only the Cloudflare Pages **Preview** environment and its D1 database `hynova-enterprises-preview`.
+- Do not merge PR #9, deploy Production, run Production migrations, change DNS, enable live Paystack, or transfer money.
+- Test customer and technician identities must be fictitious. Use a test-only mailbox/domain and test phone values that are not assigned to real people.
+- Preview D1 is authoritative. Do not use Google Sheets as the transaction store.
+
+## 1. Deploy the correct commit to Preview
+
+Deploy branch `feature/customer-journey-rebuild`, commit `500af78d8de03f9ca1d8205967627e9466a49a9e` or a later CI-passing commit from that branch.
+
+After deployment, record the Pages deployment ID, URL, commit SHA, and the Preview D1 binding target. Confirm that the binding named `DB` points to `hynova-enterprises-preview`, not Production.
+
+## 2. Verify and apply Preview migrations
+
+Use the Cloudflare D1 dashboard or the project's configured Wrangler workflow to inspect the Preview migration history. Migration 0001 and 0004 were previously confirmed applied. Migration 0005 and 0006 are pending.
+
+Apply in this order, to Preview only:
+
+1. `migrations/0005_hynova_technician_applications.sql`
+2. `migrations/0006_project_workflow.sql`
+
+Do not apply 0005 or 0006 to Production. Verify the migration history and the existence of `technician_applications`, `technician_compensation_settings`, `technician_project_calculations`, `project_workflows`, and `project_workflow_events` before testing.
+
+Confirm Preview runtime values exist: `FIREBASE_PROJECT_ID`, `PLATFORM_ADMIN_UIDS`, `PLATFORM_ORGANIZATION_ID`, and D1 binding `DB`. Gemini is optional for this deterministic scope check. Resend is not required for D1 persistence; if not configured, notification status must remain explicit and must not be reported as delivered.
+
+## 3. Prepare test-only records
+
+Use the public guided customer journey to submit this fictitious enquiry:
+
+- Name: HYNOVA Preview Test Customer
+- Phone: a reserved/test-only number controlled by the operator
+- Email: a test mailbox controlled by the operator
+- Service: Google Business Profile setup
+- Request: "Preview-only test. Set up a Google Business Profile for a fictitious business in Westlands. Confirm the business details with the customer before publishing."
+- County: Nairobi
+- Town: Westlands
+
+Record the generated `HYN-ENQ` reference. Verify the lead appears in the authenticated HYNOVA Website Enquiries inbox and is stored in Preview D1.
+
+Submit a separate fictitious HYNOVA Technician Application using a test identity and test contact details. Review its qualifications according to the normal test procedure, set it to APPROVED, then use **Create active technician record**. Verify the generated `HYN-TECH` ID appears in the active technician directory. Do not approve a real applicant merely to facilitate this test.
+
+## 4. Execute the transaction
+
+In **HYNOVA Central Command → Quotes & Project Workflow**:
+
+1. Select the test enquiry and run **Preliminary scope check**. Confirm it returns `survey_required` and does not invent a bill of materials, quantities, or a price.
+2. Enter the verified test scope. For this fictitious test, use equipment/materials KES 0 and labour/service KES 20,000. The test quote should show VAT KES 3,200 and total KES 23,200. This mirrors the approved HYNOVA GBP list price, but the test business itself is fictitious.
+3. Prepare the quotation, generate and inspect the PDF, then select **Approve & issue quote**.
+4. Open the customer quote link in a separate private browser session and accept it. Confirm the workflow changes to `CUSTOMER_ACCEPTED` and that the linked quote record changes to Accepted.
+5. Assign the newly onboarded test technician as HYNOVA Professional with 4 approved hours. At the current configured KES 650/hour and 25% platform fee (KES 750 minimum), expected technician payout is KES 2,600 and HYNOVA platform fee is KES 750.
+6. Mark work started. Submit completion notes and a test-only HTTPS evidence URL. The current implementation stores an evidence link; it does not upload files into private object storage or validate the linked file's contents.
+7. Open the customer completion link in the separate test browser and confirm completion.
+8. Verify the workflow becomes COMPLETED, payout status is `CALCULATED_PENDING_FINANCE`, technician payout is KES 2,600, and the HYNOVA platform fee is KES 750. Confirm the linked row exists in `technician_project_calculations` and the workflow event history records the lifecycle transitions.
+
+No Paystack transaction or technician funds transfer should occur during this test.
+
+## 5. Evidence required before declaring success
+
+Capture:
+- Preview deployment URL, deployment ID and commit SHA.
+- Preview migration history showing 0004, 0005 and 0006.
+- Test lead reference and technician reference.
+- Quote PDF and quote acceptance confirmation.
+- Operations board status at each stage.
+- Completion evidence link and customer confirmation.
+- Final D1 workflow row, event history and technician calculation row.
+- CI run URL and result.
+
+The transaction is successful only if every stage above is completed against the deployed Preview application and Preview D1. A passing CI run or local calculation test alone is not an end-to-end demonstration.
+
+## Known Preview verification boundaries
+
+- Real email delivery is not verified unless Resend is configured with an encrypted Preview secret, verified sender and test recipient.
+- Evidence currently consists of HTTPS links, not private R2 uploads. Configure and security-test private evidence storage before production use.
+- Technician payout is calculated and queued for Finance; this workflow does not make a payment.
+- Do not use Production data or real customer/technician identities in the demonstration.
