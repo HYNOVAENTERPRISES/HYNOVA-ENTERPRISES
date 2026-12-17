@@ -661,14 +661,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!settings) return json({ success: false, error: 'Apply migration 0005 before saving calculations.' }, 503);
     const rateByLevel: Record<string,number> = {ASSOCIATE:settings.associate_hourly_kes,PROFESSIONAL:settings.professional_hourly_kes,SPECIALIST:settings.specialist_hourly_kes};
     const rate = body.hourlyRateOverride === undefined ? rateByLevel[level] : Number(body.hourlyRateOverride);
-    const hours = Number(body.approvedHours), extra = Number(body.additionalApprovedHours || 0);
+    const hours = Number(body.approvedHours), extra = Number(body.additionalApprovedHours || 0);\n    const extraReason = typeof body.additionalHoursReason === 'string' ? body.additionalHoursReason.trim() : '';\n    const overrideReason = typeof body.overrideReason === 'string' ? body.overrideReason.trim() : '';\n    const variationApproved = body.customerVariationApproved === true;
     const transport = Number(body.transportKes || 0), materials = Number(body.materialsKes || 0), equipment = Number(body.equipmentKes || 0);
     const other = Number(body.otherExpensesKes || 0), tax = Number(body.taxAmountKes || 0);
     if (!projectRef || projectRef.length > 100 || !service || service.length > 120 || !description || description.length > 2000
       || !technician || technician.length > 160 || !(level in rateByLevel) || !Number.isFinite(rate) || rate < 0 || rate > 100000
       || !Number.isFinite(hours) || hours <= 0 || hours > 1000 || !Number.isFinite(extra) || extra < 0 || extra > 1000
       || [transport,materials,equipment,other,tax].some(v => !Number.isFinite(v) || v < 0 || v > 100000000)
-      || (body.hourlyRateOverride !== undefined && (typeof body.overrideReason !== 'string' || body.overrideReason.trim().length < 5))) {
+      || (body.hourlyRateOverride !== undefined && overrideReason.length < 5)\n      || (extra > 0 && (!variationApproved || extraReason.length < 5))) {
       return json({ success: false, error: 'Check project details, approved hours, compensation level and expense amounts. Rate overrides require a reason.' }, 400);
     }
     const labour = Math.round(rate * (hours + extra));
