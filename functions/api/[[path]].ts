@@ -793,6 +793,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const hardware = Number(body.hardwareSubtotalKes), labour = Number(body.labourKes);
     if (!leadRef || !scope || scope.length > 4000 || !Number.isSafeInteger(hardware) || hardware < 0 || !Number.isSafeInteger(labour) || labour < 0 || hardware + labour <= 0) return json({success:false,error:'Select an enquiry, enter the approved project scope and valid equipment/labour amounts.'},400);
     const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const tenantId = auth.tenantId || orgId;
+    if (!tenantId || !orgId) return json({success:false,error:'HYNOVA organization is not configured for this Preview.'},503);
     const lead = await env.DB.prepare('SELECT lead_ref, customer_name, customer_phone, customer_email, requested_service, customer_request, county, town FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?')
       .bind(leadRef,orgId).first<any>();
     if (!lead) return json({success:false,error:'Enquiry not found in the HYNOVA organization.'},404);
@@ -805,9 +807,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const quoteRecord = { quoteRef, purchaserName: lead.customer_name, quoteDate: now.slice(0,10), salesRep: auth.user.display_name || auth.user.email || 'HYNOVA', projectScope: scope, validity: '14 Days', terms: 'Final scope is subject to site conditions and written approval.', hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Draft' };
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO quotes (quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,created_at,raw_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .bind(quoteRef,auth.tenantId,orgId,auth.user.user_id,lead.customer_name,scope,hardware,labour,vat,total,'Draft',now,JSON.stringify(quoteRecord)),
+        .bind(quoteRef,tenantId,orgId,auth.user.user_id,lead.customer_name,scope,hardware,labour,vat,total,'Draft',now,JSON.stringify(quoteRecord)),
       env.DB.prepare(`INSERT INTO tenant_records (tenant_id,organization_id,collection,record_id,data_json,created_at,updated_at) VALUES (?,?, 'quotes', ?, ?, ?, ?)`)
-        .bind(auth.tenantId,orgId,quoteRef,JSON.stringify(quoteRecord),now,now)
+        .bind(tenantId,orgId,quoteRef,JSON.stringify(quoteRecord),now,now)
     ]);
     await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_DRAFTED',?,?,?)")
       .bind(`evt_${randomHex(16)}`,workflowId,auth.user.user_id,JSON.stringify({quoteRef,leadRef,hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,totalKes:total}),now).run();
