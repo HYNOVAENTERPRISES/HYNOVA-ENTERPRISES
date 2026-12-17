@@ -32,6 +32,43 @@ export default function App() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
   const [privacyTermsType, setPrivacyTermsType] = useState<'privacy' | 'terms' | null>(null);
 
+  const [loginMode, setLoginMode] = useState<'login' | 'register'>('login');
+
+  const openLoginModal = (mode: 'login' | 'register' = 'login') => {
+    setLoginMode(mode);
+    setIsLoginModalOpen(true);
+    const target = mode === 'register' ? '/register' : '/login';
+    if (window.location.pathname !== target) window.history.pushState({}, '', target);
+  };
+
+  const closeLoginModal = () => {
+    setIsLoginModalOpen(false);
+    if (['/login', '/register'].includes(window.location.pathname)) {
+      window.history.pushState({}, '', '/');
+    }
+  };
+
+  const handleAuthModeChange = (mode: 'login' | 'register') => {
+    setLoginMode(mode);
+    const target = mode === 'register' ? '/register' : '/login';
+    if (window.location.pathname !== target) window.history.pushState({}, '', target);
+  };
+
+  useEffect(() => {
+    const syncAccountRoute = () => {
+      const path = window.location.pathname.replace(/\\/+$/, '') || '/';
+      if (path === '/login' || path === '/register') {
+        setLoginMode(path === '/register' ? 'register' : 'login');
+        setIsLoginModalOpen(true);
+      } else {
+        setIsLoginModalOpen(false);
+      }
+    };
+    syncAccountRoute();
+    window.addEventListener('popstate', syncAccountRoute);
+    return () => window.removeEventListener('popstate', syncAccountRoute);
+  }, []);
+
   // Scroll to top and keep metadata aligned with the active public journey.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -57,7 +94,7 @@ export default function App() {
     if (params.get('payment') !== 'return' || !params.get('reference')) return;
     // Payment return is not proof of identity. Require the existing login flow
     // before opening the customer account and reconciling the payment.
-    setIsLoginModalOpen(true);
+    openLoginModal('login');
   }, []);
 
   const dashboardForRole = (role: UserRole): AppView => {
@@ -86,7 +123,7 @@ export default function App() {
     }
     if (protectedViews.includes(view)) {
       if (!isAuthenticated) {
-        setIsLoginModalOpen(true);
+        openLoginModal('login');
         return;
       }
       const allowedDashboard = dashboardForRole(activeRole);
@@ -127,7 +164,7 @@ export default function App() {
         onNavigate={handleNavigate}
         selectedCounty={selectedCounty}
         onSelectCounty={setSelectedCounty}
-        onOpenLoginModal={() => setIsLoginModalOpen(true)}
+        onOpenLoginModal={openLoginModal}
         isAuthenticated={isAuthenticated}
         authenticatedView={dashboardForRole(activeRole)}
         onOpenContactModal={() => handleNavigate('contact')}
@@ -215,10 +252,12 @@ export default function App() {
       {/* Single Customer Login & Enterprise Gateway Modal */}
       <PortalLoginModal
         isOpen={isLoginModalOpen}
-        onClose={() => setIsLoginModalOpen(false)}
+        onClose={closeLoginModal}
         onSelectPortal={handleSelectPortalFromLogin}
         currentRole={activeRole}
         onNavigate={handleNavigate}
+        initialMode={loginMode}
+        onAuthModeChange={handleAuthModeChange}
       />
 
       {/* Privacy Policy & Terms of Service Modal */}
