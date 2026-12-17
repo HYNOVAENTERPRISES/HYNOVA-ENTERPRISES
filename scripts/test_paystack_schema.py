@@ -1,4 +1,4 @@
-"""Run the production migrations against SQLite and verify payment constraints."""
+""""Run the production migrations against SQLite and verify payment constraints."""
 import sqlite3
 from pathlib import Path
 
@@ -90,7 +90,7 @@ db.execute(
         created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
     ("lead-test", "HYN-ENQ-2026-TEST", "hynova-platform", "Lead Test",
-     "0712345678", "Solar & backup power", "Backup power for lights and fridge",
+     "0712345678", "Solar and backup power systems", "Backup power for lights and fridge",
      "Nairobi County", "Ruaka", "2026-12-16T00:00:00Z", "2026-12-16T00:00:00Z"),
 )
 assert db.execute(
