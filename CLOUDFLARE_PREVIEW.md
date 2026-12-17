@@ -10,7 +10,7 @@ The Pages Functions and D1 binding use the same Google-only Firebase authenticat
 - Preview database: `hynova-enterprises-preview`
 - Schema: `migrations/0001_cloudflare_multitenancy.sql`
 
-The migration is already applied to preview. Do not rerun it against that database. Authorize the preview hostname in Firebase Authentication before testing Google sign-in.
+Migration 0001 is already applied to Preview. Do not rerun it. Migrations 0004, 0005 and 0006 are separate additive Preview migrations; verify the D1 migration history before applying each one and never apply them to Production as part of Preview testing. Authorize the preview hostname in Firebase Authentication before testing Google sign-in.
 
 ## Preview configuration
 
