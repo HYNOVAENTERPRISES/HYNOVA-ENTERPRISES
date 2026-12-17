@@ -56,7 +56,7 @@ export default function App() {
 
   useEffect(() => {
     const syncAccountRoute = () => {
-      const path = window.location.pathname.replace(/\\/+$/, '') || '/';
+      const path = window.location.pathname.replace(/\/+$/, '') || '/';
       if (path === '/login' || path === '/register') {
         setLoginMode(path === '/register' ? 'register' : 'login');
         setIsLoginModalOpen(true);
