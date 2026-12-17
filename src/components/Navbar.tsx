@@ -274,11 +274,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <button
                       key={item.label}
                       onClick={() => {
-                        if (item.action) {
-                          item.action();
-                        } else {
-                          onNavigate(item.view);
-                        }
+                        onNavigate(item.view);
                         setIsMenuOpen(false);
                       }}
                       className={`text-left p-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
@@ -399,11 +395,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     key={item.label}
                     onClick={() => {
-                      if (item.action) {
-                        item.action();
-                      } else {
-                        onNavigate(item.view);
-                      }
+                      onNavigate(item.view);
                       setIsMenuOpen(false);
                     }}
                     className={`w-full text-left px-4 py-3 rounded-xl font-bold text-sm transition-all min-h-[44px] flex items-center justify-between ${

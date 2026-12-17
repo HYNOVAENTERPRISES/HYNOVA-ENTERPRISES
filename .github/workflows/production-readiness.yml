@@ -29,6 +29,8 @@ jobs:
         run: npx tsx scripts/test-hynova-technician-pricing.ts
       - name: HYNOVA technician branding checks
         run: npx tsx scripts/test-hynova-technician-branding.ts
+      - name: Approved public page content regression checks
+        run: npx tsx scripts/test-public-page-content.ts
       - name: HYNOVA project workflow lifecycle tests
         run: npm run test:project-workflow
       - name: Production readiness suite
