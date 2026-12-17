@@ -75,4 +75,4 @@ assert.ok(!pricingUi.includes('base=doorCount*4500'), 'Biometric labour-only rat
 assert.ok(!pricingUi.includes('base=networkDrops*1500'), 'Network labour-only rate must not be used as the customer total');
 assert.ok(!pricingUi.includes('perimeterFeet-200'), 'Perimeter pricing must not linearly extrapolate unsupported plot sizes');
 const pricingPolicy = readFileSync(new URL('../src/data/hynovaPricingPolicy.ts', import.meta.url), 'utf8');
-assert.ok(!pricingPolicy.match(/note:.*15,000/), 'Internal GBP negotiation floor must not leak into customer-facing copy');
+assert.ok(!pricingPolicy.includes('15,000') && !pricingPolicy.includes('negotiationFloor'), 'Internal GBP negotiation floor must not be shipped in the public pricing module');
