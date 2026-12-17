@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, 
   User, 
@@ -36,6 +36,8 @@ interface PortalLoginModalProps {
   onSelectPortal: (view: AppView, role: UserRole) => void;
   currentRole?: UserRole;
   onNavigate?: (view: AppView) => void;
+  initialMode?: 'login' | 'register';
+  onAuthModeChange?: (mode: 'login' | 'register') => void;
 }
 
 export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
@@ -43,6 +45,8 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   onClose,
   onSelectPortal,
   onNavigate,
+  initialMode = 'login',
+  onAuthModeChange,
 }) => {
   // Main view: 'customer' or 'enterprise'
   const [gatewayView, setGatewayView] = useState<'customer' | 'enterprise'>('customer');
@@ -99,6 +103,10 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [staffPass, setStaffPass] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) setCustomerAuthMode(initialMode);
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
 
@@ -380,8 +388,8 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
           {gatewayView === 'customer' && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 rounded-xl bg-[#EEECEC] p-1 text-sm font-bold">
-                <button type="button" onClick={() => { setCustomerAuthMode('login'); setGoogleAuthError(null); setCustomerAuthMessage(null); }} className={`rounded-lg py-2 ${customerAuthMode === 'login' ? 'bg-white text-[#C01E25] shadow-sm' : 'text-[#5C4D50]'}`}>Login</button>
-                <button type="button" onClick={() => { setCustomerAuthMode('register'); setGoogleAuthError(null); setCustomerAuthMessage(null); }} className={`rounded-lg py-2 ${customerAuthMode === 'register' ? 'bg-white text-[#C01E25] shadow-sm' : 'text-[#5C4D50]'}`}>Create account</button>
+                <button type="button" onClick={() => { setCustomerAuthMode('login'); onAuthModeChange?.('login'); setGoogleAuthError(null); setCustomerAuthMessage(null); }} className={`rounded-lg py-2 ${customerAuthMode === 'login' ? 'bg-white text-[#C01E25] shadow-sm' : 'text-[#5C4D50]'}`}>Login</button>
+                <button type="button" onClick={() => { setCustomerAuthMode('register'); onAuthModeChange?.('register'); setGoogleAuthError(null); setCustomerAuthMessage(null); }} className={`rounded-lg py-2 ${customerAuthMode === 'register' ? 'bg-white text-[#C01E25] shadow-sm' : 'text-[#5C4D50]'}`}>Create account</button>
               </div>
               <p className="text-sm text-[#5C4D50] text-center">
                 {customerAuthMode === 'login' ? 'Sign in to view your HYNOVA customer account.' : 'Create your HYNOVA customer account. Your email must be verified.'}
