@@ -67,7 +67,7 @@ for (const assumedDefault of [
 ]) {
   assert.ok(!pricingUi.includes(assumedDefault), `Customer sizing must not prefill assumed input: ${assumedDefault}`);
 }
-assert.match(pricingUi, /Property \/ environment: \\$\{property\}/, 'CCTV property/environment must be included in the saved quote summary');
+assert.ok(pricingUi.includes('Property / environment: ${property}.'), 'CCTV property/environment must be included in the saved quote summary');
 assert.match(pricingUi, /only the listed package quantities receive an automatic package price/i, 'CCTV package pricing must not extrapolate unpublished quantities');
 assert.match(pricingUi, /internal labour guide only—not a complete customer price/i, 'Labour-only biometric/network rates must not be represented as complete installed prices');
 assert.match(pricingUi, /60,000–150,000 installed/i, 'Gate sizing should present a market range rather than a fabricated fixed midpoint');
