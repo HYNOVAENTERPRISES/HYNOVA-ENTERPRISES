@@ -332,8 +332,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
         <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 border-b border-[#EEECEC] scrollbar-none">
           {[
             { id: 'leads', label: 'Website Enquiries', icon: FileText },
-            { id: 'hytech', label: 'HYTECH Applications', icon: Users },
-            { id: 'hytech-pricing', label: 'HYTECH Pricing Calculator', icon: Coins },
+            { id: 'hynova-technicians', label: 'HYNOVA Technician Applications', icon: Users },
+            { id: 'hynova-technician-pricing', label: 'HYNOVA Technician Pricing Calculator', icon: Coins },
             { id: 'sheets', label: 'HYNOVA OPS (Google Sheets)', icon: FileSpreadsheet, highlight: true },
             { id: 'overview', label: 'Platform Overview', icon: ShieldCheck },
             { id: 'locations', label: 'Field Operations & Dispatch Map', icon: MapPin },
@@ -903,8 +903,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
         )}
 
         {activeTab === 'leads' && <LeadInbox />}
-        {activeTab === 'hytech' && <TechnicianApplicationInbox />}
-        {activeTab === 'hytech-pricing' && <TechnicianPricingCalculator />}
+        {activeTab === 'hynova-technicians' && <TechnicianApplicationInbox />}
+        {activeTab === 'hynova-technician-pricing' && <TechnicianPricingCalculator />}
 
         {/* TAB 5: ADMIN AI & ANOMALY ENGINE */}
         {activeTab === 'adminAI' && (
