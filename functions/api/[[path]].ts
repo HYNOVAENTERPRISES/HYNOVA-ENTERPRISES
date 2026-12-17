@@ -533,9 +533,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (phoneOwner) return json({ success: false, error: 'That phone number is already linked to another account.' }, 409);
 
     const existingCustomer = await env.DB.prepare(
-      "SELECT tenant_id, status FROM tenant_memberships WHERE user_id = ? AND role = 'CUSTOMER'"
-    ).bind(user.user_id).first<{ tenant_id: string; status: string }>();
-    if (existingCustomer?.status === 'suspended') {
+      `SELECT tm.tenant_id, tm.status, t.status AS tenant_status
+       FROM tenant_memberships tm
+       JOIN tenants t ON t.tenant_id = tm.tenant_id
+       WHERE tm.user_id = ? AND tm.role = 'CUSTOMER'`
+    ).bind(user.user_id).first<{ tenant_id: string; status: string; tenant_status: string }>();
+    if (existingCustomer?.status === 'suspended' || existingCustomer?.tenant_status === 'suspended') {
       return json({ success: false, error: 'This customer account is suspended. Please contact HYNOVA support.' }, 403);
     }
 
