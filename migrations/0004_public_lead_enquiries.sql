@@ -9,11 +9,17 @@ CREATE TABLE lead_enquiries (
   customer_phone TEXT NOT NULL,
   customer_email TEXT,
   requested_service TEXT NOT NULL CHECK (requested_service IN (
-    'Solar & backup power',
-    'CCTV & security',
-    'Internet & networking',
-    'Gates & access control',
-    'Other'
+    'CCTV installation',
+    'Intruder alarm installation',
+    'Electric fencing',
+    'Razor wire installation',
+    'Automatic gate installation',
+    'Biometric access control',
+    'Video intercom installation',
+    'Solar and backup power systems',
+    'Structured network cabling',
+    'Google Business Profile setup',
+    'Website design and development'
   )),
   customer_request TEXT NOT NULL,
   county TEXT NOT NULL,
@@ -25,7 +31,7 @@ CREATE TABLE lead_enquiries (
     'Survey Completed', 'Quote Prepared', 'Converted', 'Closed'
   )),
   email_notification_status TEXT NOT NULL DEFAULT 'pending_configuration' CHECK (
-    email_notification_status IN ('pending_configuration', 'sent', 'failed')
+    email_notification_status IN ('pending_configuration', 'sent', 'partial', 'failed')
   ),
   email_notification_error TEXT,
   created_at TEXT NOT NULL,
