@@ -114,6 +114,14 @@ for (const [name, source, value] of [
   ['Customer registration validates phone ownership', authApi, 'That phone number is already linked to another account.'],
   ['Registration cannot choose its own role', authApi, "VALUES (?, ?, 'CUSTOMER', 'active', ?)"],
   ['Technician applicants are sent to the dedicated application', loginModal, "onNavigate?.('technician-apply')"],
+  ['Direct login URL opens account access', app, "path === '/login'"],
+  ['Direct registration URL opens account access', app, "path === '/register'"],
+  ['Registration tab updates the browser route', loginModal, "onAuthModeChange?.('register')"],
+  ['Login tab updates the browser route', loginModal, "onAuthModeChange?.('login')"],
+  ['Email login is available', loginModal, 'handleCustomerEmailLogin'],
+  ['Forgot password is available', loginModal, 'handleCustomerPasswordReset'],
+  ['Customer email registration requires verification', loginModal, 'Verify your email using the link we sent'],
+
 ]) {
   if (!source.includes(value)) throw new Error('Customer registration and role policy regression: ' + name);
 }
