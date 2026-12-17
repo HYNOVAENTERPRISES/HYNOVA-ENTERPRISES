@@ -504,6 +504,82 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       platformAdmin
     });
   }
+  if (method === 'POST' && path === '/api/auth/customer/register') {
+    const token = getBearerToken(request);
+    if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
+    let claims: FirebaseClaims;
+    try {
+      claims = await verifyFirebaseIdToken(token, env);
+    } catch {
+      return json({ success: false, error: 'Your sign-in could not be verified. Please sign in again.' }, 401);
+    }
+    if (!claims.email || claims.email_verified !== true) {
+      return json({ success: false, error: 'Verify your email address before creating a HYNOVA customer account.' }, 403);
+    }
+
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.replace(/[\s()-]/g, '') : '';
+    if (fullName.length < 2 || fullName.length > 120) {
+      return json({ success: false, error: 'Enter your full name (2–120 characters).' }, 400);
+    }
+    if (!/^\+?\d{8,15}$/.test(phone)) {
+      return json({ success: false, error: 'Enter a valid phone number including the country code where applicable.' }, 400);
+    }
+
+    const user = await findUserByFirebaseUid(env, { ...claims, name: fullName });
+    const phoneOwner = await env.DB.prepare(
+      'SELECT user_id FROM users WHERE phone = ? AND user_id <> ?'
+    ).bind(phone, user.user_id).first<{ user_id: string }>();
+    if (phoneOwner) return json({ success: false, error: 'That phone number is already linked to another account.' }, 409);
+
+    const existingCustomer = await env.DB.prepare(
+      "SELECT tenant_id, status FROM tenant_memberships WHERE user_id = ? AND role = 'CUSTOMER'"
+    ).bind(user.user_id).first<{ tenant_id: string; status: string }>();
+    if (existingCustomer?.status === 'suspended') {
+      return json({ success: false, error: 'This customer account is suspended. Please contact HYNOVA support.' }, 403);
+    }
+
+    const tenantId = existingCustomer?.tenant_id || `customer_${user.user_id}`;
+    if (!existingCustomer) {
+      const now = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO tenants (tenant_id, tenant_type, name, status, created_at) VALUES (?, 'customer', ?, 'active', ?)"
+        ).bind(tenantId, `${fullName} — HYNOVA Customer`, now),
+        env.DB.prepare(`
+          INSERT INTO tenant_memberships (tenant_id, user_id, role, status, created_at)
+          VALUES (?, ?, 'CUSTOMER', 'active', ?)
+          ON CONFLICT(tenant_id, user_id) DO NOTHING
+        `).bind(tenantId, user.user_id, now)
+      ]);
+    }
+
+    await env.DB.prepare('UPDATE users SET email = ?, display_name = ?, phone = ? WHERE user_id = ?')
+      .bind(claims.email.toLowerCase(), fullName, phone, user.user_id).run();
+
+    const membership = await env.DB.prepare(`
+      SELECT tm.tenant_id, tm.role, t.name, t.tenant_type
+      FROM tenant_memberships tm
+      JOIN tenants t ON t.tenant_id = tm.tenant_id
+      WHERE tm.user_id = ? AND tm.role = 'CUSTOMER'
+        AND tm.status = 'active' AND t.status = 'active'
+    `).bind(user.user_id).first<{ tenant_id: string; role: string; name: string; tenant_type: string }>();
+    if (!membership) {
+      return json({ success: false, error: 'Your customer account could not be activated. Please contact HYNOVA support.' }, 409);
+    }
+
+    const session = await createSession(env, user.user_id, membership.tenant_id);
+    return json({
+      success: true,
+      registered: true,
+      sessionToken: session.sessionToken,
+      expiresAt: session.expiresAt,
+      user: { userId: user.user_id, email: claims.email.toLowerCase(), displayName: fullName },
+      tenant: { tenant_id: membership.tenant_id, name: membership.name, tenant_type: membership.tenant_type, role: membership.role },
+      memberships: await getMemberships(env, user.user_id),
+      platformAdmin: getPlatformAdminUids(env).has(claims.sub)
+    }, 201);
+  }
   if (method === 'GET' && path === '/api/auth/me') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
