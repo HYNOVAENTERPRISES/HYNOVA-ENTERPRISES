@@ -1,4 +1,4 @@
--- HYTECH applications: personal data is private operational data, never public profile content.
+-- HYNOVA Technician Applications: personal data is private operational data, never public profile content.
 CREATE TABLE technician_applications (
   application_id TEXT PRIMARY KEY,
   application_ref TEXT NOT NULL UNIQUE,
