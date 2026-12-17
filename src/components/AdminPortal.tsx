@@ -29,7 +29,7 @@ import { ProductCostDatabaseService, ProductCostItem } from '../data/productCost
 import { AdminLocationMapTab } from './AdminLocationMapTab';
 import { GoogleSheetsOpsTab } from './GoogleSheetsOpsTab';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
-import { LeadInbox } from './LeadInbox';\nimport { TechnicianApplicationInbox } from './TechnicianApplicationInbox';
+import { LeadInbox } from './LeadInbox';\nimport { TechnicianApplicationInbox } from './TechnicianApplicationInbox';\nimport { TechnicianPricingCalculator } from './TechnicianPricingCalculator';
 
 interface AdminPortalProps {
   onNavigate: (view: AppView) => void;
@@ -329,7 +329,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
         {/* Tab Navigation */}
         <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 border-b border-[#EEECEC] scrollbar-none">
           {[
-            { id: 'leads', label: 'Website Enquiries', icon: FileText },\n            { id: 'hytech', label: 'HYTECH Applications', icon: Users },
+            { id: 'leads', label: 'Website Enquiries', icon: FileText },\n            { id: 'hytech', label: 'HYTECH Applications', icon: Users },\n            { id: 'hytech-pricing', label: 'HYTECH Pricing Calculator', icon: Coins },
             { id: 'sheets', label: 'HYNOVA OPS (Google Sheets)', icon: FileSpreadsheet, highlight: true },
             { id: 'overview', label: 'Platform Overview', icon: ShieldCheck },
             { id: 'locations', label: 'Field Operations & Dispatch Map', icon: MapPin },
@@ -898,7 +898,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
           </div>
         )}
 
-        {activeTab === 'leads' && <LeadInbox />}\n        {activeTab === 'hytech' && <TechnicianApplicationInbox />}
+        {activeTab === 'leads' && <LeadInbox />}\n        {activeTab === 'hytech' && <TechnicianApplicationInbox />}\n        {activeTab === 'hytech-pricing' && <TechnicianPricingCalculator />}
 
         {/* TAB 5: ADMIN AI & ANOMALY ENGINE */}
         {activeTab === 'adminAI' && (
