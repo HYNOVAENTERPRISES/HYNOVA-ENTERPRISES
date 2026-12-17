@@ -813,7 +813,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(`evt_${randomHex(16)}`,workflowId,auth.user.user_id,JSON.stringify({quoteRef,leadRef,hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,totalKes:total}),now).run();
     await env.DB.prepare("UPDATE lead_enquiries SET follow_up_status = 'Quote Prepared', updated_at = ? WHERE lead_ref = ? AND organization_id = ?")
       .bind(now,leadRef,orgId).run();
-    return json({success:true,workflow:{workflowId,leadRef,quoteRef,status:'QUOTE_DRAFT',hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,grandTotalKes:total},customerQuoteUrl:`${new URL(request.url).origin}/q/${token}`},201);
+    return json({success:true,workflow:{workflowId,leadRef,quoteRef,status:'QUOTE_DRAFT',hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,grandTotalKes:total}},201);
   }
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
     const auth = await requireAuth(request, env);
