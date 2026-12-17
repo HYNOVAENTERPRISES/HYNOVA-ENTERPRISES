@@ -218,6 +218,7 @@ export default function App() {
         onClose={() => setIsLoginModalOpen(false)}
         onSelectPortal={handleSelectPortalFromLogin}
         currentRole={activeRole}
+        onNavigate={handleNavigate}
       />
 
       {/* Privacy Policy & Terms of Service Modal */}
