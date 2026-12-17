@@ -683,10 +683,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         lead_id, lead_ref, organization_id, customer_name, customer_phone,
         customer_email, requested_service, customer_request, county, town,
         source, consent_to_contact, follow_up_status, email_notification_status,
-        created_at, updated_at
+        email_notification_error, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'public-guided-discovery', 1, 'New',
-        'pending_configuration', ?, ?)
-    `).bind(leadId, leadRef, organizationId, name, phone, email || null, service, details, county, town, now, now).run();
+        'pending_configuration', ?, ?, ?)
+    `).bind(leadId, leadRef, organizationId, name, phone, email || null, service, details, county, town,
+      (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL)
+        ? 'Email notification provider is not configured.' : null,
+      now, now).run();
 
     let emailNotification = 'pending_configuration';
     if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
@@ -767,7 +770,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const result = await env.DB.prepare(`
       SELECT lead_ref, customer_name, customer_phone, customer_email,
         requested_service, customer_request, county, town, source,
-        follow_up_status, email_notification_status, created_at
+        follow_up_status, email_notification_status, email_notification_error, created_at
       FROM lead_enquiries
       WHERE organization_id = ?
       ORDER BY created_at DESC
