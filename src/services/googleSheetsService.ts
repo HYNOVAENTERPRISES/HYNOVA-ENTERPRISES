@@ -800,7 +800,7 @@ class GoogleSheetsOpsStore {
 
   public getNextTechnicianId(): string {
     const nextNum = this.technicians.length + 1;
-    return `HYTECH-${String(nextNum).padStart(4, '0')}`;
+    return `HYN-TECH-${String(nextNum).padStart(4, '0')}`;
   }
 
   // Authoritative Technician Counts strictly from Technicians worksheet
