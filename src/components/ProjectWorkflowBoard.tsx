@@ -1,0 +1,121 @@
+import React, { useEffect, useState } from 'react';
+import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
+
+type Lead = { lead_ref:string; customer_name:string; requested_service:string; customer_request:string; county:string; town:string };
+type Technician = { technicianId:string; fullName:string; status:string };
+type Workflow = {
+  workflow_id:string; lead_ref:string; quote_ref:string; customer_name:string; requested_service:string;
+  town:string; county:string; project_scope:string; hardware_subtotal_kes:number; labour_kes:number;
+  vat_kes:number; grand_total_kes:number; status:string; technician_ref:string|null; technician_name:string|null;
+  technician_level:string|null; approved_hours:number|null; completion_notes:string|null; evidence?:Array<{type:string;url:string;description:string}>;
+  technician_payout_kes:number|null; platform_fee_kes:number|null; payout_status:string|null;
+};
+const money=(value:number)=>'KES '+Number(value||0).toLocaleString('en-KE');
+
+export const ProjectWorkflowBoard:React.FC=()=>{
+ const [leads,setLeads]=useState<Lead[]>([]),[workflows,setWorkflows]=useState<Workflow[]>([]),[technicians,setTechnicians]=useState<Technician[]>([]);
+ const [leadRef,setLeadRef]=useState(''),[scope,setScope]=useState(''),[hardware,setHardware]=useState(''),[labour,setLabour]=useState('');
+ const [assign,setAssign]=useState<Record<string,{technicianRef:string;level:string;hours:string}>>({});
+ const [completion,setCompletion]=useState<Record<string,{notes:string;url:string;description:string}>>({});
+ const [links,setLinks]=useState<Record<string,string>>({}),[busy,setBusy]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState('');
+
+ const load=async()=>{
+  setError('');
+  try{
+   const headers=await getAuthHeaders();
+   const [lr,wr,tr]=await Promise.all([
+    fetch(getApiUrl('/api/operations/leads'),{credentials:'include',headers}),
+    fetch(getApiUrl('/api/operations/project-workflows'),{credentials:'include',headers}),
+    fetch(getApiUrl('/api/operations/technicians'),{credentials:'include',headers})
+   ]);
+   const [ld,wd,td]=await Promise.all([lr.json(),wr.json(),tr.json()]) as [
+    {success?:boolean;leads?:Lead[];error?:string},
+    {success?:boolean;workflows?:Workflow[];error?:string},
+    {success?:boolean;technicians?:Technician[];error?:string}
+   ];
+   if(!lr.ok||!ld.success)throw new Error(ld.error||'Could not load enquiries.');
+   if(!wr.ok||!wd.success)throw new Error(wd.error||'Could not load project workflows. Apply Preview migration 0006 if required.');
+   if(!tr.ok||!td.success)throw new Error(td.error||'Could not load active technicians.');
+   setLeads(ld.leads||[]);setWorkflows(wd.workflows||[]);setTechnicians(td.technicians||[]);
+   if(!leadRef&&ld.leads?.[0]){setLeadRef(ld.leads[0].lead_ref);setScope(ld.leads[0].customer_request);}
+  }catch(e){setError(e instanceof Error?e.message:'Unable to load project workflow.');}
+ };
+
+ useEffect(()=>{void load();},[]);
+
+ const act=async(key:string,url:string,body?:unknown)=>{
+  setBusy(key);setError('');setMessage('');
+  try{
+   const response=await fetch(getApiUrl(url),{method:body?'POST':'GET',credentials:'include',headers:await getAuthHeaders(),...(body?{body:JSON.stringify(body)}:{})});
+   const data=await response.json() as {success?:boolean;error?:string;customerQuoteUrl?:string;customerCompletionUrl?:string;status?:string};
+   if(!response.ok||!data.success)throw new Error(data.error||'The workflow action failed.');
+   if(data.customerQuoteUrl)setLinks(p=>({...p,[key]:data.customerQuoteUrl!}));
+   if(data.customerCompletionUrl)setLinks(p=>({...p,[key]:data.customerCompletionUrl!}));
+   setMessage(data.customerQuoteUrl?'Quote approved. Share the customer link below.':data.customerCompletionUrl?'Work submitted. Share the customer confirmation link below.':`Workflow updated: ${data.status||'success'}`);
+   await load();
+   return data;
+  }catch(e){setError(e instanceof Error?e.message:'The workflow action failed.');return null;}
+  finally{setBusy('');}
+ };
+
+ const createQuote=async()=>{
+  if(!leadRef||!scope.trim())return;
+  const data=await act('create','/api/operations/project-workflows',{leadRef,projectScope:scope,hardwareSubtotalKes:Number(hardware),labourKes:Number(labour)});
+  if(data?.success){setHardware('');setLabour('');}
+ };
+
+ const downloadPdf=async(w:Workflow)=>{
+  setBusy(w.workflow_id);setError('');
+  try{
+   const response=await fetch(getApiUrl(`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/quote.pdf`),{credentials:'include',headers:await getAuthHeaders()});
+   if(!response.ok){const d=await response.json() as {error?:string};throw new Error(d.error||'PDF could not be generated.');}
+   const blob=await response.blob(),url=URL.createObjectURL(blob),anchor=document.createElement('a');
+   anchor.href=url;anchor.download=`${w.quote_ref}.pdf`;anchor.click();URL.revokeObjectURL(url);
+  }catch(e){setError(e instanceof Error?e.message:'PDF could not be generated.');}
+  finally{setBusy('');}
+ };
+
+ const assignTech=async(w:Workflow)=>{
+  const form=assign[w.workflow_id]||{technicianRef:'',level:'PROFESSIONAL',hours:'8'};
+  await act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/assign`,{technicianRef:form.technicianRef,technicianLevel:form.level,approvedHours:Number(form.hours)});
+ };
+ const submitCompletion=async(w:Workflow)=>{
+  const form=completion[w.workflow_id]||{notes:'',url:'',description:''};
+  await act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/complete`,{completionNotes:form.notes,evidence:[{type:'photo',url:form.url,description:form.description}]});
+ };
+
+ return <section className="space-y-6">
+  <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-extrabold">HYNOVA Project Workflow</h2><p className="mt-1 max-w-3xl text-sm text-[#5C4D50]">Move a real D1 enquiry through a staff-approved quote, customer acceptance, technician assignment, work evidence, customer sign-off and an internal payout calculation. No live payment is initiated here.</p></div><button onClick={()=>void load()} className="rounded-xl border px-4 py-2 text-sm font-bold">Refresh</button></header>
+  {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+  {message&&<p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
+  <section className="rounded-2xl border bg-white p-5 space-y-3"><h3 className="font-extrabold">Prepare a quotation from an enquiry</h3>
+   {leads.length===0?<p className="text-sm text-[#5C4D50]">No D1 enquiries are available. Submit a test enquiry through the public guided journey first.</p>:<>
+    <label className="block text-sm font-semibold">Customer enquiry<select value={leadRef} onChange={e=>{const next=leads.find(x=>x.lead_ref===e.target.value);setLeadRef(e.target.value);setScope(next?.customer_request||'');}} className="mt-1 w-full rounded-lg border p-3">{leads.map(l=><option key={l.lead_ref} value={l.lead_ref}>{l.lead_ref} · {l.customer_name} · {l.requested_service}</option>)}</select></label>
+    <label className="block text-sm font-semibold">Approved project scope<textarea rows={3} value={scope} onChange={e=>setScope(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label>
+    <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm font-semibold">Equipment / materials before VAT (KES)<input type="number" min="0" step="1" value={hardware} onChange={e=>setHardware(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><label className="text-sm font-semibold">Labour / installation before VAT (KES)<input type="number" min="0" step="1" value={labour} onChange={e=>setLabour(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label></div>
+    <p className="text-xs text-[#6c6263]">VAT is calculated at 16%. Enter HYNOVA's approved customer prices; internal technician costs and margin are not shown on the quote.</p>
+    <button disabled={!!busy||!scope.trim()||!hardware.trim()||!labour.trim()} onClick={()=>void createQuote()} className="rounded-xl bg-[#C01E25] px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{busy==='create'?'Preparing…':'Prepare D1 quotation'}</button>
+   </>}
+  </section>
+  <div className="space-y-4">{workflows.length===0?<p className="rounded-2xl border border-dashed p-8 text-center text-sm text-[#6c6263]">No project workflows yet.</p>:workflows.map(w=><article key={w.workflow_id} className="rounded-2xl border bg-white p-5 space-y-4">
+   <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-mono text-xs font-bold text-[#C01E25]">{w.quote_ref} · {w.lead_ref}</p><h3 className="mt-1 font-extrabold">{w.customer_name} — {w.requested_service}</h3><p className="text-xs text-[#6c6263]">{w.town}, {w.county}</p></div><span className="rounded-full bg-[#EEECEC] px-3 py-1 text-xs font-bold">{w.status.replaceAll('_',' ')}</span></div>
+   <div className="rounded-xl bg-[#faf8f8] p-3 text-sm"><p>{w.project_scope}</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>Equipment: {money(w.hardware_subtotal_kes)}</span><span>Labour: {money(w.labour_kes)}</span><span>VAT: {money(w.vat_kes)}</span><strong>Total: {money(w.grand_total_kes)}</strong></div></div>
+   <div className="flex flex-wrap gap-2">
+    {w.status==='QUOTE_DRAFT'&&<button disabled={!!busy} onClick={()=>void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/approve`,{})} className="rounded-lg bg-[#C01E25] px-4 py-2 text-xs font-bold text-white">Approve & issue quote</button>}
+    {['QUOTE_DRAFT','QUOTE_APPROVED','CUSTOMER_ACCEPTED'].includes(w.status)&&<button disabled={!!busy} onClick={()=>void downloadPdf(w)} className="rounded-lg border px-4 py-2 text-xs font-bold">Generate quote PDF</button>}
+    {w.status==='CUSTOMER_ACCEPTED'&&technicians.length>0&&<div className="grid w-full gap-2 sm:grid-cols-4">
+     <select value={assign[w.workflow_id]?.technicianRef||''} onChange={e=>setAssign(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{level:'PROFESSIONAL',hours:'8'}),technicianRef:e.target.value}}))} className="rounded-lg border p-2 text-xs"><option value="">Choose active technician</option>{technicians.map(t=><option key={t.technicianId} value={t.technicianId}>{t.fullName}</option>)}</select>
+     <select value={assign[w.workflow_id]?.level||'PROFESSIONAL'} onChange={e=>setAssign(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{technicianRef:'',hours:'8'}),level:e.target.value}}))} className="rounded-lg border p-2 text-xs"><option value="ASSOCIATE">HYNOVA Associate</option><option value="PROFESSIONAL">HYNOVA Professional</option><option value="SPECIALIST">HYNOVA Specialist</option></select>
+     <input type="number" min="0.5" step="0.5" value={assign[w.workflow_id]?.hours||'8'} onChange={e=>setAssign(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{technicianRef:'',level:'PROFESSIONAL'}),hours:e.target.value}}))} className="rounded-lg border p-2 text-xs" aria-label="Approved technician hours"/>
+     <button disabled={!!busy||!assign[w.workflow_id]?.technicianRef} onClick={()=>void assignTech(w)} className="rounded-lg bg-[#C01E25] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Assign technician</button>
+    </div>}
+    {w.status==='CUSTOMER_ACCEPTED'&&technicians.length===0&&<p className="text-xs text-amber-800">No active HYNOVA technician records are available. Approve and register a technician before assignment.</p>}
+    {w.status==='TECHNICIAN_ASSIGNED'&&<button disabled={!!busy} onClick={()=>void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/start`,{})} className="rounded-lg bg-[#C01E25] px-4 py-2 text-xs font-bold text-white">Mark work started</button>}
+    {w.status==='IN_PROGRESS'&&<div className="grid w-full gap-2 sm:grid-cols-2"><textarea rows={2} placeholder="Completion notes" value={completion[w.workflow_id]?.notes||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{url:'',description:''}),notes:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><input type="url" placeholder="HTTPS photo evidence URL" value={completion[w.workflow_id]?.url||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{notes:'',description:''}),url:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><input placeholder="Evidence description" value={completion[w.workflow_id]?.description||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{notes:'',url:''}),description:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><button disabled={!!busy||!(completion[w.workflow_id]?.notes||'').trim()||!(completion[w.workflow_id]?.url||'').startsWith('https://')||!(completion[w.workflow_id]?.description||'').trim()} onClick={()=>void submitCompletion(w)} className="rounded-lg bg-[#C01E25] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Submit completion for customer sign-off</button></div>}
+   </div>
+   {links[w.workflow_id]&&<div className="rounded-xl bg-emerald-50 p-3 text-xs"><p className="font-bold">Customer action link</p><a href={links[w.workflow_id]} target="_blank" rel="noreferrer" className="break-all underline">{links[w.workflow_id]}</a><button onClick={()=>void navigator.clipboard.writeText(links[w.workflow_id])} className="ml-2 rounded border px-2 py-1">Copy</button></div>}
+   {w.status==='AWAITING_CUSTOMER_CONFIRMATION'&&<p className="text-xs text-amber-800">Awaiting customer sign-off. The completion link is issued when work is submitted; keep it available to share with the customer.</p>}
+   {w.status==='COMPLETED'&&<div className="rounded-xl bg-emerald-50 p-3 text-sm"><p className="font-bold">Customer confirmed completion</p><p>Technician payout calculated: {money(w.technician_payout_kes||0)}</p><p>HYNOVA platform fee: {money(w.platform_fee_kes||0)}</p><p className="text-xs">Payout status: {w.payout_status}. This is a calculation only; no money has been transferred.</p></div>}
+  </article>)}</div>
+ </section>;
+};
