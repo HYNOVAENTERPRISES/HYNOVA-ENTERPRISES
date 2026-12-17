@@ -2,7 +2,7 @@
 export const HYNOVA_VAT_RATE = 0.16;
 export const GOOGLE_BUSINESS_PROFILE = {
   listPrice: 20000, negotiationFloor: 15000, perkAllowed: true,
-  note: 'KES 20,000 standard one-off customer price. Sales may negotiate down to KES 15,000 or include it as an explicitly approved quote perk.'
+  note: 'KES 20,000 standard one-off customer price before VAT.'
 } as const;
 export const SERVICE_CATEGORIES = [
   { id:'cctv', label:'CCTV installation', group:'Security systems' },
