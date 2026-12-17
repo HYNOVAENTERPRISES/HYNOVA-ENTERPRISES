@@ -2,25 +2,21 @@ import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
 import { calculateTechnicianProjectPricing } from '../shared/hynova-technician-pricing';
 import { isAllowedProjectWorkflowTransition } from '../shared/project-workflow';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
-
 interface D1Result<T = unknown> {
   results: T[];
   success: boolean;
   meta: { changes: number };
 }
-
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
   run(): Promise<D1Result>;
 }
-
 interface D1Database {
   prepare(query: string): D1Statement;
   batch(statements: D1Statement[]): Promise<D1Result[]>;
 }
-
 interface Env {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
@@ -34,7 +30,6 @@ interface Env {
   BUSINESS_NOTIFICATION_EMAIL?: string;
   RESEND_FROM_EMAIL?: string;
 }
-
 interface UserRow {
   user_id: string;
   firebase_uid: string | null;
@@ -48,18 +43,14 @@ const missingRuntimeConfiguration = (env: Env): string[] => {
   if (!env.FIREBASE_PROJECT_ID?.trim()) missing.push('FIREBASE_PROJECT_ID');
   if (!env.PLATFORM_ADMIN_UIDS?.split(',').some((uid) => uid.trim())) missing.push('PLATFORM_ADMIN_UIDS');
   if (!env.PLATFORM_ORGANIZATION_ID?.trim()) missing.push('PLATFORM_ORGANIZATION_ID');
-
   return missing;
 };
-
-
 interface AuthContext {
   user: UserRow;
   tenantId: string | null;
   role: string | null;
   platformAdmin: boolean;
 }
-
 interface FirebaseClaims {
   sub: string;
   aud: string;
@@ -71,19 +62,16 @@ interface FirebaseClaims {
   email_verified?: boolean;
   name?: string;
 }
-
 const FIREBASE_JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 let cachedJwks: JsonWebKey[] | null = null;
 let jwksExpiresAt = 0;
-
 const json = (body: unknown, status = 200, headers?: HeadersInit): Response => {
   const responseHeaders = new Headers(headers);
   responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
   responseHeaders.set('Cache-Control', 'no-store');
   return new Response(JSON.stringify(body), { status, headers: responseHeaders });
 };
-
 const base64UrlDecode = (value: string): ArrayBuffer => {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
   const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
@@ -93,24 +81,20 @@ const base64UrlDecode = (value: string): ArrayBuffer => {
   new Uint8Array(output).set(decoded);
   return output;
 };
-
 const base64UrlEncode = (value: Uint8Array): string => {
   let binary = '';
   for (const byte of value) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 };
-
 const randomHex = (bytes = 24): string => {
   const value = new Uint8Array(bytes);
   crypto.getRandomValues(value);
   return Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
-
 const sha256 = async (value: string): Promise<string> => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
-
 const timingSafeEqual = (left: string, right: string): boolean => {
   if (left.length !== right.length) return false;
   let difference = 0;
@@ -119,7 +103,6 @@ const timingSafeEqual = (left: string, right: string): boolean => {
   }
   return difference === 0;
 };
-
 const parseBody = async (request: Request): Promise<Record<string, unknown>> => {
   try {
     const body: unknown = await request.json();
@@ -130,45 +113,35 @@ const parseBody = async (request: Request): Promise<Record<string, unknown>> => 
     return {};
   }
 };
-
 const getBearerToken = (request: Request): string | null => {
   const header = request.headers.get('Authorization');
   return header?.startsWith('Bearer ') ? header.slice(7).trim() || null : null;
 };
-
 const getCookieToken = (request: Request): string | null => {
   const cookie = request.headers.get('Cookie') || '';
   const match = cookie.match(/(?:^|;\s*)hynova_session=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : null;
 };
-
 const getPlatformAdminUids = (env: Env): Set<string> =>
   new Set((env.PLATFORM_ADMIN_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean));
-
 const fetchFirebaseJwks = async (): Promise<JsonWebKey[]> => {
   if (cachedJwks && Date.now() < jwksExpiresAt) return cachedJwks;
-
   const response = await fetch(FIREBASE_JWKS_URL);
   if (!response.ok) throw new Error(`Firebase key service returned HTTP ${response.status}`);
   const data = await response.json() as { keys?: JsonWebKey[] };
   if (!Array.isArray(data.keys)) throw new Error('Firebase key service returned an invalid response');
-
   const maxAge = Number(response.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] || 3600);
   cachedJwks = data.keys;
   jwksExpiresAt = Date.now() + Math.min(maxAge, 3600) * 1000;
   return cachedJwks;
 };
-
 const verifyFirebaseIdToken = async (token: string, env: Env): Promise<FirebaseClaims> => {
   if (!env.FIREBASE_PROJECT_ID) throw new Error('FIREBASE_PROJECT_ID is not configured');
-
   const parts = token.split('.');
   if (parts.length !== 3) throw new Error('Malformed Firebase ID token');
-
   const header = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[0]))) as { alg?: string; kid?: string };
   const claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[1]))) as FirebaseClaims;
   if (header.alg !== 'RS256' || !header.kid) throw new Error('Unsupported Firebase ID token signing algorithm');
-
   const jwk = (await fetchFirebaseJwks()).find((key) => (key as JsonWebKey & { kid?: string }).kid === header.kid);
   if (!jwk) throw new Error('Firebase ID token signing key was not found');
   const publicKey = await crypto.subtle.importKey(
@@ -201,7 +174,6 @@ const verifyFirebaseIdToken = async (token: string, env: Env): Promise<FirebaseC
   }
   return claims;
 };
-
 const getFirebaseClaims = async (request: Request, env: Env): Promise<FirebaseClaims | null> => {
   const token = getBearerToken(request);
   if (!token || token.split('.').length !== 3) return null;
@@ -211,12 +183,10 @@ const getFirebaseClaims = async (request: Request, env: Env): Promise<FirebaseCl
     return null;
   }
 };
-
 const getSessionAuth = async (request: Request, env: Env): Promise<AuthContext | null> => {
   const claims = await getFirebaseClaims(request, env);
   const token = request.headers.get('x-session-token') || getCookieToken(request);
   if (!claims || !token || token.split('.').length === 3) return null;
-
   const tokenHash = await sha256(token);
   const row = await env.DB.prepare(`
     SELECT u.user_id, u.firebase_uid, u.phone, u.email, u.display_name,
@@ -235,12 +205,10 @@ const getSessionAuth = async (request: Request, env: Env): Promise<AuthContext |
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
     return null;
   }
-
   const platformAdmin = Boolean(row.firebase_uid && getPlatformAdminUids(env).has(row.firebase_uid));
   if (!platformAdmin && !row.role) return null;
   return { user: row, tenantId: row.tenant_id, role: row.role || (platformAdmin ? 'ADMIN' : null), platformAdmin };
 };
-
 const createSession = async (
   env: Env,
   userId: string,
@@ -254,7 +222,6 @@ const createSession = async (
   `).bind(`ses_${randomHex(16)}`, await sha256(sessionToken), userId, tenantId, expiresAt, new Date().toISOString()).run();
   return { sessionToken, expiresAt };
 };
-
 const getMemberships = async (env: Env, userId: string) =>
   (await env.DB.prepare(`
     SELECT t.tenant_id, t.name, t.tenant_type, tm.role
@@ -263,14 +230,11 @@ const getMemberships = async (env: Env, userId: string) =>
     WHERE tm.user_id = ? AND tm.status = 'active' AND t.status = 'active'
     ORDER BY t.tenant_type, t.name
   `).bind(userId).all()).results as Array<{ tenant_id: string; name: string; tenant_type: string; role: string }>;
-
 const requireAuth = async (request: Request, env: Env): Promise<AuthContext | Response> => {
   const auth = await getSessionAuth(request, env);
   return auth || json({ success: false, error: 'Authentication required.' }, 401);
 };
-
 const isResponse = (value: AuthContext | Response): value is Response => value instanceof Response;
-
 const getOriginHeaders = (request: Request): Headers => {
   const headers = new Headers();
   const origin = request.headers.get('Origin');
@@ -289,7 +253,6 @@ const getOriginHeaders = (request: Request): Headers => {
   headers.set('X-Content-Type-Options', 'nosniff');
   return headers;
 };
-
 const findUserByFirebaseUid = async (env: Env, claims: FirebaseClaims): Promise<UserRow> => {
   const current = await env.DB.prepare('SELECT * FROM users WHERE firebase_uid = ?').bind(claims.sub).first<UserRow>();
   if (current) {
@@ -308,9 +271,7 @@ const findUserByFirebaseUid = async (env: Env, claims: FirebaseClaims): Promise<
   if (!user) throw new Error('Could not create or load Firebase identity');
   return user;
 };
-
 const createRecordId = (prefix: string): string => `${prefix}-${randomHex(8).toUpperCase()}`;
-
 const saveTenantRecord = async (
   env: Env,
   tenantId: string,
@@ -328,7 +289,6 @@ const saveTenantRecord = async (
   `).bind(tenantId, organizationId, collection, recordId, JSON.stringify(data), now, now).run();
   if (!result.meta.changes) throw new Error('Record ID already exists.');
 };
-
 const readTenantRecords = async (
   env: Env,
   tenantId: string,
@@ -342,7 +302,6 @@ const readTenantRecords = async (
   `).bind(collection, tenantId, organizationId, organizationId).all<{ data_json: string }>();
   return result.results.map((row) => JSON.parse(row.data_json) as unknown);
 };
-
 const getPlatformOrganization = async (env: Env): Promise<string | null> => {
   const organizationId = env.PLATFORM_ORGANIZATION_ID?.trim();
   if (!organizationId) return null;
@@ -352,7 +311,6 @@ const getPlatformOrganization = async (env: Env): Promise<string | null> => {
   `).bind(organizationId).first<{ tenant_id: string }>();
   return row?.tenant_id || null;
 };
-
 const recordVerifiedPaystackSuccess = async (
   env: Env,
   reference: string,
@@ -369,7 +327,6 @@ const recordVerifiedPaystackSuccess = async (
       .bind(invoiceId, invoiceId)
   ]);
 };
-
 type LeadEmailPayload = {
   lead_ref: string; customer_name: string; customer_phone: string; customer_email: string;
   requested_service: string; customer_request: string; county: string; town: string;
@@ -399,12 +356,9 @@ const sendLeadEmails = async (env: Env, lead: LeadEmailPayload): Promise<{ statu
     .map((result) => result.reason instanceof Error ? result.reason.message : 'Email delivery failed');
   return { status: sent === 2 ? 'sent' : sent === 1 ? 'partial' : 'failed', error: errors.length ? errors.join('; ').slice(0, 240) : null };
 };
-
-
 const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[character] || character));
-
 const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): Uint8Array => {
   const clean = (value: unknown) => String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7E]/g, '?').replace(/[\\()]/g, (c) => `\\${c}`);
   const lines = [
@@ -459,7 +413,6 @@ const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): Uint8Array =>
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
   return new TextEncoder().encode(pdf);
 };
-
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
   for (const header of sanitizedHeaders.keys()) {
@@ -468,14 +421,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
   }
   request = new Request(request, { headers: sanitizedHeaders });
-
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
   if (!env.DB) return json({ success: false, error: 'Cloudflare D1 binding DB is not configured.' }, 503);
-
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
-
   if (method === 'POST' && path === '/api/payments/webhook') {
     const apiSecret = env.PAYSTACK_SECRET_KEY || '';
     const webhookSecret = env.PAYSTACK_WEBHOOK_SECRET || '';
@@ -515,13 +465,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await recordVerifiedPaystackSuccess(env, reference, paymentInvoice.invoice_id, verified.data.id);
     return json({ success: true, received: true });
   }
-
   const body = method === 'POST' || method === 'PATCH' ? await parseBody(request) : {};
-
   if (method === 'GET' && path === '/api/health') {
     return json({ success: true, service: 'HYNOVA Cloudflare API', timestamp: new Date().toISOString() });
   }
-
   if (method === 'POST' && path === '/api/auth/google/session') {
     const token = getBearerToken(request);
     if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
@@ -532,14 +479,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'Google sign-in could not be verified.' }, 401);
     }
     if (!claims.email || claims.email_verified !== true) return json({ success: false, error: 'A verified Google email is required.' }, 403);
-
     const user = await findUserByFirebaseUid(env, claims);
     const memberships = await getMemberships(env, user.user_id);
     const platformAdmin = getPlatformAdminUids(env).has(claims.sub);
     if (!memberships.length && !platformAdmin) {
       return json({ success: false, error: 'This Google account has no organization access. Ask an organization administrator for an invitation.' }, 403);
     }
-
     const requestedTenant = typeof body.tenantId === 'string' ? body.tenantId : null;
     if (memberships.length > 1 && !requestedTenant) {
       return json({ success: false, code: 'TENANT_SELECTION_REQUIRED', memberships, platformAdmin }, 409);
@@ -559,7 +504,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       platformAdmin
     });
   }
-
   if (method === 'GET' && path === '/api/auth/me') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -575,7 +519,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       memberships: await getMemberships(env, auth.user.user_id)
     });
   }
-
   if (method === 'POST' && path === '/api/auth/tenant/select') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -591,7 +534,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const session = await createSession(env, auth.user.user_id, tenantId);
     return json({ success: true, sessionToken: session.sessionToken, expiresAt: session.expiresAt, tenantId, role: membership.role });
   }
-
   if (method === 'POST' && path === '/api/auth/logout') {
     const tokens = new Set<string>();
     for (const token of [request.headers.get('x-session-token'), getCookieToken(request)]) {
@@ -604,7 +546,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       'Set-Cookie': 'hynova_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
     });
   }
-
   if (method === 'POST' && path === '/api/admin/organizations') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -620,7 +561,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const session = await createSession(env, auth.user.user_id, tenantId);
     return json({ success: true, organization: { tenantId, name, role: 'OWNER' }, sessionToken: session.sessionToken });
   }
-
   const inviteMatch = path.match(/^\/api\/organizations\/([^/]+)\/invites$/);
   if (method === 'POST' && inviteMatch) {
     const auth = await requireAuth(request, env);
@@ -649,7 +589,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     `).bind(inviteId, tenantId, email, role, await sha256(inviteToken), auth.user.user_id, expiresAt, new Date().toISOString()).run();
     return json({ success: true, inviteId, inviteToken, expiresAt });
   }
-
   if (method === 'POST' && path === '/api/organization-invites/accept') {
     const token = getBearerToken(request);
     if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
@@ -683,8 +622,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     ]);
     return json({ success: true, tenantId: invite.tenant_id, role: invite.role });
   }
-
-
   const pricingSettingsPath = path === '/api/operations/technician-pricing-settings';
   if ((method === 'GET' || method === 'PUT') && pricingSettingsPath) {
     const auth = await requireAuth(request, env);
@@ -705,7 +642,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(...values, new Date().toISOString(), auth.user.user_id).run();
     return json({ success: true });
   }
-
   if (method === 'POST' && path === '/api/operations/technician-calculations') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -748,15 +684,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         body.hourlyRateOverride !== undefined ? overrideReason : null, extra > 0 ? extraReason : null, variationApproved ? 1 : 0).run();
     return json({ success: true, calculation: { calculationId:id, projectRef, technicianLevel:level, hourlyRateKes:rate, approvedHours:hours, additionalApprovedHours:extra, technicianLabourKes:labour, platformFeeKes:fee, transportKes:transport, materialsKes:materials, equipmentKes:equipment, otherExpensesKes:other, taxAmountKes:tax, customerTotalKes:customerTotal, technicianPayoutKes:labour, platformRevenueKes:fee } }, 201);
   }
-
   const publicQuoteMatch = path.match(/^\/api\/public\/quotes\/([^/]+)$/);
   const publicQuoteAcceptMatch = path.match(/^\/api\/public\/quotes\/([^/]+)\/accept$/);
   const publicCompletionMatch = path.match(/^\/api\/public\/completions\/([^/]+)$/);
   const publicCompletionConfirmMatch = path.match(/^\/api\/public\/completions\/([^/]+)\/confirm$/);
   const publicQuotePageMatch = path.match(/^\/q\/([^/]+)$/);
   const publicCompletionPageMatch = path.match(/^\/c\/([^/]+)$/);
-  const publicCompletionPageMatch = path.match(/^\\/c\\/([^/]+)$/);
-
   if ((method === 'GET' && publicQuoteMatch) || (method === 'GET' && publicCompletionMatch)) {
     const isQuote = Boolean(publicQuoteMatch);
     const token = decodeURIComponent((publicQuoteMatch || publicCompletionMatch)![1]);
@@ -771,7 +704,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (isQuote) return json({ success: true, quote: row });
     return json({ success: true, completion: { ...row, evidence: JSON.parse(row.evidence_json || '[]') } });
   }
-
   if (method === 'POST' && publicQuoteAcceptMatch) {
     const tokenHash = await sha256(decodeURIComponent(publicQuoteAcceptMatch[1]));
     const now = new Date().toISOString();
@@ -785,7 +717,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(`evt_${randomHex(16)}`, row.workflow_id, now).run();
     return json({ success: true, status: 'CUSTOMER_ACCEPTED' });
   }
-
   if (method === 'POST' && publicCompletionConfirmMatch) {
     const tokenHash = await sha256(decodeURIComponent(publicCompletionConfirmMatch[1]));
     const now = new Date().toISOString();
@@ -804,7 +735,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(`evt_${randomHex(16)}`, row.workflow_id, JSON.stringify({ technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' }), now).run();
     return json({ success: true, status: 'COMPLETED', payout: { technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' } });
   }
-
   if (method === 'GET' && publicQuotePageMatch) {
     const token = decodeURIComponent(publicQuotePageMatch[1]);
     const tokenHash = await sha256(token);
@@ -813,7 +743,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA quotation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}pre{white-space:pre-wrap;font:inherit;line-height:1.5}.total{font-size:22px;font-weight:bold;border-top:1px solid #ddd;padding-top:14px}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Quotation ${escapeHtml(quote.quote_ref)}</h2><p>Hello ${escapeHtml(quote.customer_name)},</p><p><b>Service:</b> ${escapeHtml(quote.requested_service)}</p><h3>Approved scope</h3><pre>${escapeHtml(quote.project_scope)}</pre><p>Equipment and materials: KES ${Number(quote.hardware_subtotal_kes).toLocaleString('en-KE')}</p><p>Labour and installation: KES ${Number(quote.labour_kes).toLocaleString('en-KE')}</p><p>VAT (16%): KES ${Number(quote.vat_kes).toLocaleString('en-KE')}</p><p class="total">Total: KES ${Number(quote.grand_total_kes).toLocaleString('en-KE')}</p><p>This quotation is subject to the approved scope and site conditions.</p><button id="accept">Accept quotation</button><p id="result" role="status"></p></main><script>document.getElementById('accept').addEventListener('click',async()=>{const b=document.getElementById('accept'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/quotes/${encodeURIComponent(token)}/accept',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not accept quotation');r.textContent='Thank you. Your quotation has been accepted. HYNOVA will contact you about scheduling.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Accept quotation'}})</script></body></html>`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
-
   if (method === 'GET' && publicCompletionPageMatch) {
     const token = decodeURIComponent(publicCompletionPageMatch[1]);
     const tokenHash = await sha256(token);
@@ -823,9 +752,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const evidenceHtml = evidence.map((item) => `<li><a href="${escapeHtml(item.url)}" rel="noopener noreferrer">${escapeHtml(item.description || item.type)}</a></li>`).join('');
     const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA completion confirmation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}li{margin:8px 0}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Completion confirmation — ${escapeHtml(completion.quote_ref)}</h2><p>Hello ${escapeHtml(completion.customer_name)},</p><p>Service: ${escapeHtml(completion.requested_service)}</p><h3>Technician completion notes</h3><p>${escapeHtml(completion.completion_notes)}</p><h3>Evidence supplied</h3><ul>${evidenceHtml}</ul><p>Please confirm only if the work has been completed to your satisfaction.</p><button id="confirm">Confirm completed work</button><p id="result" role="status"></p></main><script>document.getElementById('confirm').addEventListener('click',async()=>{const b=document.getElementById('confirm'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/completions/${encodeURIComponent(token)}/confirm',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not confirm completion');r.textContent='Thank you. HYNOVA has recorded your confirmation.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Confirm completed work'}})</script></body></html>`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
   const workflowIdMatch = path.match(/^\/api\/operations\/project-workflows\/([^/]+)(?:\/(approve|assign|start|complete|quote\.pdf))?$/);
-
-  const workflowIdMatch = path.match(/^\\/api\\/operations\\/project-workflows\\/([^/]+)(?:\\/(approve|assign|start|complete|quote\\.pdf))?$/);
   if (method === 'GET' && path === '/api/operations/project-workflows') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -835,7 +763,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
     return json({success:true,workflows:rows.results.map((row)=>({...row,evidence:JSON.parse(row.evidence_json||'[]')}))});
   }
-
   if (method === 'GET' && path === '/api/operations/technicians') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -846,7 +773,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const technicians = rows.results.map((row)=>JSON.parse(row.data_json)).filter((tech:any)=>tech.status==='Active' && tech.technicianId && tech.fullName);
     return json({success:true,technicians});
   }
-
   if (method === 'POST' && path === '/api/operations/project-workflows') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -879,7 +805,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(now,leadRef,orgId).run();
     return json({success:true,workflow:{workflowId,leadRef,quoteRef,status:'QUOTE_DRAFT',hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,grandTotalKes:total},customerQuoteUrl:`${new URL(request.url).origin}/q/${token}`},201);
   }
-
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -890,7 +815,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!row) return json({success:false,error:'Project workflow not found.'},404);
     return new Response(buildWorkflowQuotePdf(row),{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="${row.quote_ref}.pdf"`,'Cache-Control':'no-store'}});
   }
-
   if (workflowIdMatch && method === 'POST' && ['approve','assign','start','complete'].includes(workflowIdMatch[2] || '')) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -950,7 +874,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({evidenceCount:safeEvidence.length}),now).run();
     return json({success:true,status:'AWAITING_CUSTOMER_CONFIRMATION',customerCompletionUrl:`${new URL(request.url).origin}/c/${completionToken}`});
   }
-
   if (method === 'POST' && path === '/api/technician-applications') {
     const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
     if (honeypot) return json({ success: true, applicationRef: 'received' });
@@ -1031,7 +954,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     return json({ success: true, applicationRef, status: 'PENDING REVIEW', notificationStatus }, 201);
   }
-
   if (method === 'GET' && path === '/api/operations/technician-applications') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1043,7 +965,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       FROM technician_applications ORDER BY created_at DESC LIMIT 200`).all();
     return json({ success: true, applications: result.results.map((row: any) => ({...row, specialties: JSON.parse(row.specialties_json || '[]'), details: JSON.parse(row.application_json || '{}')})) });
   }
-
   const technicianReviewMatch = path.match(/^\/api\/operations\/technician-applications\/([^/]+)$/);
   if (method === 'PATCH' && technicianReviewMatch) {
     const auth = await requireAuth(request, env);
@@ -1061,7 +982,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(status, note || null, auth.user.user_id, new Date().toISOString(), ref).run();
     return updated.meta.changes ? json({ success: true, applicationRef: ref, status }) : json({ success: false, error: 'Application not found.' }, 404);
   }
-
   if (method === 'POST' && path === '/api/leads') {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
@@ -1095,7 +1015,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!/^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''))) {
       return json({ success: false, error: 'Enter a valid Kenyan mobile number.' }, 400);
     }
-
     const now = new Date().toISOString();
     const nowMs = Date.now();
     const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
@@ -1113,7 +1032,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if ((rate?.request_count || 0) > 5) {
       return json({ success: false, error: 'Too many requests. Please try again in 15 minutes.' }, 429);
     }
-
     const leadId = `lead_${randomHex(16)}`;
     const leadRef = `HYN-ENQ-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
     const organizationId = env.PLATFORM_ORGANIZATION_ID || null;
@@ -1129,7 +1047,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL)
         ? 'Email notification provider is not configured.' : null,
       now, now).run();
-
     let emailNotification = 'pending_configuration';
     if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
       const delivery = await sendLeadEmails(env, { lead_ref: leadRef, customer_name: name, customer_phone: phone, customer_email: email, requested_service: service, customer_request: details, county, town });
@@ -1139,7 +1056,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     return json({ success: true, leadRef, emailNotification }, 201);
   }
-
   const leadStatusMatch = path.match(/^\/api\/operations\/leads\/([^/]+)$/);
   if (method === 'PATCH' && leadStatusMatch) {
     const auth = await requireAuth(request, env);
@@ -1162,7 +1078,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!updated.meta.changes) return json({ success: false, error: 'Enquiry not found.' }, 404);
     return json({ success: true, leadRef, followUpStatus: status });
   }
-
   const leadNotifyMatch = path.match(/^\/api\/operations\/leads\/([^/]+)\/notify$/);
   if (method === 'POST' && leadNotifyMatch) {
     const auth = await requireAuth(request, env);
@@ -1195,7 +1110,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (delivery.status !== 'sent') return json({ success: false, status: delivery.status, error: delivery.error || 'One or more email copies could not be delivered. The enquiry is still saved.' }, 502);
     return json({ success: true, status: 'sent' });
   }
-
   if (method === 'GET' && path === '/api/operations/leads') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1217,7 +1131,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     `).bind(env.PLATFORM_ORGANIZATION_ID || null).all();
     return json({ success: true, leads: result.results || [] });
   }
-
   if (method === 'POST' && path === '/api/recommend') {
     const requestedService = typeof body.requestedService === 'string'
       ? body.requestedService
@@ -1236,7 +1149,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     return json({ success: true, data: assessment });
   }
-
   if (method === 'POST' && (path === '/api/ai-agent' || path === '/api/ai-agent-query')) {
     const agentType = typeof body.agentType === 'string'
       ? body.agentType
@@ -1261,7 +1173,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }
     }
     if (!env.GEMINI_API_KEY) return json({ success: false, error: 'Gemini service is not configured.' }, 503);
-
     const systemInstruction = agentType === 'customer'
       ? 'You are HYNOVA Customer AI Advisor. Give practical, safe, Kenya-focused guidance on solar, security, networking, and automation. Keep recommendations within the customer budget and never invent technicians or claim that a booking or payment was completed.'
       : `You are HYNOVA ${agentType} operations assistant. Provide accurate, safety-conscious guidance. Do not claim access to private customer records or perform operational actions.`;
@@ -1289,7 +1200,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!answer) return json({ success: false, error: 'AI service returned an empty response.' }, 502);
     return json({ success: true, text: answer, answer });
   }
-
   if (method === 'GET' && path === '/api/sheets/worksheets') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1297,7 +1207,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const staffRoles = ['OWNER', 'ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'];
     const customer = auth.role === 'CUSTOMER';
     if (!customer && !staffRoles.includes(auth.role)) return json({ success: false, error: 'Your role cannot view operational records.' }, 403);
-
     const organizationId = customer ? null : auth.tenantId;
     const data: Record<string, unknown> = {
       customers: await readTenantRecords(env, auth.tenantId, organizationId, 'customers'),
@@ -1315,7 +1224,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     };
     return json({ success: true, data, isConnectedToGoogle: false });
   }
-
   if (method === 'POST' && path === '/api/sheets/customer/register') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1344,7 +1252,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await saveTenantRecord(env, auth.tenantId, organizationId, 'customers', customer.customerId, customer);
     return json({ success: true, customer });
   }
-
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1393,7 +1300,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     ]);
     return json({ success: true, quote });
   }
-
   if (method === 'POST' && path === '/api/sheets/site-survey/book') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1425,7 +1331,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await saveTenantRecord(env, auth.tenantId, organizationId, 'siteSurveys', survey.surveyId, survey);
     return json({ success: true, survey });
   }
-
   if (method === 'POST' && path === '/api/sheets/job/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1454,7 +1359,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await saveTenantRecord(env, auth.tenantId, auth.tenantId, 'jobs', jobId, job);
     return json({ success: true, job });
   }
-
   if (method === 'POST' && path === '/api/technicians/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1475,7 +1379,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await saveTenantRecord(env, auth.tenantId, auth.tenantId, 'technicians', technician.technicianId, technician);
     return json({ success: true, technician });
   }
-
   if (method === 'POST' && path === '/api/sheets/sync') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1488,11 +1391,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       message: 'D1 is the active data store. Google Sheets synchronization is not yet configured for this Cloudflare deployment.'
     }, 501);
   }
-
   if (method === 'POST' && path === '/api/sheets/privileged/append-row') {
     return json({ success: false, error: 'Direct Google Sheets writes are disabled until server-side OAuth synchronization is configured.' }, 501);
   }
-
   if (method === 'POST' && path === '/api/finance/invoices') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1523,7 +1424,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .run();
     return json({ success: true, invoice: { invoiceId, invoiceNumber, quoteRef, amountKes: quote.grand_total_kes, depositAmountKes, status: 'issued', createdAt } }, 201);
   }
-
   const customerAuth = path.startsWith('/api/customer/');
   if (customerAuth) {
     const auth = await requireAuth(request, env);
@@ -1532,7 +1432,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'An active customer or organization membership is required.' }, 403);
     }
     const tenantId = auth.tenantId;
-
     if (method === 'GET' && path === '/api/customer/invoices') {
       const invoices = auth.role === 'CUSTOMER'
         ? await env.DB.prepare(`SELECT i.*, COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'success'), 0) AS paid_kes,
@@ -1547,7 +1446,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           .bind(tenantId, tenantId).all();
       return json({ success: true, invoices: invoices.results });
     }
-
     const paymentInitMatch = path.match(/^\/api\/customer\/invoices\/([^/]+)\/payments$/);
     if (method === 'POST' && paymentInitMatch) {
       if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can initiate payment.' }, 403);
@@ -1663,7 +1561,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         .bind(authorizationUrl, new Date().toISOString(), reference).run();
       return json({ success: true, reference, authorizationUrl, amountKes, paymentType });
     }
-
     const paymentVerifyMatch = method === 'POST' && path === '/api/customer/payments/verify';
     if (paymentVerifyMatch) {
       if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can verify this payment.' }, 403);
@@ -1688,7 +1585,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       await recordVerifiedPaystackSuccess(env, reference, payment.invoice_id, result.data.id);
       return json({ success: true, status: 'success' });
     }
-
     if (method === 'GET' && path === '/api/customer/quotes') {
       const quotes = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
@@ -1781,10 +1677,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: true, ticket });
     }
   }
-
   return json({ success: false, error: `Cloudflare API route not migrated yet: ${method} ${path}` }, 501);
 };
-
 export const onRequest = async (context: { request: Request; env: Env }): Promise<Response> => {
   const originHeaders = getOriginHeaders(context.request);
   try {
