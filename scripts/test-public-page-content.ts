@@ -68,4 +68,36 @@ if (navbar.includes('Pin Location for Site Survey') || navbar.includes('mobile-h
   throw new Error('A dead or duplicate public navigation CTA remains.');
 }
 
-console.log('Approved HYNOVA public-page content, technician journey and navigation regression checks passed.');
+
+const authApi = read('functions/api/[[path]].ts');
+const loginModal = read('src/components/PortalLoginModal.tsx');
+for (const [name, source, value] of [
+  ['Discreet login remains available', navbar, '<span>Login</span>'],
+  ['Signed-in header uses account dashboard', navbar, 'onNavigate(authenticatedView)'],
+  ['Signed-in header no longer forces admin', navbar, "onNavigate('admin-portal')"],
+  ['Role-aware customer dashboard', app, "return 'customer-portal'"],
+  ['Role-aware technician dashboard', app, "return 'technician-portal'"],
+  ['Role-aware administrator dashboard', app, "return 'admin-portal'"],
+  ['Portal navigation requires verified sign-in', app, 'if (!isAuthenticated)'],
+  ['Backend session binds Firebase identity', authApi, 'u.firebase_uid = ?'],
+  ['Backend derives role from active membership', authApi, "tm.status = 'active'"],
+  ['Backend strips caller-supplied role headers', authApi, 'x-(user-|role$|admin$|hynova-role
+],
+  ['Backend authenticates protected APIs', authApi, 'const requireAuth ='],
+  ['Customer-only payment permission', authApi, 'Only the invoice owner can initiate payment.'],
+  ['Customer-only address permission', authApi, 'Addresses are only available to the customer who owns them.'],
+  ['Server-issued role controls portal redirect', loginModal, 'const role = data.tenant?.role || (data.platformAdmin ? \'ADMIN\' : \'\')'],
+  ['Technician portal is assigned by server role', loginModal, "TECHNICIAN: { view: 'technician-portal', role: 'technician' }"],
+  ['Customer portal is assigned by server role', loginModal, "CUSTOMER: { view: 'customer-portal', role: 'customer' }"],
+]) {
+  const shouldBeAbsent = name === 'Signed-in header no longer forces admin';
+  if (shouldBeAbsent ? source.includes(value) : !source.includes(value)) {
+    throw new Error('Authentication and account-access regression: ' + name);
+  }
+}
+if (!authApi.includes("['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE']") ||
+    !authApi.includes("Project workflow access is restricted to authorized HYNOVA staff.")) {
+  throw new Error('Backend operations endpoints are missing their staff-role authorization check.');
+}
+
+console.log('Approved HYNOVA public-page content, technician journey, navigation and authentication boundary regression checks passed.');
