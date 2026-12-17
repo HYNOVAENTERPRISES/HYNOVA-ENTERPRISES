@@ -61,7 +61,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       }
     } else if(service==='Automatic gate installation') { label=gateType&&gateWidth>0?`${motorDuty||'Gate'} ${gateType.toLowerCase()} automation (${gateWidth}m opening)`:'Tell us the gate type, opening width and usage level'; notes.push('Kenya market planning benchmark: a typical residential automatic gate installation is commonly budgeted around KES 60,000–150,000 installed. This is a range, not a HYNOVA fixed package; gate weight, motor duty, safety accessories, power and civil works determine the final quote.');
     } else if(service==='Biometric access control'){
-      label=doorCount>0?`Biometric access control — ${doorCount} door${doorCount===1?'':'s'}`:'Enter the number of doors / entry points'; notes.push(`${credential} access selected. The workbook's KES 4,500 per-door figure is an internal labour guide only—not a complete customer price. Equipment, controller, locks, cabling, power and integration are quoted after assessment.`);
+      label=doorCount>0?`Biometric access control — ${doorCount} door${doorCount===1?'':'s'}`:'Enter the number of doors / entry points'; notes.push(`${credential ? credential+' access selected. ' : ''}The workbook's KES 4,500 per-door figure is an internal labour guide only—not a complete customer price. Equipment, controller, locks, cabling, power and integration are quoted after assessment.`);
     } else if(service==='Structured network cabling'){
       label=networkDrops>0?`Structured network cabling — ${networkDrops} data drops`:'Enter the number of network points / drops'; notes.push(`${networkBuilding||'Site'} installation. The workbook's KES 1,500 per-drop figure is an internal labour guide only—not a complete customer price. Cable, faceplates, patch panels, switches, containment, termination and testing are priced after assessment.`);
     } else if(service==='Video intercom installation'){
@@ -73,7 +73,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
       base=solar?prices[solar]||0:0; label=solar?`Solar power — ${solar==='essential'?'Essential backup':solar}`:'Choose a solar / backup package';
       notes.push('Includes equipment and labour; transport is quoted separately. Final system size is confirmed after appliance/load assessment.');
     } else if(service==='Google Business Profile setup') {
-      base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup';notes.push('KES 20,000 standard one-off customer price before VAT.'); notes.push(`Business type: ${businessType}. Current profile status: ${profileStatus}.`);
+      base=GOOGLE_BUSINESS_PROFILE.listPrice;label='Google Business Profile setup';notes.push('KES 20,000 standard one-off customer price before VAT.'); if(businessType) notes.push(`Business type: ${businessType}.`); if(profileStatus) notes.push(`Current profile status: ${profileStatus}.`);
     } else if(service==='Website design and development') {
       base=websiteTier==='basic'?35000:websiteTier==='business'?65000:0; label=websiteTier==='basic'?'Basic business website (up to 5 pages)':websiteTier==='business'?'Business website (up to 10 pages)':'Choose a website package'; notes.push(websiteTier==='basic'?'Includes mobile-friendly design, up to 5 pages, contact form, WhatsApp button and Google Maps/location section.':'Includes up to 10 pages, tailored business design, enquiry forms, WhatsApp, gallery/services and analytics setup.'); notes.push('Domain registration, hosting renewals, copywriting, photography, paid plugins, e-commerce, M-Pesa checkout and custom integrations are excluded unless specifically included in the written quotation.');
     } else {
@@ -81,6 +81,7 @@ export const CustomerPricingAgent: React.FC<Props> = ({ service, onQuote }) => {
     }
     const addonWebsite=service==='Google Business Profile setup' && addWebsite;
     const addonGoogle=service==='Website design and development' && addGoogleProfile;
+    if(addonWebsite&&!websiteTier) notes.push('Choose a website package to include website design in this estimate.');
     if(addonWebsite&&websiteTier){base+=websiteTier==='basic'?35000:65000;label=`${label} + ${websiteTier==='basic'?'Basic website':'Business website'}`;notes.push(`${websiteTier==='basic'?'Basic website KES 35,000':'Business website KES 65,000'} before VAT added. Website scope: ${websiteTier==='basic'?'up to 5 pages':'up to 10 pages'}; confirm content, domain and hosting before order.`);}
     if(addonGoogle){base+=GOOGLE_BUSINESS_PROFILE.listPrice;label=`${label} + Google Business Profile setup`;notes.push('Google Business Profile add-on: KES 20,000 before VAT.');}
     const transportCost=base>0&&transport?1000:0;
