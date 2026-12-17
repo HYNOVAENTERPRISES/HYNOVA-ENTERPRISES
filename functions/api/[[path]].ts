@@ -661,14 +661,18 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!settings) return json({ success: false, error: 'Apply migration 0005 before saving calculations.' }, 503);
     const rateByLevel: Record<string,number> = {ASSOCIATE:settings.associate_hourly_kes,PROFESSIONAL:settings.professional_hourly_kes,SPECIALIST:settings.specialist_hourly_kes};
     const rate = body.hourlyRateOverride === undefined ? rateByLevel[level] : Number(body.hourlyRateOverride);
-    const hours = Number(body.approvedHours), extra = Number(body.additionalApprovedHours || 0);\n    const extraReason = typeof body.additionalHoursReason === 'string' ? body.additionalHoursReason.trim() : '';\n    const overrideReason = typeof body.overrideReason === 'string' ? body.overrideReason.trim() : '';\n    const variationApproved = body.customerVariationApproved === true;
+    const hours = Number(body.approvedHours), extra = Number(body.additionalApprovedHours || 0);
+    const extraReason = typeof body.additionalHoursReason === 'string' ? body.additionalHoursReason.trim() : '';
+    const overrideReason = typeof body.overrideReason === 'string' ? body.overrideReason.trim() : '';
+    const variationApproved = body.customerVariationApproved === true;
     const transport = Number(body.transportKes || 0), materials = Number(body.materialsKes || 0), equipment = Number(body.equipmentKes || 0);
     const other = Number(body.otherExpensesKes || 0), tax = Number(body.taxAmountKes || 0);
     if (!projectRef || projectRef.length > 100 || !service || service.length > 120 || !description || description.length > 2000
-      || !technician || technician.length > 160 || !(level in rateByLevel) || !Number.isFinite(rate) || rate < 0 || rate > 100000
+      || !technician || technician.length > 160 || !Object.prototype.hasOwnProperty.call(rateByLevel, level) || !Number.isFinite(rate) || rate < 0 || rate > 100000
       || !Number.isFinite(hours) || hours <= 0 || hours > 1000 || !Number.isFinite(extra) || extra < 0 || extra > 1000
       || [transport,materials,equipment,other,tax].some(v => !Number.isFinite(v) || v < 0 || v > 100000000)
-      || (body.hourlyRateOverride !== undefined && overrideReason.length < 5)\n      || (extra > 0 && (!variationApproved || extraReason.length < 5))) {
+      || (body.hourlyRateOverride !== undefined && overrideReason.length < 5)
+      || (extra > 0 && (!variationApproved || extraReason.length < 5))) {
       return json({ success: false, error: 'Check project details, approved hours, compensation level and expense amounts. Rate overrides require a reason.' }, 400);
     }
     const labour = Math.round(rate * (hours + extra));
@@ -676,9 +680,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const customerTotal = labour + fee + transport + materials + equipment + other + tax;
     const id = `tcalc_${randomHex(16)}`, now = new Date().toISOString();
     await env.DB.prepare(`INSERT INTO technician_project_calculations
-      (calculation_id, project_ref, customer_ref, service_category, project_description, technician_name, technician_level, hourly_rate_kes, approved_hours, additional_approved_hours, technician_labour_kes, platform_fee_kes, transport_kes, materials_kes, equipment_kes, other_expenses_kes, tax_amount_kes, customer_total_kes, technician_payout_kes, platform_revenue_kes, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, projectRef, customerRef || null, service, description, technician, level, rate, hours, extra, labour, fee, transport, materials, equipment, other, tax, customerTotal, labour, fee, auth.user.user_id, now).run();
+      (calculation_id, project_ref, customer_ref, service_category, project_description, technician_name, technician_level, hourly_rate_kes, approved_hours, additional_approved_hours, technician_labour_kes, platform_fee_kes, transport_kes, materials_kes, equipment_kes, other_expenses_kes, tax_amount_kes, customer_total_kes, technician_payout_kes, platform_revenue_kes, created_by, created_at, rate_override_reason, additional_hours_reason, customer_variation_approved)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, projectRef, customerRef || null, service, description, technician, level, rate, hours, extra, labour, fee, transport, materials, equipment, other, tax, customerTotal, labour, fee, auth.user.user_id, now,
+        body.hourlyRateOverride !== undefined ? overrideReason : null, extra > 0 ? extraReason : null, variationApproved ? 1 : 0).run();
     return json({ success: true, calculation: { calculationId:id, projectRef, technicianLevel:level, hourlyRateKes:rate, approvedHours:hours, additionalApprovedHours:extra, technicianLabourKes:labour, platformFeeKes:fee, transportKes:transport, materialsKes:materials, equipmentKes:equipment, otherExpensesKes:other, taxAmountKes:tax, customerTotalKes:customerTotal, technicianPayoutKes:labour, platformRevenueKes:fee } }, 201);
   }
 
