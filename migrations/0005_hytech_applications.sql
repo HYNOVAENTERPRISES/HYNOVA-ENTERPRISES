@@ -65,3 +65,7 @@ CREATE INDEX idx_technician_calculations_project ON technician_project_calculati
 ALTER TABLE technician_project_calculations ADD COLUMN rate_override_reason TEXT;
 ALTER TABLE technician_project_calculations ADD COLUMN additional_hours_reason TEXT;
 ALTER TABLE technician_project_calculations ADD COLUMN customer_variation_approved INTEGER NOT NULL DEFAULT 0 CHECK (customer_variation_approved IN (0,1));
+
+ALTER TABLE technician_applications ADD COLUMN notification_status TEXT NOT NULL DEFAULT 'pending_configuration'
+  CHECK (notification_status IN ('pending_configuration','sent','failed'));
+ALTER TABLE technician_applications ADD COLUMN notification_error TEXT;
