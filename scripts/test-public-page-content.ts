@@ -81,8 +81,7 @@ for (const [name, source, value] of [
   ['Portal navigation requires verified sign-in', app, 'if (!isAuthenticated)'],
   ['Backend session binds Firebase identity', authApi, 'u.firebase_uid = ?'],
   ['Backend derives role from active membership', authApi, "tm.status = 'active'"],
-  ['Backend strips caller-supplied role headers', authApi, 'x-(user-|role$|admin$|hynova-role
-],
+  ['Backend strips caller-supplied role headers', authApi, 'sanitizedHeaders.delete(header)'],
   ['Backend authenticates protected APIs', authApi, 'const requireAuth ='],
   ['Customer-only payment permission', authApi, 'Only the invoice owner can initiate payment.'],
   ['Customer-only address permission', authApi, 'Addresses are only available to the customer who owns them.'],
