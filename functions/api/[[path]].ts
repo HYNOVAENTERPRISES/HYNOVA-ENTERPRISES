@@ -399,6 +399,66 @@ const sendLeadEmails = async (env: Env, lead: LeadEmailPayload): Promise<{ statu
   return { status: sent === 2 ? 'sent' : sent === 1 ? 'partial' : 'failed', error: errors.length ? errors.join('; ').slice(0, 240) : null };
 };
 
+
+const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[character] || character));
+
+const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): Uint8Array => {
+  const clean = (value: unknown) => String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7E]/g, '?').replace(/[\\()]/g, (c) => `\\${c}`);
+  const lines = [
+    'HYNOVA ENTERPRISES',
+    'PROJECT QUOTATION',
+    `Quote reference: ${workflow.quote_ref}`,
+    `Enquiry reference: ${workflow.lead_ref}`,
+    `Customer: ${workflow.customer_name}`,
+    `Email: ${workflow.customer_email || 'Not supplied'}`,
+    `Phone: ${workflow.customer_phone}`,
+    `Location: ${workflow.town}, ${workflow.county}`,
+    '',
+    'REQUESTED SERVICE',
+    String(workflow.requested_service || ''),
+    '',
+    'APPROVED SCOPE',
+    ...String(workflow.project_scope || '').match(/.{1,88}(?:\\s|$)/g) || [String(workflow.project_scope || '')],
+    '',
+    `Equipment and materials: KES ${Number(workflow.hardware_subtotal_kes || 0).toLocaleString('en-KE')}`,
+    `Labour and installation: KES ${Number(workflow.labour_kes || 0).toLocaleString('en-KE')}`,
+    `Subtotal: KES ${(Number(workflow.hardware_subtotal_kes || 0) + Number(workflow.labour_kes || 0)).toLocaleString('en-KE')}`,
+    `VAT (16%): KES ${Number(workflow.vat_kes || 0).toLocaleString('en-KE')}`,
+    `TOTAL INCLUDING VAT: KES ${Number(workflow.grand_total_kes || 0).toLocaleString('en-KE')}`,
+    '',
+    'Validity: 14 days from approval.',
+    'Final site conditions and any exclusions are subject to the approved written scope.',
+    'This quotation is issued by HYNOVA Enterprises.'
+  ];
+  const commands = ['BT', '/F1 10 Tf', '50 790 Td', '14 TL'];
+  lines.slice(0, 52).forEach((line, index) => {
+    if (index) commands.push('T*');
+    commands.push(`(${clean(line)}) Tj`);
+  });
+  commands.push('ET');
+  const stream = commands.join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${new TextEncoder().encode(stream).length} >>\\nstream\\n${stream}\\nendstream`
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, index) => {
+    offsets.push(new TextEncoder().encode(pdf).length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xrefOffset = new TextEncoder().encode(pdf).length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.slice(1).forEach((offset) => { pdf += `${String(offset).padStart(10, '0')} 00000 n \n`; });
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return new TextEncoder().encode(pdf);
+};
+
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
   for (const header of sanitizedHeaders.keys()) {
@@ -686,6 +746,198 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(id, projectRef, customerRef || null, service, description, technician, level, rate, hours, extra, labour, fee, transport, materials, equipment, other, tax, customerTotal, labour, fee, auth.user.user_id, now,
         body.hourlyRateOverride !== undefined ? overrideReason : null, extra > 0 ? extraReason : null, variationApproved ? 1 : 0).run();
     return json({ success: true, calculation: { calculationId:id, projectRef, technicianLevel:level, hourlyRateKes:rate, approvedHours:hours, additionalApprovedHours:extra, technicianLabourKes:labour, platformFeeKes:fee, transportKes:transport, materialsKes:materials, equipmentKes:equipment, otherExpensesKes:other, taxAmountKes:tax, customerTotalKes:customerTotal, technicianPayoutKes:labour, platformRevenueKes:fee } }, 201);
+  }
+
+
+  const publicQuoteMatch = path.match(/^\\/api\\/public\\/quotes\\/([^/]+)$/);
+  const publicQuoteAcceptMatch = path.match(/^\\/api\\/public\\/quotes\\/([^/]+)\\/accept$/);
+  const publicCompletionMatch = path.match(/^\\/api\\/public\\/completions\\/([^/]+)$/);
+  const publicCompletionConfirmMatch = path.match(/^\\/api\\/public\\/completions\\/([^/]+)\\/confirm$/);
+  const publicQuotePageMatch = path.match(/^\\/q\\/([^/]+)$/);
+  const publicCompletionPageMatch = path.match(/^\\/c\\/([^/]+)$/);
+
+  if ((method === 'GET' && publicQuoteMatch) || (method === 'GET' && publicCompletionMatch)) {
+    const isQuote = Boolean(publicQuoteMatch);
+    const token = decodeURIComponent((publicQuoteMatch || publicCompletionMatch)![1]);
+    const tokenHash = await sha256(token);
+    const row = isQuote
+      ? await env.DB.prepare(`SELECT quote_ref, lead_ref, customer_name, customer_email, customer_phone, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>()
+      : await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, project_scope, completion_notes, evidence_json, status, completion_token_expires_at FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    const expiry = isQuote ? row?.quote_token_expires_at : row?.completion_token_expires_at;
+    if (!row || !expiry || expiry < Date.now() || (isQuote && row.status !== 'QUOTE_APPROVED') || (!isQuote && row.status !== 'AWAITING_CUSTOMER_CONFIRMATION')) {
+      return json({ success: false, error: 'This HYNOVA link is invalid, expired or no longer active.' }, 404);
+    }
+    if (isQuote) return json({ success: true, quote: row });
+    return json({ success: true, completion: { ...row, evidence: JSON.parse(row.evidence_json || '[]') } });
+  }
+
+  if (method === 'POST' && publicQuoteAcceptMatch) {
+    const tokenHash = await sha256(decodeURIComponent(publicQuoteAcceptMatch[1]));
+    const now = new Date().toISOString();
+    const row = await env.DB.prepare(`SELECT workflow_id, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!row || row.status !== 'QUOTE_APPROVED' || row.quote_token_expires_at < Date.now()) return json({ success: false, error: 'This quotation cannot be accepted. Ask HYNOVA for a current link.' }, 409);
+    const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'CUSTOMER_ACCEPTED', customer_accepted_at = ?, updated_at = ? WHERE workflow_id = ? AND status = 'QUOTE_APPROVED'`)
+      .bind(now, now, row.workflow_id).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'This quotation has already been actioned.' }, 409);
+    await env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at) VALUES (?, ?, 'CUSTOMER_ACCEPTED_QUOTE', NULL, '{}', ?)`)
+      .bind(`evt_${randomHex(16)}`, row.workflow_id, now).run();
+    return json({ success: true, status: 'CUSTOMER_ACCEPTED' });
+  }
+
+  if (method === 'POST' && publicCompletionConfirmMatch) {
+    const tokenHash = await sha256(decodeURIComponent(publicCompletionConfirmMatch[1]));
+    const now = new Date().toISOString();
+    const row = await env.DB.prepare(`SELECT workflow_id, status, completion_token_expires_at, hourly_rate_kes, approved_hours, technician_level FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!row || row.status !== 'AWAITING_CUSTOMER_CONFIRMATION' || row.completion_token_expires_at < Date.now()) return json({ success: false, error: 'This completion confirmation link is invalid or expired.' }, 409);
+    const settings = await env.DB.prepare('SELECT platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first<any>();
+    if (!settings) return json({ success: false, error: 'Technician compensation settings are not initialized.' }, 503);
+    const totals = calculateTechnicianProjectPricing({
+      hourlyRateKes: Number(row.hourly_rate_kes), approvedHours: Number(row.approved_hours),
+      platformMarkupBps: Number(settings.platform_markup_bps), minimumPlatformFeeKes: Number(settings.minimum_platform_fee_kes)
+    });
+    const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'COMPLETED', customer_confirmed_at = ?, technician_payout_kes = ?, platform_fee_kes = ?, payout_status = 'CALCULATED_PENDING_FINANCE', updated_at = ? WHERE workflow_id = ? AND status = 'AWAITING_CUSTOMER_CONFIRMATION'`)
+      .bind(now, totals.technicianPayoutKes, totals.platformFeeKes, now, row.workflow_id).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Completion has already been confirmed.' }, 409);
+    await env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at) VALUES (?, ?, 'CUSTOMER_CONFIRMED_COMPLETION', NULL, ?, ?)`)
+      .bind(`evt_${randomHex(16)}`, row.workflow_id, JSON.stringify({ technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' }), now).run();
+    return json({ success: true, status: 'COMPLETED', payout: { technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' } });
+  }
+
+  if (method === 'GET' && publicQuotePageMatch) {
+    const token = decodeURIComponent(publicQuotePageMatch[1]);
+    const tokenHash = await sha256(token);
+    const quote = await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!quote || quote.status !== 'QUOTE_APPROVED' || quote.quote_token_expires_at < Date.now()) return new Response('This HYNOVA quotation link is invalid or expired.', { status: 404 });
+    const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA quotation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}pre{white-space:pre-wrap;font:inherit;line-height:1.5}.total{font-size:22px;font-weight:bold;border-top:1px solid #ddd;padding-top:14px}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Quotation ${escapeHtml(quote.quote_ref)}</h2><p>Hello ${escapeHtml(quote.customer_name)},</p><p><b>Service:</b> ${escapeHtml(quote.requested_service)}</p><h3>Approved scope</h3><pre>${escapeHtml(quote.project_scope)}</pre><p>Equipment and materials: KES ${Number(quote.hardware_subtotal_kes).toLocaleString('en-KE')}</p><p>Labour and installation: KES ${Number(quote.labour_kes).toLocaleString('en-KE')}</p><p>VAT (16%): KES ${Number(quote.vat_kes).toLocaleString('en-KE')}</p><p class="total">Total: KES ${Number(quote.grand_total_kes).toLocaleString('en-KE')}</p><p>This quotation is subject to the approved scope and site conditions.</p><button id="accept">Accept quotation</button><p id="result" role="status"></p></main><script>document.getElementById('accept').addEventListener('click',async()=>{const b=document.getElementById('accept'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/quotes/${encodeURIComponent(token)}/accept',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not accept quotation');r.textContent='Thank you. Your quotation has been accepted. HYNOVA will contact you about scheduling.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Accept quotation'}})</script></body></html>`;
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+
+  if (method === 'GET' && publicCompletionPageMatch) {
+    const token = decodeURIComponent(publicCompletionPageMatch[1]);
+    const tokenHash = await sha256(token);
+    const completion = await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, completion_notes, evidence_json, status, completion_token_expires_at FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!completion || completion.status !== 'AWAITING_CUSTOMER_CONFIRMATION' || completion.completion_token_expires_at < Date.now()) return new Response('This HYNOVA completion link is invalid or expired.', { status: 404 });
+    const evidence = JSON.parse(completion.evidence_json || '[]') as Array<{type:string;url:string;description:string}>;
+    const evidenceHtml = evidence.map((item) => `<li><a href="${escapeHtml(item.url)}" rel="noopener noreferrer">${escapeHtml(item.description || item.type)}</a></li>`).join('');
+    const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA completion confirmation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}li{margin:8px 0}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Completion confirmation — ${escapeHtml(completion.quote_ref)}</h2><p>Hello ${escapeHtml(completion.customer_name)},</p><p>Service: ${escapeHtml(completion.requested_service)}</p><h3>Technician completion notes</h3><p>${escapeHtml(completion.completion_notes)}</p><h3>Evidence supplied</h3><ul>${evidenceHtml}</ul><p>Please confirm only if the work has been completed to your satisfaction.</p><button id="confirm">Confirm completed work</button><p id="result" role="status"></p></main><script>document.getElementById('confirm').addEventListener('click',async()=>{const b=document.getElementById('confirm'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/completions/${encodeURIComponent(token)}/confirm',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not confirm completion');r.textContent='Thank you. HYNOVA has recorded your confirmation.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Confirm completed work'}})</script></body></html>`;
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+
+  const workflowIdMatch = path.match(/^\\/api\\/operations\\/project-workflows\\/([^/]+)(?:\\/(approve|assign|start|complete|quote\\.pdf))?$/);
+  if (method === 'GET' && path === '/api/operations/project-workflows') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({ success:false,error:'Project workflow access is restricted to authorized HYNOVA staff.' },403);
+    const rows = await env.DB.prepare('SELECT workflow_id, lead_ref, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, technician_ref, technician_name, technician_level, approved_hours, completion_notes, evidence_json, technician_payout_kes, platform_fee_kes, payout_status, created_at, updated_at FROM project_workflows WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100')
+      .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
+    return json({success:true,workflows:rows.results.map((row)=>({...row,evidence:JSON.parse(row.evidence_json||'[]')}))});
+  }
+
+  if (method === 'GET' && path === '/api/operations/technicians') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Technician directory access is restricted to HYNOVA operations.'},403);
+    const rows = await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection = 'technicians' AND (tenant_id = ? OR organization_id = ?) ORDER BY created_at DESC LIMIT 200")
+      .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId, env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<{data_json:string}>();
+    const technicians = rows.results.map((row)=>JSON.parse(row.data_json)).filter((tech:any)=>tech.status==='Active' && tech.technicianId && tech.fullName);
+    return json({success:true,technicians});
+  }
+
+  if (method === 'POST' && path === '/api/operations/project-workflows') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only authorized HYNOVA staff can prepare a quotation.'},403);
+    const leadRef = typeof body.leadRef === 'string' ? body.leadRef.trim() : '';
+    const scope = typeof body.projectScope === 'string' ? body.projectScope.trim() : '';
+    const hardware = Number(body.hardwareSubtotalKes), labour = Number(body.labourKes);
+    if (!leadRef || !scope || scope.length > 4000 || !Number.isSafeInteger(hardware) || hardware < 0 || !Number.isSafeInteger(labour) || labour < 0 || hardware + labour <= 0) return json({success:false,error:'Select an enquiry, enter the approved project scope and valid equipment/labour amounts.'},400);
+    const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const lead = await env.DB.prepare('SELECT lead_ref, customer_name, customer_phone, customer_email, requested_service, customer_request, county, town FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?')
+      .bind(leadRef,orgId).first<any>();
+    if (!lead) return json({success:false,error:'Enquiry not found in the HYNOVA organization.'},404);
+    const subtotal = hardware + labour, vat = Math.round(subtotal * 0.16), total = subtotal + vat;
+    const workflowId = `wf_${randomHex(16)}`, quoteRef = createRecordId('HYN-Q'), token = randomHex(32), now = new Date().toISOString();
+    const tokenExpiry = Date.now() + 14*24*60*60*1000;
+    await env.DB.prepare(`INSERT INTO project_workflows (workflow_id,lead_ref,quote_ref,organization_id,customer_name,customer_phone,customer_email,requested_service,customer_request,county,town,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,quote_token_hash,quote_token_expires_at,created_by,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'QUOTE_DRAFT',?,?,?,?,?)`)
+      .bind(workflowId,leadRef,quoteRef,orgId,lead.customer_name,lead.customer_phone,lead.customer_email,lead.requested_service,lead.customer_request,lead.county,lead.town,scope,hardware,labour,vat,total,await sha256(token),tokenExpiry,auth.user.user_id,now,now).run();
+    await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_DRAFTED',?,?,?)")
+      .bind(`evt_${randomHex(16)}`,workflowId,auth.user.user_id,JSON.stringify({quoteRef,leadRef,hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,totalKes:total}),now).run();
+    await env.DB.prepare("UPDATE lead_enquiries SET follow_up_status = 'Quote Prepared', updated_at = ? WHERE lead_ref = ? AND organization_id = ?")
+      .bind(now,leadRef,orgId).run();
+    return json({success:true,workflow:{workflowId,leadRef,quoteRef,status:'QUOTE_DRAFT',hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,grandTotalKes:total},customerQuoteUrl:`${new URL(request.url).origin}/q/${token}`},201);
+  }
+
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Quotation access is restricted to authorized HYNOVA staff.'},403);
+    const row = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
+      .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    if (!row) return json({success:false,error:'Project workflow not found.'},404);
+    return new Response(buildWorkflowQuotePdf(row),{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="${row.quote_ref}.pdf"`,'Cache-Control':'no-store'}});
+  }
+
+  if (workflowIdMatch && method === 'POST' && ['approve','assign','start','complete'].includes(workflowIdMatch[2] || '')) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const action = workflowIdMatch[2];
+    const rolesByAction:Record<string,string[]> = {approve:['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'],assign:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],start:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE','TECHNICIAN'],complete:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE','TECHNICIAN']};
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !rolesByAction[action].includes(auth.role || ''))) return json({success:false,error:'You are not authorized to perform this project action.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), now = new Date().toISOString(), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
+    if (action === 'approve') {
+      if (workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can be approved.'},409);
+      await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND status='QUOTE_DRAFT'")
+        .bind(auth.user.user_id,now,now,id).run();
+      await env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE quote_ref=?").bind(workflow.quote_ref).run().catch(()=>undefined);
+      await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_APPROVED',?,?,?)")
+        .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({quoteRef:workflow.quote_ref}),now).run();
+      const tokenRow = await env.DB.prepare('SELECT quote_token_hash FROM project_workflows WHERE workflow_id=?').bind(id).first<any>();
+      return json({success:true,status:'QUOTE_APPROVED',quoteRef:workflow.quote_ref,customerQuoteUrl:'Use the customer quotation link created when the draft was prepared.'});
+    }
+    if (action === 'assign') {
+      if (workflow.status !== 'CUSTOMER_ACCEPTED') return json({success:false,error:'Customer acceptance is required before technician assignment.'},409);
+      const technicianRef = typeof body.technicianRef === 'string' ? body.technicianRef.trim() : '';
+      const level = typeof body.technicianLevel === 'string' ? body.technicianLevel : '';
+      const hours = Number(body.approvedHours);
+      if (!technicianRef || !['ASSOCIATE','PROFESSIONAL','SPECIALIST'].includes(level) || !Number.isFinite(hours) || hours <= 0 || hours > 1000) return json({success:false,error:'Choose an active technician, level and approved estimated hours.'},400);
+      const techRows = await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='technicians' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+        .bind(technicianRef,orgId,orgId).all<{data_json:string}>();
+      const tech = techRows.results[0] ? JSON.parse(techRows.results[0].data_json) : null;
+      if (!tech || tech.status !== 'Active') return json({success:false,error:'The selected technician is not active in HYNOVA records.'},404);
+      const settings = await env.DB.prepare('SELECT associate_hourly_kes,professional_hourly_kes,specialist_hourly_kes FROM technician_compensation_settings WHERE settings_id=1').first<any>();
+      if (!settings) return json({success:false,error:'Technician compensation settings are not initialized.'},503);
+      const rate = Number(level==='ASSOCIATE'?settings.associate_hourly_kes:level==='SPECIALIST'?settings.specialist_hourly_kes:settings.professional_hourly_kes);
+      await env.DB.prepare("UPDATE project_workflows SET status='TECHNICIAN_ASSIGNED',technician_ref=?,technician_name=?,technician_level=?,hourly_rate_kes=?,approved_hours=?,assigned_at=?,updated_at=? WHERE workflow_id=? AND status='CUSTOMER_ACCEPTED'")
+        .bind(technicianRef,tech.fullName,level,rate,hours,now,now,id).run();
+      await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'TECHNICIAN_ASSIGNED',?,?,?)")
+        .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({technicianRef,technicianName:tech.fullName,technicianLevel:level,approvedHours:hours}),now).run();
+      return json({success:true,status:'TECHNICIAN_ASSIGNED',technicianName:tech.fullName,approvedHours:hours});
+    }
+    if (action === 'start') {
+      if (workflow.status !== 'TECHNICIAN_ASSIGNED') return json({success:false,error:'Assign a technician before starting work.'},409);
+      await env.DB.prepare("UPDATE project_workflows SET status='IN_PROGRESS',started_at=?,updated_at=? WHERE workflow_id=? AND status='TECHNICIAN_ASSIGNED'")
+        .bind(now,now,id).run();
+      await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'WORK_STARTED',?,'{}',?)")
+        .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,now).run();
+      return json({success:true,status:'IN_PROGRESS'});
+    }
+    const notes = typeof body.completionNotes === 'string' ? body.completionNotes.trim() : '';
+    const evidence = Array.isArray(body.evidence) ? body.evidence : [];
+    const safeEvidence = evidence.filter((item:any)=>item && ['photo','video','document'].includes(item.type) && typeof item.url==='string' && item.url.length<=1000 && /^https:\/\//i.test(item.url) && typeof item.description==='string').slice(0,12);
+    if (workflow.status !== 'IN_PROGRESS' || notes.length < 10 || safeEvidence.length < 1) return json({success:false,error:'Work must be in progress. Add completion notes and at least one HTTPS evidence link.'},409);
+    const completionToken = randomHex(32), completionHash = await sha256(completionToken), expiry = Date.now()+14*24*60*60*1000;
+    await env.DB.prepare("UPDATE project_workflows SET status='AWAITING_CUSTOMER_CONFIRMATION',completion_notes=?,evidence_json=?,completion_token_hash=?,completion_token_expires_at=?,updated_at=? WHERE workflow_id=? AND status='IN_PROGRESS'")
+      .bind(notes,JSON.stringify(safeEvidence),completionHash,expiry,now,id).run();
+    await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'WORK_SUBMITTED_FOR_CUSTOMER_CONFIRMATION',?,?,?)")
+      .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({evidenceCount:safeEvidence.length}),now).run();
+    return json({success:true,status:'AWAITING_CUSTOMER_CONFIRMATION',customerCompletionUrl:`${new URL(request.url).origin}/c/${completionToken}`});
   }
 
   if (method === 'POST' && path === '/api/technician-applications') {
