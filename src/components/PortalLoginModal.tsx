@@ -508,7 +508,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
               </div>
 
               {/* Sub-action for Technician & Supplier: Log In vs Apply / Onboard */}
-              {(selectedEnterpriseRole === 'technician' || selectedEnterpriseRole === 'supplier') && (
+              {selectedEnterpriseRole === 'technician' && (
                 <div className="flex rounded-xl bg-[#EEECEC] p-1 text-xs font-extrabold">
                   <button
                     type="button"
@@ -533,9 +533,15 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                       enterpriseAction === 'apply' ? 'bg-[#FFFFFF] text-[#C01E25]' : 'text-[#5C4D50]'
                     }`}
                   >
-                    {selectedEnterpriseRole === 'technician' ? 'Technician Application' : 'Supplier Onboarding'}
+                    Technician Application
                   </button>
                 </div>
+              )}
+
+              {selectedEnterpriseRole === 'supplier' && (
+                <p className="rounded-xl border border-[#EEECEC] bg-[#EEECEC]/40 p-3 text-xs text-[#5C4D50]" role="note">
+                  Supplier access is invitation-only. HYNOVA administrators assign supplier access after onboarding review.
+                </p>
               )}
 
               {/* ROLE SPECIFIC FORMS */}
