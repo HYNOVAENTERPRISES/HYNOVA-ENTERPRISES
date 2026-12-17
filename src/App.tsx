@@ -14,7 +14,7 @@ import { SolutionsView } from './components/SolutionsView';
 import { HowItWorksView } from './components/HowItWorksView';
 import { AboutView } from './components/AboutView';
 import { CustomerPortal } from './components/CustomerPortal';
-import { TechnicianPortal } from './components/TechnicianPortal';
+import { TechnicianPortal } from './components/TechnicianPortal';\nimport { TechnicianApplication } from './components/TechnicianApplication';
 import { SupplierPortal } from './components/SupplierPortal';
 import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
@@ -130,7 +130,7 @@ export default function App() {
           />
         )}
 
-        {currentView === 'technician-portal' && (
+        {currentView === 'technician-apply' && <TechnicianApplication />}\n\n        {currentView === 'technician-portal' && (
           <TechnicianPortal />
         )}
 
