@@ -359,7 +359,7 @@ const sendLeadEmails = async (env: Env, lead: LeadEmailPayload): Promise<{ statu
 const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[character] || character));
-const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): Uint8Array => {
+const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): ArrayBuffer => {
   const clean = (value: unknown) => String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7E]/g, '?').replace(/[\\()]/g, (c) => `\\${c}`);
   const lines = [
     'HYNOVA ENTERPRISES',
@@ -411,7 +411,7 @@ const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): Uint8Array =>
   pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   offsets.slice(1).forEach((offset) => { pdf += `${String(offset).padStart(10, '0')} 00000 n \n`; });
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-  return new TextEncoder().encode(pdf);
+  return new TextEncoder().encode(pdf).buffer as ArrayBuffer;
 };
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
@@ -898,9 +898,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const existingRows = await env.DB.prepare("SELECT record_id,data_json FROM tenant_records WHERE collection='technicians' AND organization_id=?").bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
     const existing = existingRows.results.find((row:any)=>{try{return JSON.parse(row.data_json).applicationRef===applicationRef;}catch{return false;}});
     if (existing) return json({success:true,technician:JSON.parse(existing.data_json),alreadyOnboarded:true});
+    const tenantId = auth.tenantId || env.PLATFORM_ORGANIZATION_ID;
+    if (!tenantId) return json({success:false,error:'HYNOVA organization is not configured for this Preview.'},503);
     const technicianId = createRecordId('HYN-TECH');
     const technician = {technicianId,applicationRef,fullName:application.full_name,phone:application.phone,email:application.email,baseCounty:application.county,town:application.town,specialties:JSON.parse(application.specialties_json||'[]'),status:'Active',availability:'Available',onboardedAt:new Date().toISOString()};
-    await saveTenantRecord(env,auth.tenantId,env.PLATFORM_ORGANIZATION_ID || auth.tenantId,'technicians',technicianId,technician);
+    await saveTenantRecord(env,tenantId,env.PLATFORM_ORGANIZATION_ID || tenantId,'technicians',technicianId,technician);
     return json({success:true,technician},201);
   }
 
