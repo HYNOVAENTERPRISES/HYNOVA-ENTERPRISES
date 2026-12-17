@@ -776,7 +776,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
       return json({ success: false, error: 'Technician application access is restricted to authorized HYNOVA operations staff.' }, 403);
     }
-    const result = await env.DB.prepare(`SELECT application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, review_note, created_at, updated_at
+    const result = await env.DB.prepare(`SELECT application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, review_note, notification_status, notification_error, created_at, updated_at
       FROM technician_applications ORDER BY created_at DESC LIMIT 200`).all();
     return json({ success: true, applications: result.results.map((row: any) => ({...row, specialties: JSON.parse(row.specialties_json || '[]'), details: JSON.parse(row.application_json || '{}')})) });
   }
