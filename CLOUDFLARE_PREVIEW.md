@@ -25,3 +25,7 @@ Google sign-in uses a Firebase ID token, verified server-side, and the paired D1
 - M-Pesa payments are not connected.
 - Several legacy Express routes and customer portal project, invoice, and messaging workflows have not yet been migrated.
 - `otp_verifications` and `otp_rate_limits` are retained legacy tables and are unused. No migration drops them.
+
+## End-to-end Preview transaction
+
+Follow [the Preview E2E runbook](docs/PREVIEW_E2E_RUNBOOK.md) after deploying the latest CI-passing branch commit and applying migrations 0005 then 0006 to the Preview database. Do not declare the workflow complete until a test lead, quote acceptance, technician assignment, completion confirmation and payout calculation are verified in Preview D1.
