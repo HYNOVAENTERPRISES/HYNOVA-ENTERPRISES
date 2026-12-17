@@ -634,8 +634,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const experience = Number(body.experienceYears);
     const summary = typeof body.experienceSummary === 'string' ? body.experienceSummary.trim() : '';
     const specialties = Array.isArray(body.specialties) ? body.specialties.filter((v): v is string => typeof v === 'string').slice(0, 30) : [];
-    if (!fullName || fullName.length > 120 || !/^((\\+?254)|0)?[17]\\d{8}$/.test(phone.replace(/[\\s-]/g, ''))
-      || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 160
+    if (!fullName || fullName.length > 120 || !/^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''))
+      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160
       || !county || county.length > 100 || !town || town.length > 120
       || !Number.isInteger(experience) || experience < 0 || experience > 60
       || summary.length < 20 || summary.length > 4000 || specialties.length === 0
@@ -699,7 +699,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, applications: result.results.map((row: any) => ({...row, specialties: JSON.parse(row.specialties_json || '[]'), details: JSON.parse(row.application_json || '{}')})) });
   }
 
-  const technicianReviewMatch = path.match(/^\\/api\\/operations\\/technician-applications\\/([^/]+)$/);
+  const technicianReviewMatch = path.match(/^\/api\/operations\/technician-applications\/([^/]+)$/);
   if (method === 'PATCH' && technicianReviewMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
