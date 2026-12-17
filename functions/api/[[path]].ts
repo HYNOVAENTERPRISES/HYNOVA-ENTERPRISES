@@ -720,7 +720,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && publicCompletionConfirmMatch) {
     const tokenHash = await sha256(decodeURIComponent(publicCompletionConfirmMatch[1]));
     const now = new Date().toISOString();
-    const row = await env.DB.prepare(`SELECT workflow_id, status, completion_token_expires_at, hourly_rate_kes, approved_hours, technician_level FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    const row = await env.DB.prepare(`SELECT workflow_id, quote_ref, requested_service, project_scope, technician_name, status, completion_token_expires_at, hourly_rate_kes, approved_hours, technician_level, created_by FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
     if (!row || !isAllowedProjectWorkflowTransition(row.status, 'COMPLETED') || row.completion_token_expires_at < Date.now()) return json({ success: false, error: 'This completion confirmation link is invalid or expired.' }, 409);
     const settings = await env.DB.prepare('SELECT platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first<any>();
     if (!settings) return json({ success: false, error: 'Technician compensation settings are not initialized.' }, 503);
@@ -728,11 +728,21 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       hourlyRateKes: Number(row.hourly_rate_kes), approvedHours: Number(row.approved_hours),
       platformMarkupBps: Number(settings.platform_markup_bps), minimumPlatformFeeKes: Number(settings.minimum_platform_fee_kes)
     });
-    const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'COMPLETED', customer_confirmed_at = ?, technician_payout_kes = ?, platform_fee_kes = ?, payout_status = 'CALCULATED_PENDING_FINANCE', updated_at = ? WHERE workflow_id = ? AND status = 'AWAITING_CUSTOMER_CONFIRMATION'`)
-      .bind(now, totals.technicianPayoutKes, totals.platformFeeKes, now, row.workflow_id).run();
-    if (!updated.meta.changes) return json({ success: false, error: 'Completion has already been confirmed.' }, 409);
-    await env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at) VALUES (?, ?, 'CUSTOMER_CONFIRMED_COMPLETION', NULL, ?, ?)`)
-      .bind(`evt_${randomHex(16)}`, row.workflow_id, JSON.stringify({ technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' }), now).run();
+    const payoutCalculationId = `tcalc_${randomHex(16)}`;
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE project_workflows SET status = 'COMPLETED', customer_confirmed_at = ?, technician_payout_kes = ?, platform_fee_kes = ?, payout_status = 'CALCULATED_PENDING_FINANCE', updated_at = ? WHERE workflow_id = ? AND status = 'AWAITING_CUSTOMER_CONFIRMATION'`)
+        .bind(now, totals.technicianPayoutKes, totals.platformFeeKes, now, row.workflow_id),
+      env.DB.prepare(`INSERT INTO technician_project_calculations
+        (calculation_id, project_ref, customer_ref, service_category, project_description, technician_name, technician_level, hourly_rate_kes, approved_hours, additional_approved_hours, technician_labour_kes, platform_fee_kes, transport_kes, materials_kes, equipment_kes, other_expenses_kes, tax_amount_kes, customer_total_kes, technician_payout_kes, platform_revenue_kes, created_by, created_at, customer_variation_approved)
+        SELECT ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, 0
+        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
+        .bind(payoutCalculationId, row.quote_ref, row.requested_service, row.project_scope, row.technician_name, row.technician_level, Number(row.hourly_rate_kes), Number(row.approved_hours), totals.technicianLabourKes, totals.platformFeeKes, totals.customerTotalKes, totals.technicianPayoutKes, totals.platformRevenueKes, row.created_by, now, row.workflow_id, now),
+      env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at)
+        SELECT ?, ?, 'CUSTOMER_CONFIRMED_COMPLETION', NULL, ?, ?
+        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
+        .bind(`evt_${randomHex(16)}`, row.workflow_id, JSON.stringify({ technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE', calculationId: payoutCalculationId }), now, row.workflow_id, now)
+    ]);
+    if (!results[0].meta.changes) return json({ success: false, error: 'Completion has already been confirmed.' }, 409);
     return json({ success: true, status: 'COMPLETED', payout: { technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' } });
   }
   if (method === 'GET' && publicQuotePageMatch) {
