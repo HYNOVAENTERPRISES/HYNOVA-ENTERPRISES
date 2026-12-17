@@ -689,6 +689,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!invite || invite.accepted_at || invite.expires_at <= Date.now() || invite.email !== claims.email.toLowerCase()) {
       return json({ success: false, error: 'Invitation is invalid, expired, already used, or belongs to another email.' }, 403);
     }
+    if (invite.role === 'TECHNICIAN') {
+      const approvedApplication = await env.DB.prepare(
+        "SELECT application_ref FROM technician_applications WHERE lower(email) = ? AND status = 'APPROVED' ORDER BY updated_at DESC LIMIT 1"
+      ).bind(claims.email.toLowerCase()).first<{ application_ref: string }>();
+      if (!approvedApplication) {
+        return json({ success: false, error: 'Technician access requires an approved HYNOVA technician application.' }, 403);
+      }
+    }
     const user = await findUserByFirebaseUid(env, claims);
     await env.DB.batch([
       env.DB.prepare(`
@@ -1486,7 +1494,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       ...body,
       technicianId: createRecordId('HYN-TECH'),
       fullName, phone, baseCounty,
-      status: typeof body.status === 'string' && ['Active', 'Inactive', 'Onboarding'].includes(body.status) ? body.status : 'Onboarding',
+      // Manual creation is a pending directory record only. Active technician
+      // status is granted exclusively by the approved-application onboarding route.
+      status: 'Onboarding',
       availability: 'Unavailable'
     };
     await saveTenantRecord(env, auth.tenantId, auth.tenantId, 'technicians', technician.technicianId, technician);
