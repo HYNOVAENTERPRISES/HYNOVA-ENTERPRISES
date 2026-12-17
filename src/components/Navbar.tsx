@@ -148,7 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="bg-[#C01E25] hover:bg-[#a1181e] text-[#FFFFFF] font-extrabold text-xs sm:text-sm px-4.5 py-2.5 rounded-xl shadow-md shadow-[#C01E25]/25 flex items-center gap-1.5 transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Get Recommendation</span>
+              <span>Get a Quote</span>
             </button>
 
             {/* Desktop Slide-Down Menu Toggle Button */}
@@ -185,7 +185,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="hidden sm:flex bg-[#C01E25] text-[#FFFFFF] font-extrabold text-xs px-3 py-2 rounded-xl items-center gap-1 shadow-xs cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Instant Sizing</span>
+              <span>Get a Quote</span>
             </button>
 
             <button
