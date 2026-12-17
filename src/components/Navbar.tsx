@@ -86,7 +86,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       badge: 'Maps Pinned'
     },
     { label: 'How It Works', view: 'how-it-works' },
-    { label: 'About', view: 'about' },\n    { label: 'Join HYTECH', view: 'technician-apply' },
+    { label: 'About', view: 'about' },
+    { label: 'Join HYTECH', view: 'technician-apply' },
     { label: 'Contact', view: 'contact', action: handleContactClick },
   ];
 
