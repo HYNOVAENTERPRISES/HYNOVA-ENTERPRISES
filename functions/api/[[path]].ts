@@ -917,7 +917,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'];
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({ success:false,error:'Project workflow access is restricted to authorized HYNOVA staff.' },403);
-    const rows = await env.DB.prepare('SELECT workflow_id, lead_ref, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, technician_ref, technician_name, technician_level, approved_hours, completion_notes, evidence_json, technician_payout_kes, platform_fee_kes, payout_status, created_at, updated_at FROM project_workflows WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100')
+    const rows = await env.DB.prepare('SELECT workflow_id, lead_ref, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, bom_valid, management_approval_required, management_approved_by, commercial_assessed_at, technician_ref, technician_name, technician_level, approved_hours, completion_notes, evidence_json, technician_payout_kes, platform_fee_kes, payout_status, created_at, updated_at FROM project_workflows WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100')
       .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
     return json({success:true,workflows:rows.results.map((row)=>({...row,evidence:JSON.parse(row.evidence_json||'[]')}))});
   }
@@ -977,6 +977,15 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({success:true,commercial:{...row,bom:JSON.parse(row.bom_json || '{}')}});
   }
 
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'commercial') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
+    const row = await env.DB.prepare('SELECT workflow_id, quote_ref, bom_json, direct_cost_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    if (!row) return json({success:false,error:'Project workflow not found.'},404);
+    return json({success:true,commercial:{...row,bom:JSON.parse(row.bom_json || '{}')}});
+  }
   if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
