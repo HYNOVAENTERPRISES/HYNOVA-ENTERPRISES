@@ -38,7 +38,9 @@ export function remoteProjectPrice(hours:number, internalHourlyCost:number, marg
   const safeHours=Math.max(0,Math.min(1000,Number(hours)||0));
   const safeHourlyCost=Math.max(0,Math.min(1000000,Number(internalHourlyCost)||0));
   const labour=safeHours*safeHourlyCost;
-  const margin=labour*Math.max(0,Math.min(2,marginPct));
-  const subtotal=labour+margin+Math.max(0,thirdPartyCosts);
-  return {hours:safeHours,internalLabour:labour,margin,thirdPartyCosts:Math.max(0,thirdPartyCosts),subtotal,vat:Math.round(subtotal*HYNOVA_VAT_RATE),total:Math.round(subtotal*(1+HYNOVA_VAT_RATE))};
+  const safeThirdPartyCosts=Math.max(0,Math.min(100000000,Number(thirdPartyCosts)||0));
+  const directCost=labour+safeThirdPartyCosts;
+  const margin=directCost*Math.max(0,Math.min(2,marginPct));
+  const subtotal=directCost+margin;
+  return {hours:safeHours,internalLabour:labour,margin,thirdPartyCosts:safeThirdPartyCosts,directCost,subtotal,vat:Math.round(subtotal*HYNOVA_VAT_RATE),total:Math.round(subtotal*(1+HYNOVA_VAT_RATE))};
 }
