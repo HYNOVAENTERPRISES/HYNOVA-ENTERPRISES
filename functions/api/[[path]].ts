@@ -2,6 +2,7 @@ import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
 import { calculateTechnicianProjectPricing } from '../shared/hynova-technician-pricing';
 import { isAllowedProjectWorkflowTransition } from '../shared/project-workflow';
 import { assessQuotationCommercials, HYNOVA_COST_MARKUP_BPS, HYNOVA_DEPOSIT_PERCENT } from '../shared/quotation-commercial-controls';
+import { hasPlatformOrganizationRole, redactWorkflowFinancials } from '../shared/financial-access';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 interface D1Result<T = unknown> {
   results: T[];
@@ -778,7 +779,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) {
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) {
       return json({ success: false, error: 'Pricing configuration is restricted to authorized HYNOVA administrators.' }, 403);
     }
     if (method === 'GET') {
@@ -797,7 +798,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) {
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) {
       return json({ success: false, error: 'Technician pricing is restricted to authorized HYNOVA staff.' }, 403);
     }
     const projectRef = typeof body.projectRef === 'string' ? body.projectRef.trim() : '';
@@ -858,12 +859,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && publicQuoteAcceptMatch) {
     const tokenHash = await sha256(decodeURIComponent(publicQuoteAcceptMatch[1]));
     const now = new Date().toISOString();
-    const row = await env.DB.prepare(`SELECT workflow_id, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
+    const row = await env.DB.prepare(`SELECT workflow_id, organization_id, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
     if (!row || !isAllowedProjectWorkflowTransition(row.status, 'CUSTOMER_ACCEPTED') || row.quote_token_expires_at < Date.now()) return json({ success: false, error: 'This quotation cannot be accepted. Ask HYNOVA for a current link.' }, 409);
-    const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'CUSTOMER_ACCEPTED', customer_accepted_at = ?, updated_at = ? WHERE workflow_id = ? AND status = 'QUOTE_APPROVED'`)
-      .bind(now, now, row.workflow_id).run();
+    const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'CUSTOMER_ACCEPTED', customer_accepted_at = ?, updated_at = ? WHERE workflow_id = ? AND organization_id = ? AND status = 'QUOTE_APPROVED'`)
+      .bind(now, now, row.workflow_id, row.organization_id).run();
     if (!updated.meta.changes) return json({ success: false, error: 'This quotation has already been actioned.' }, 409);
-    await env.DB.prepare("UPDATE quotes SET status='Accepted' WHERE quote_ref=(SELECT quote_ref FROM project_workflows WHERE workflow_id=?)").bind(row.workflow_id).run();
+    await env.DB.prepare("UPDATE quotes SET status='Accepted' WHERE organization_id=? AND quote_ref=(SELECT quote_ref FROM project_workflows WHERE workflow_id=? AND organization_id=?)").bind(row.organization_id,row.workflow_id,row.organization_id).run();
     await env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at) VALUES (?, ?, 'CUSTOMER_ACCEPTED_QUOTE', NULL, '{}', ?)`)
       .bind(`evt_${randomHex(16)}`, row.workflow_id, now).run();
     return json({ success: true, status: 'CUSTOMER_ACCEPTED' });
@@ -871,7 +872,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && publicCompletionConfirmMatch) {
     const tokenHash = await sha256(decodeURIComponent(publicCompletionConfirmMatch[1]));
     const now = new Date().toISOString();
-    const row = await env.DB.prepare(`SELECT workflow_id, quote_ref, requested_service, project_scope, grand_total_kes, technician_name, status, completion_token_expires_at, hourly_rate_kes, approved_hours, technician_level, created_by FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    const row = await env.DB.prepare(`SELECT workflow_id, organization_id, quote_ref, requested_service, project_scope, grand_total_kes, technician_name, status, completion_token_expires_at, hourly_rate_kes, approved_hours, technician_level, created_by FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
     if (!row || !isAllowedProjectWorkflowTransition(row.status, 'COMPLETED') || row.completion_token_expires_at < Date.now()) return json({ success: false, error: 'This completion confirmation link is invalid or expired.' }, 409);
     const settings = await env.DB.prepare('SELECT platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first<any>();
     if (!settings) return json({ success: false, error: 'Technician compensation settings are not initialized.' }, 503);
@@ -881,20 +882,20 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     });
     const payoutCalculationId = `tcalc_${randomHex(16)}`;
     const results = await env.DB.batch([
-      env.DB.prepare(`UPDATE project_workflows SET status = 'COMPLETED', customer_confirmed_at = ?, technician_payout_kes = ?, platform_fee_kes = ?, payout_status = 'CALCULATED_PENDING_FINANCE', updated_at = ? WHERE workflow_id = ? AND status = 'AWAITING_CUSTOMER_CONFIRMATION'`)
-        .bind(now, totals.technicianPayoutKes, totals.platformFeeKes, now, row.workflow_id),
+      env.DB.prepare(`UPDATE project_workflows SET status = 'COMPLETED', customer_confirmed_at = ?, technician_payout_kes = ?, platform_fee_kes = ?, payout_status = 'CALCULATED_PENDING_FINANCE', updated_at = ? WHERE workflow_id = ? AND organization_id = ? AND status = 'AWAITING_CUSTOMER_CONFIRMATION'`)
+        .bind(now, totals.technicianPayoutKes, totals.platformFeeKes, now, row.workflow_id, row.organization_id),
       env.DB.prepare(`INSERT INTO technician_project_calculations
         (calculation_id, project_ref, customer_ref, service_category, project_description, technician_name, technician_level, hourly_rate_kes, approved_hours, additional_approved_hours, technician_labour_kes, platform_fee_kes, transport_kes, materials_kes, equipment_kes, other_expenses_kes, tax_amount_kes, customer_total_kes, technician_payout_kes, platform_revenue_kes, created_by, created_at, customer_variation_approved)
         SELECT ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, 0
-        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
-        .bind(payoutCalculationId, row.quote_ref, row.requested_service, row.project_scope, row.technician_name, row.technician_level, Number(row.hourly_rate_kes), Number(row.approved_hours), totals.technicianLabourKes, totals.platformFeeKes, Number(row.grand_total_kes), totals.technicianPayoutKes, totals.platformRevenueKes, row.created_by, now, row.workflow_id, now),
+        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND organization_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
+        .bind(payoutCalculationId, row.quote_ref, row.requested_service, row.project_scope, row.technician_name, row.technician_level, Number(row.hourly_rate_kes), Number(row.approved_hours), totals.technicianLabourKes, totals.platformFeeKes, Number(row.grand_total_kes), totals.technicianPayoutKes, totals.platformRevenueKes, row.created_by, now, row.workflow_id, row.organization_id, now),
       env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at)
         SELECT ?, ?, 'CUSTOMER_CONFIRMED_COMPLETION', NULL, ?, ?
-        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
-        .bind(`evt_${randomHex(16)}`, row.workflow_id, JSON.stringify({ technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE', calculationId: payoutCalculationId }), now, row.workflow_id, now)
+        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND organization_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
+        .bind(`evt_${randomHex(16)}`, row.workflow_id, JSON.stringify({ technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE', calculationId: payoutCalculationId }), now, row.workflow_id, row.organization_id, now)
     ]);
     if (!results[0].meta.changes) return json({ success: false, error: 'Completion has already been confirmed.' }, 409);
-    return json({ success: true, status: 'COMPLETED', payout: { technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' } });
+    return json({ success: true, status: 'COMPLETED' });
   }
   if (method === 'GET' && publicQuotePageMatch) {
     const token = decodeURIComponent(publicQuotePageMatch[1]);
@@ -919,8 +920,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Product supplier costs are restricted to HYNOVA management and Finance.'},403);
-    const rows = await env.DB.prepare('SELECT sku, product_id, name, category, supplier_name, unit, supplier_base_cost_kes, recommended_retail_kes, cost_verified_at, stock_status, is_active, updated_at FROM hynova_product_cost_catalog WHERE organization_id = ? AND is_active = 1 ORDER BY category, name').bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Product catalogue access is restricted to HYNOVA management and Finance.'},403);
+    const rows = await env.DB.prepare('SELECT sku, sku AS product_id, product_name AS name, category, unit_of_measure AS unit, description, published_price_ex_vat_kes, published_vat_kes, published_price_incl_vat_kes, is_active, updated_at FROM hynova_product_catalogue WHERE organization_id = ? AND is_active = 1 ORDER BY category, product_name').bind(env.PLATFORM_ORGANIZATION_ID).all<any>();
     return json({success:true,products:rows.results || []});
   }
 
@@ -928,52 +929,41 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management and Finance may sync supplier cost data.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Only HYNOVA management and Finance may maintain product identities.'},403);
     const products = Array.isArray(body.products) ? body.products : [];
-    if (!products.length || products.length > 500) return json({success:false,error:'Provide between 1 and 500 product catalogue records.'},400);
-    const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, now = new Date().toISOString();
-    try { await env.DB.prepare('SELECT sku FROM hynova_product_cost_catalog LIMIT 1').first<any>(); }
-    catch { return json({success:false,error:'Preview product cost catalogue schema is not ready. Apply migration 0012_quotation_commercial_controls.sql.'},503); }
-    const seen = new Set<string>(), normalized: Array<{sku:string;productId:string;name:string;category:string;supplier:string;unit:string;cost:number;retail:number;verifiedAt:string;stockStatus:string}> = [];
+    if (!products.length || products.length > 500) return json({success:false,error:'Provide between 1 and 500 product identity records.'},400);
+    const orgId = env.PLATFORM_ORGANIZATION_ID, now = new Date().toISOString();
+    const seen = new Set<string>();
+    const normalized: Array<{sku:string;name:string;category:string;unit:string}> = [];
     for (const item of products) {
       const sku = typeof item?.sku === 'string' ? item.sku.trim() : '';
-      const productId = typeof item?.id === 'string' ? item.id.trim() : '';
       const name = typeof item?.name === 'string' ? item.name.trim() : '';
       const category = typeof item?.category === 'string' ? item.category.trim() : '';
-      const supplier = typeof item?.supplierName === 'string' ? item.supplierName.trim() : '';
       const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
-      const cost = item?.supplierBaseCostKES, retail = item?.recommendedRetailKES;
-      const verifiedAt = typeof item?.updatedAt === 'string' ? item.updatedAt.trim() : '';
-      const verifiedAtMs = Date.parse(verifiedAt);
-      const allowedCategories = ['cctv','solar','networking','access','power','accessories','cables'];
-      if (!sku || sku.length > 80 || !productId || productId.length > 100 || !name || name.length > 200 || !allowedCategories.includes(category) || !supplier || supplier.length > 200 || !unit || unit.length > 80 || typeof cost !== 'number' || !Number.isSafeInteger(cost) || cost < 0 || typeof retail !== 'number' || !Number.isSafeInteger(retail) || retail < 0 || !Number.isFinite(verifiedAtMs) || verifiedAtMs > Date.now()) return json({success:false,error:'Every catalogue item must include a valid SKU, ID, name, supported category, supplier, unit, integer costs and a non-future updatedAt date.'},400);
-      if (seen.has(sku)) return json({success:false,error:'Duplicate SKU in catalogue sync: '+sku},400);
+      if (!sku || sku.length > 80 || !name || name.length > 200 || !category || category.length > 80 || !unit || unit.length > 80) return json({success:false,error:'Each product identity requires a SKU, name, category and unit.'},400);
+      if (seen.has(sku)) return json({success:false,error:'Duplicate SKU in product catalogue sync: '+sku},400);
       seen.add(sku);
-      normalized.push({sku,productId,name,category,supplier,unit,cost,retail,verifiedAt,stockStatus:typeof item.stockStatus==='string'?item.stockStatus.trim().slice(0,80):'Special Order'});
+      normalized.push({sku,name,category,unit});
     }
+    try { await env.DB.prepare('SELECT sku FROM hynova_product_catalogue LIMIT 1').first<any>(); }
+    catch { return json({success:false,error:'Preview normalized catalogue schema is not ready. Apply migrations 0015_quotation_relational_foundation.sql and 0017_canonical_catalogue_and_tenant_scope.sql.'},503); }
     for (const item of normalized) {
-      const existing = await env.DB.prepare('SELECT cost_verified_at FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=?').bind(orgId,item.sku).first<any>();
-      if (existing && Date.parse(String(existing.cost_verified_at)) > Date.parse(item.verifiedAt)) return json({success:false,error:'The local catalogue is older than the D1 record for SKU '+item.sku+'. Refresh the local product cost record before syncing.'},409);
+      await env.DB.prepare('INSERT INTO hynova_product_catalogue (organization_id,sku,product_name,category,unit_of_measure,is_active) VALUES (?,?,?,?,?,1) ON CONFLICT(organization_id,sku) DO UPDATE SET product_name=excluded.product_name,category=excluded.category,unit_of_measure=excluded.unit_of_measure,is_active=1,updated_at=CURRENT_TIMESTAMP')
+        .bind(orgId,item.sku,item.name,item.category,item.unit).run();
+      await env.DB.prepare('INSERT INTO hynova_commercial_catalog_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?, ?, \'PRODUCT\', ?, \'IMPORT\', ?, ?, ?)')
+        .bind('catalog_'+randomHex(16),orgId,item.sku,auth.user.user_id,JSON.stringify({name:item.name,category:item.category,unit:item.unit,source:'product identity sync; legacy cost and retail values ignored'}),now).run();
     }
-    for (const item of normalized) {
-      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog (organization_id,sku,product_id,name,category,supplier_name,unit,supplier_base_cost_kes,recommended_retail_kes,cost_verified_at,stock_status,is_active,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(organization_id,sku) DO UPDATE SET product_id=excluded.product_id,name=excluded.name,category=excluded.category,supplier_name=excluded.supplier_name,unit=excluded.unit,supplier_base_cost_kes=excluded.supplier_base_cost_kes,recommended_retail_kes=excluded.recommended_retail_kes,cost_verified_at=excluded.cost_verified_at,stock_status=excluded.stock_status,is_active=1,updated_at=excluded.updated_at,updated_by=excluded.updated_by')
-        .bind(orgId,item.sku,item.productId,item.name,item.category,item.supplier,item.unit,item.cost,item.retail,item.verifiedAt,item.stockStatus,now,auth.user.user_id).run();
-      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog_events (event_id,organization_id,sku,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,\'UPSERT\',?,?,?)')
-        .bind('cat_'+randomHex(16),orgId,item.sku,auth.user.user_id,JSON.stringify({name:item.name,category:item.category,supplier:item.supplier,unit:item.unit,cost:item.cost,retail:item.retail,verifiedAt:item.verifiedAt}),now).run();
-    }
-    const todayUtc = Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),new Date().getUTCDate());
-    const staleRecords = normalized.filter(item => { const d = new Date(Date.parse(item.verifiedAt)); return todayUtc - Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()) > 30 * 86400000; }).length;
-    return json({success:true,synced:normalized.length,staleRecords,message:'Product costs synced to HYNOVA D1. Entries older than 30 days remain stale and cannot pass approved-catalogue BOM validation.'});
+    return json({success:true,synced:normalized.length,message:'Product identities synced to the canonical catalogue. Supplier acquisition costs, supplier identities and published selling prices were not imported.'});
   }
   if (method === 'GET' && path === '/api/operations/project-workflows') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({ success:false,error:'Project workflow access is restricted to authorized HYNOVA staff.' },403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({ success:false,error:'Project workflow access is restricted to authorized HYNOVA staff.' },403);
     try {
       const rows = await env.DB.prepare('SELECT workflow_id, lead_ref, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_version, bom_valid, management_approval_required, management_approved_by, commercial_assessed_at, technician_ref, technician_name, technician_level, approved_hours, completion_notes, evidence_json, technician_payout_kes, platform_fee_kes, payout_status, created_at, updated_at FROM project_workflows WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100')
         .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
-      return json({success:true,workflows:rows.results.map((row)=>({...row,evidence:JSON.parse(row.evidence_json||'[]')})),canViewCommercials:auth.platformAdmin||['OWNER','ADMIN','EXECUTIVE','FINANCE'].includes(auth.role||''),canApproveCommercialExceptions:auth.platformAdmin||['OWNER','ADMIN','EXECUTIVE'].includes(auth.role||''),canViewTechnicianBriefs:auth.platformAdmin||['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'].includes(auth.role||'')});
+      return json({success:true,workflows:rows.results.map((row)=>({...redactWorkflowFinancials(row, auth.role, auth.platformAdmin), evidence:JSON.parse(row.evidence_json||'[]')})),canViewCommercials:auth.platformAdmin||['OWNER','ADMIN','EXECUTIVE','FINANCE'].includes(auth.role||''),canApproveCommercialExceptions:auth.platformAdmin||['OWNER','ADMIN','EXECUTIVE'].includes(auth.role||''),canViewTechnicianBriefs:auth.platformAdmin||['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'].includes(auth.role||'')});
     } catch {
       return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql and verify the new project_workflows columns.'},503);
     }
@@ -982,7 +972,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Technician directory access is restricted to HYNOVA operations.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Technician directory access is restricted to HYNOVA operations.'},403);
     const rows = await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection = 'technicians' AND (tenant_id = ? OR organization_id = ?) ORDER BY created_at DESC LIMIT 200")
       .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId, env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<{data_json:string}>();
     const technicians = rows.results.map((row)=>JSON.parse(row.data_json)).filter((tech:any)=>tech.status==='Active' && tech.technicianId && tech.fullName);
@@ -992,7 +982,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only authorized HYNOVA staff can prepare a quotation.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Only authorized HYNOVA staff can prepare a quotation.'},403);
     const leadRef = typeof body.leadRef === 'string' ? body.leadRef.trim() : '';
     const scope = typeof body.projectScope === 'string' ? body.projectScope.trim() : '';
     const hardware = Number(body.hardwareSubtotalKes), labour = Number(body.labourKes);
@@ -1027,7 +1017,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Technician briefs are restricted to HYNOVA management and operations.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Technician briefs are restricted to HYNOVA management and operations.'},403);
     const workflow = await env.DB.prepare('SELECT workflow_id, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, technician_ref, technician_name, technician_level, approved_hours, bom_json, bom_valid, commercial_assessed_at, status FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
     if (!workflow.technician_ref) return json({success:false,error:'Assign a verified technician before preparing the technician brief.'},409);
@@ -1035,7 +1025,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const bom = JSON.parse(workflow.bom_json || '{}');
     const items = [];
     for (const line of Array.isArray(bom.lines) ? bom.lines : []) {
-      const product = await env.DB.prepare('SELECT unit FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId,line.sku).first<any>();
+      const product = await env.DB.prepare('SELECT unit_of_measure AS unit FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId,line.sku).first<any>();
       items.push({sku:line.sku,name:line.name,category:line.category,quantity:line.quantity,unit:product?.unit || 'unit'});
     }
     return json({success:true,brief:{workflowId:workflow.workflow_id,quoteRef:workflow.quote_ref,status:workflow.status,customerName:workflow.customer_name,customerPhone:workflow.customer_phone,customerEmail:workflow.customer_email,requestedService:workflow.requested_service,county:workflow.county,town:workflow.town,projectScope:workflow.project_scope,technicianName:workflow.technician_name,technicianLevel:workflow.technician_level,approvedHours:workflow.approved_hours,items,noMaterialsRequired:!!bom.noMaterialsRequired,noMaterialsReason:bom.noMaterialsReason || null,preparedAt:new Date().toISOString()}});
@@ -1044,7 +1034,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Quotation version history is restricted to HYNOVA management and Finance.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Quotation version history is restricted to HYNOVA management and Finance.'},403);
     const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, id = decodeURIComponent(workflowIdMatch[1]);
     const workflow = await env.DB.prepare('SELECT quote_version FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(id,orgId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
@@ -1055,7 +1045,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
     let row:any;
     try {
       row = await env.DB.prepare('SELECT workflow_id, quote_ref, quote_version, bom_json, commercial_risk_flags_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at, commercial_risk_flags_json FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
@@ -1071,9 +1061,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal BOM and cost assessment is restricted to HYNOVA management and Finance.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Internal BOM and cost assessment is restricted to HYNOVA management and Finance.'},403);
     const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
-    try { await env.DB.prepare('SELECT bom_json, pricing_mode, recommended_subtotal_kes, management_approval_required, quote_version, commercial_risk_flags_json FROM project_workflows LIMIT 1').first<any>(); await env.DB.prepare('SELECT sku FROM hynova_product_cost_catalog LIMIT 1').first<any>(); await env.DB.prepare('SELECT version_id FROM project_quote_versions LIMIT 1').first<any>(); }
+    try { await env.DB.prepare('SELECT bom_json, pricing_mode, recommended_subtotal_kes, management_approval_required, quote_version, commercial_risk_flags_json FROM project_workflows LIMIT 1').first<any>(); await env.DB.prepare('SELECT sku FROM hynova_product_catalogue LIMIT 1').first<any>(); await env.DB.prepare('SELECT supplier_cost_id FROM hynova_supplier_product_cost_history LIMIT 1').first<any>(); await env.DB.prepare('SELECT version_id FROM project_quote_versions LIMIT 1').first<any>(); }
     catch { return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql before commercial assessment.'},503); }
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
@@ -1101,21 +1091,24 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const catalogueIssues: string[] = [];
     for (const line of Array.isArray(bom.lines) ? bom.lines : []) {
       if (!line || typeof line.sku !== 'string' || !line.sku.trim()) continue;
-      const product = await env.DB.prepare('SELECT sku,name,category,supplier_name,supplier_base_cost_kes,cost_verified_at,is_active FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=? AND is_active=1').bind(orgId,line.sku.trim()).first<any>();
+      const product = await env.DB.prepare('SELECT sku,product_name AS name,category,is_active FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(orgId,line.sku.trim()).first<any>();
       if (!product) {
-        catalogueIssues.push('BOM SKU '+line.sku+' is not present in the active HYNOVA D1 product cost catalogue.');
+        catalogueIssues.push('BOM SKU '+line.sku+' is not present in the active canonical HYNOVA product catalogue.');
         continue;
       }
       if (String(product.name).trim().toLowerCase() !== String(line.name || '').trim().toLowerCase()
         || String(product.category).trim().toLowerCase() !== String(line.category || '').trim().toLowerCase()) {
-        catalogueIssues.push('BOM SKU '+line.sku+' does not match the active catalogue item name/category.');
+        catalogueIssues.push('BOM SKU '+line.sku+' does not match the active canonical catalogue item name/category.');
       }
       if (line.costSource === 'approved_catalogue') {
-        if (Number(product.supplier_base_cost_kes) !== Number(line.unitCostKes)
-          || String(product.supplier_name).trim().toLowerCase() !== String(line.supplier || '').trim().toLowerCase()
-          || String(product.cost_verified_at).slice(0,10) !== String(line.costVerifiedAt || '').slice(0,10)) {
-          catalogueIssues.push('BOM SKU '+line.sku+' cost, supplier or verification date does not match the approved D1 catalogue.');
-        }
+        const verifiedCost = await env.DB.prepare(`SELECT sc.supplier_cost_id
+          FROM hynova_supplier_product_cost_history sc
+          JOIN hynova_suppliers s ON s.organization_id=sc.organization_id AND s.supplier_id=sc.supplier_id AND s.is_active=1
+          WHERE sc.organization_id=? AND sc.sku=? AND sc.unit_cost_kes=? AND s.supplier_name=?
+            AND date(sc.verified_at)=date(?) AND (sc.valid_until IS NULL OR date(sc.valid_until)>=date('now'))
+          ORDER BY sc.verified_at DESC LIMIT 1`)
+          .bind(orgId,line.sku.trim(),line.unitCostKes,line.supplier,line.costVerifiedAt).first<any>();
+        if (!verifiedCost) catalogueIssues.push('BOM SKU '+line.sku+' has no matching current verified acquisition-cost record for that supplier and amount.');
       }
     }
     const reasons = [...assessment.approvalReasons,...catalogueIssues];
@@ -1123,8 +1116,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const bomValid = assessment.bomValid && assessment.bomCostKes <= directCostKes && catalogueIssues.length === 0;
     const approvalRequired = reasons.length > 0;
     const now = new Date().toISOString();
-    await env.DB.prepare('UPDATE project_workflows SET bom_json=?, commercial_risk_flags_json=?, quote_version=?, direct_cost_kes=?, pricing_mode=?, recommended_subtotal_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=?, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
-      .bind(JSON.stringify(bom),JSON.stringify(riskFlags),nextVersion,directCostKes,pricingMode,assessment.recommendedSubtotalKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,pricingMode==='cost_plus'?HYNOVA_COST_MARKUP_BPS:0,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,approvalRequired?reasons.join('; '):null,now,now,id).run();
+    await env.DB.prepare('UPDATE project_workflows SET bom_json=?, commercial_risk_flags_json=?, quote_version=?, direct_cost_kes=?, pricing_mode=?, recommended_subtotal_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=?, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND organization_id=? AND status=\'QUOTE_DRAFT\'')
+      .bind(JSON.stringify(bom),JSON.stringify(riskFlags),nextVersion,directCostKes,pricingMode,assessment.recommendedSubtotalKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,pricingMode==='cost_plus'?HYNOVA_COST_MARKUP_BPS:0,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,approvalRequired?reasons.join('; '):null,now,now,id,orgId).run();
     await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_ASSESSED\',?,?,?)')
       .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({quoteVersion:nextVersion,changeReason:changeReason||'Initial commercial assessment',riskFlags,bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons,catalogueIssues}),now).run();
     return json({success:true,commercial:{quoteVersion:nextVersion,riskFlags,bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons,catalogueIssues}});
@@ -1134,7 +1127,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management may approve a commercial exception.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Only HYNOVA management may approve a commercial exception.'},403);
     const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
     const workflow = await env.DB.prepare('SELECT status, bom_valid, management_approval_required, quote_version FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
@@ -1143,8 +1136,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!workflow.management_approval_required) return json({success:false,error:'This quotation does not require a commercial exception approval.'},409);
     if (reason.length < 12 || reason.length > 1000) return json({success:false,error:'Enter a specific management approval reason (12–1,000 characters).'},400);
     const now = new Date().toISOString();
-    await env.DB.prepare('UPDATE project_workflows SET management_approved_by=?, management_approved_at=?, management_approval_reason=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
-      .bind(auth.user.user_id,now,reason,now,id).run();
+    await env.DB.prepare('UPDATE project_workflows SET management_approved_by=?, management_approved_at=?, management_approval_reason=?, updated_at=? WHERE workflow_id=? AND organization_id=? AND status=\'QUOTE_DRAFT\'')
+      .bind(auth.user.user_id,now,reason,now,id,orgId).run();
     await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_EXCEPTION_APPROVED\',?,?,?)')
       .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({reason,quoteVersion:Number(workflow.quote_version||1)}),now).run();
     return json({success:true,status:'MANAGEMENT_APPROVED',quoteVersion:Number(workflow.quote_version||1)});
@@ -1154,7 +1147,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','FINANCE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Quotation access is restricted to authorized HYNOVA staff.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Quotation access is restricted to authorized HYNOVA staff.'},403);
     const row = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
       .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
     if (!row) return json({success:false,error:'Project workflow not found.'},404);
@@ -1165,7 +1158,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (isResponse(auth)) return auth;
     const action = workflowIdMatch[2];
     const rolesByAction:Record<string,string[]> = {approve:['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'],assign:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],start:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],complete:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE']};
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !rolesByAction[action].includes(auth.role || ''))) return json({success:false,error:'You are not authorized to perform this project action.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, rolesByAction[action])) return json({success:false,error:'You are not authorized to perform this project action.'},403);
     const id = decodeURIComponent(workflowIdMatch[1]), now = new Date().toISOString(), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
@@ -1174,9 +1167,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if (workflow.management_approval_required && !workflow.management_approved_by) return json({success:false,error:'Management approval is required for the contribution or deposit exception before this quotation can be issued.'},409);
       if (!isAllowedProjectWorkflowTransition(workflow.status, 'QUOTE_APPROVED')) return json({success:false,error:'Only a draft quotation can be approved.'},409);
       const quoteToken = randomHex(32), quoteTokenHash = await sha256(quoteToken), quoteExpiry = Date.now()+14*24*60*60*1000;
-      await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_token_hash=?,quote_token_expires_at=?,quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND status='QUOTE_DRAFT'")
-        .bind(quoteTokenHash,quoteExpiry,auth.user.user_id,now,now,id).run();
-      await env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE quote_ref=?").bind(workflow.quote_ref).run();
+      await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_token_hash=?,quote_token_expires_at=?,quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND organization_id=? AND status='QUOTE_DRAFT'")
+        .bind(quoteTokenHash,quoteExpiry,auth.user.user_id,now,now,id,orgId).run();
+      await env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE organization_id=? AND quote_ref=?").bind(orgId,workflow.quote_ref).run();
       await env.DB.prepare("UPDATE tenant_records SET data_json=json_set(data_json,'$.status','Active Quote'),updated_at=? WHERE collection='quotes' AND record_id=? AND organization_id=?")
         .bind(now,workflow.quote_ref,orgId).run();
       await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_APPROVED',?,?,?)")
@@ -1196,16 +1189,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const settings = await env.DB.prepare('SELECT associate_hourly_kes,professional_hourly_kes,specialist_hourly_kes FROM technician_compensation_settings WHERE settings_id=1').first<any>();
       if (!settings) return json({success:false,error:'Technician compensation settings are not initialized.'},503);
       const rate = Number(level==='ASSOCIATE'?settings.associate_hourly_kes:level==='SPECIALIST'?settings.specialist_hourly_kes:settings.professional_hourly_kes);
-      await env.DB.prepare("UPDATE project_workflows SET status='TECHNICIAN_ASSIGNED',technician_ref=?,technician_name=?,technician_level=?,hourly_rate_kes=?,approved_hours=?,assigned_at=?,updated_at=? WHERE workflow_id=? AND status='CUSTOMER_ACCEPTED'")
-        .bind(technicianRef,tech.fullName,level,rate,hours,now,now,id).run();
+      await env.DB.prepare("UPDATE project_workflows SET status='TECHNICIAN_ASSIGNED',technician_ref=?,technician_name=?,technician_level=?,hourly_rate_kes=?,approved_hours=?,assigned_at=?,updated_at=? WHERE workflow_id=? AND organization_id=? AND status='CUSTOMER_ACCEPTED'")
+        .bind(technicianRef,tech.fullName,level,rate,hours,now,now,id,orgId).run();
       await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'TECHNICIAN_ASSIGNED',?,?,?)")
         .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({technicianRef,technicianName:tech.fullName,technicianLevel:level,approvedHours:hours}),now).run();
       return json({success:true,status:'TECHNICIAN_ASSIGNED',technicianName:tech.fullName,approvedHours:hours});
     }
     if (action === 'start') {
       if (!isAllowedProjectWorkflowTransition(workflow.status, 'IN_PROGRESS')) return json({success:false,error:'Assign a technician before starting work.'},409);
-      await env.DB.prepare("UPDATE project_workflows SET status='IN_PROGRESS',started_at=?,updated_at=? WHERE workflow_id=? AND status='TECHNICIAN_ASSIGNED'")
-        .bind(now,now,id).run();
+      await env.DB.prepare("UPDATE project_workflows SET status='IN_PROGRESS',started_at=?,updated_at=? WHERE workflow_id=? AND organization_id=? AND status='TECHNICIAN_ASSIGNED'")
+        .bind(now,now,id,orgId).run();
       await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'WORK_STARTED',?,'{}',?)")
         .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,now).run();
       return json({success:true,status:'IN_PROGRESS'});
@@ -1215,8 +1208,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const safeEvidence = evidence.filter((item:any)=>item && ['photo','video','document'].includes(item.type) && typeof item.url==='string' && item.url.length<=1000 && /^https:\/\//i.test(item.url) && typeof item.description==='string').slice(0,12);
     if (!isAllowedProjectWorkflowTransition(workflow.status, 'AWAITING_CUSTOMER_CONFIRMATION') || notes.length < 10 || safeEvidence.length < 1) return json({success:false,error:'Work must be in progress. Add completion notes and at least one HTTPS evidence link.'},409);
     const completionToken = randomHex(32), completionHash = await sha256(completionToken), expiry = Date.now()+14*24*60*60*1000;
-    await env.DB.prepare("UPDATE project_workflows SET status='AWAITING_CUSTOMER_CONFIRMATION',completion_notes=?,evidence_json=?,completion_token_hash=?,completion_token_expires_at=?,updated_at=? WHERE workflow_id=? AND status='IN_PROGRESS'")
-      .bind(notes,JSON.stringify(safeEvidence),completionHash,expiry,now,id).run();
+    await env.DB.prepare("UPDATE project_workflows SET status='AWAITING_CUSTOMER_CONFIRMATION',completion_notes=?,evidence_json=?,completion_token_hash=?,completion_token_expires_at=?,updated_at=? WHERE workflow_id=? AND organization_id=? AND status='IN_PROGRESS'")
+      .bind(notes,JSON.stringify(safeEvidence),completionHash,expiry,now,id,orgId).run();
     await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'WORK_SUBMITTED_FOR_CUSTOMER_CONFIRMATION',?,?,?)")
       .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({evidenceCount:safeEvidence.length}),now).run();
     return json({success:true,status:'AWAITING_CUSTOMER_CONFIRMATION',customerCompletionUrl:`${new URL(request.url).origin}/c/${completionToken}`});
@@ -1227,7 +1220,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const allowedRoles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) return json({success:false,error:'Technician onboarding is restricted to authorized HYNOVA operations staff.'},403);
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, allowedRoles)) return json({success:false,error:'Technician onboarding is restricted to authorized HYNOVA operations staff.'},403);
     const applicationRef = decodeURIComponent(technicianOnboardMatch[1]);
     const application = await env.DB.prepare("SELECT application_ref,full_name,phone,email,county,town,specialties_json,status FROM technician_applications WHERE application_ref=?").bind(applicationRef).first<any>();
     if (!application) return json({success:false,error:'HYNOVA Technician Application not found.'},404);
@@ -1437,7 +1430,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const allowedRoles = ['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, allowedRoles)) {
       return json({ success: false, error: 'Technician application access is restricted to authorized HYNOVA operations staff.' }, 403);
     }
     const result = await env.DB.prepare(`SELECT application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, review_note, notification_status, notification_error, identity_review_status, duplicate_of_application_ref, id_type, id_country, id_last4, created_at, updated_at
@@ -1449,7 +1442,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const allowedRoles = ['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'];
-    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
+    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, allowedRoles)) {
       return json({ success: false, error: 'Technician application review is restricted to authorized HYNOVA operations staff.' }, 403);
     }
     const status = typeof body.status === 'string' ? body.status : '';

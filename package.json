@@ -13,7 +13,8 @@
     "lint": "tsc --noEmit",
     "test:project-workflow": "tsx scripts/test-project-workflow.ts",
     "test:quotation-commercial": "tsx scripts/test-quotation-commercial-controls.ts",
-    "test:procurement-schema": "tsx scripts/test-procurement-schema.ts"
+    "test:procurement-schema": "tsx scripts/test-procurement-schema.ts",
+    "test:financial-access": "tsx scripts/test-financial-access.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
