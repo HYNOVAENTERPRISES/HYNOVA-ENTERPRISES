@@ -1142,6 +1142,15 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     try{await env.DB.batch(statements);}catch{return json({success:false,error:'Goods receipt failed validation or could not be committed. No partial receipt was recorded.'},409);}
     return json({success:true,goodsReceiptId:receiptId,receiptRef,inspectionStatus:normalized.some((l:any)=>l.rejected>0||!l.match)?'DISCREPANCY':'PASSED',purchaseOrderStatus:complete?'FULFILLED':'PARTIALLY_FULFILLED'},201);
   }
+  const materialInventoryMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/material-inventory$/);
+  if(method==='GET'&&materialInventoryMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'],'Project material inventory is restricted to authorized HYNOVA staff.');if(denied)return denied;
+    const workflowId=decodeURIComponent(materialInventoryMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID;
+    const workflow=await env.DB.prepare('SELECT workflow_id FROM project_workflows WHERE organization_id=? AND workflow_id=?').bind(orgId,workflowId).first<any>();if(!workflow)return json({success:false,error:'Project workflow not found.'},404);
+    const rows=await env.DB.prepare('SELECT grl.receipt_line_id,pol.po_line_id,pol.sku,pol.description,grl.quantity_received,grl.quantity_accepted,grl.quantity_rejected,COALESCE((SELECT SUM(mdl.quantity_dispatched) FROM project_material_dispatch_lines mdl WHERE mdl.organization_id=grl.organization_id AND mdl.receipt_line_id=grl.receipt_line_id),0) AS quantity_dispatched FROM project_goods_receipt_lines grl JOIN project_goods_receipts gr ON gr.organization_id=grl.organization_id AND gr.goods_receipt_id=grl.goods_receipt_id JOIN project_purchase_order_lines pol ON pol.organization_id=grl.organization_id AND pol.po_line_id=grl.po_line_id JOIN project_purchase_orders po ON po.organization_id=pol.organization_id AND po.purchase_order_id=pol.purchase_order_id JOIN project_procurement_requests pr ON pr.organization_id=po.organization_id AND pr.procurement_request_id=po.procurement_request_id WHERE grl.organization_id=? AND pr.workflow_id=? AND grl.quantity_accepted>0 ORDER BY gr.received_at').bind(orgId,workflowId).all<any>();
+    return json({success:true,materials:(rows.results||[]).map((r:any)=>({...r,quantity_available:Number(r.quantity_accepted)-Number(r.quantity_dispatched)}))});
+  }
   const materialDispatchMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/material-dispatches$/);
   if(method==='POST'&&materialDispatchMatch){
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
