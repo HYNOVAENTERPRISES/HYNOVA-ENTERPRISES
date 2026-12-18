@@ -76,10 +76,11 @@ export function validateBillOfMaterials(bom: BillOfMaterialsAssessment, now = ne
   let bomCostKes = 0;
   lines.forEach((line, index) => {
     const prefix = `BOM line ${index + 1}`;
-    if (!line.sku?.trim()) issues.push(`${prefix}: catalogue SKU is missing.`);
-    if (!line.name?.trim()) issues.push(`${prefix}: item name is missing.`);
-    if (!line.category?.trim()) issues.push(`${prefix}: category is missing.`);
-    if (!line.supplier?.trim()) issues.push(`${prefix}: supplier is missing.`);
+    if (!line || typeof line !== 'object') { issues.push(`${prefix}: item record is invalid.`); return; }
+    if (typeof line.sku !== 'string' || !line.sku.trim()) issues.push(`${prefix}: catalogue SKU is missing.`);
+    if (typeof line.name !== 'string' || !line.name.trim()) issues.push(`${prefix}: item name is missing.`);
+    if (typeof line.category !== 'string' || !line.category.trim()) issues.push(`${prefix}: category is missing.`);
+    if (typeof line.supplier !== 'string' || !line.supplier.trim()) issues.push(`${prefix}: supplier is missing.`);
     if (!Number.isFinite(line.quantity) || line.quantity <= 0) issues.push(`${prefix}: quantity must be greater than zero.`);
     if (!isMoney(line.unitCostKes)) issues.push(`${prefix}: verified unit cost is invalid.`);
     if (!line.costSource || !['supplier_quote', 'approved_catalogue'].includes(line.costSource)) issues.push(`${prefix}: cost source is not approved.`);
