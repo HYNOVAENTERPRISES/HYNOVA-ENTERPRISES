@@ -1072,7 +1072,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         `Location: ${town}, ${county}`,
         `Skills / specialities: ${skillsSummary}`,
         `Application status: PENDING REVIEW`,
-      ].join('\\n');
+      ].join('\n');
       const sendApplicationEmail = async (recipient: string, subject: string, text: string, suffix: string) => {
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -1089,13 +1089,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         sendApplicationEmail(
           env.BUSINESS_NOTIFICATION_EMAIL,
           `New HYNOVA Technician Application: ${applicationRef}`,
-          `A new HYNOVA Technician Application has been submitted.\\n\\n${applicationSummary}\\n\\nPlease sign in to the HYNOVA Operations Portal to review the full application.`,
+          `A new HYNOVA Technician Application has been submitted.\n\n${applicationSummary}\n\nPlease sign in to the HYNOVA Operations Portal to review the full application.`,
           'business',
         ),
         sendApplicationEmail(
           email,
           `HYNOVA Technician Application Received: ${applicationRef}`,
-          `Hello ${fullName},\\n\\nThank you for applying to join the HYNOVA technician network. We have received your application successfully.\\n\\nYOUR APPLICATION SUMMARY\\n${applicationSummary}\\n\\nOur operations team will review your information and contact you using the details provided. Submission does not mean approval or a confirmed engagement. Please keep your application reference for future communication.\\n\\nKind regards,\\nHYNOVA Enterprises`,
+          `Hello ${fullName},\n\nThank you for applying to join the HYNOVA technician network. We have received your application successfully.\n\nYOUR APPLICATION SUMMARY\n${applicationSummary}\n\nOur operations team will review your information and contact you using the details provided. Submission does not mean approval or a confirmed engagement. Please keep your application reference for future communication.\n\nKind regards,\nHYNOVA Enterprises`,
           'applicant',
         ),
       ]);
