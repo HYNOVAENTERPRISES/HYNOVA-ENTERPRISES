@@ -388,6 +388,27 @@ const sendLeadEmails = async (env: Env, lead: LeadEmailPayload): Promise<{ statu
     .map((result) => result.reason instanceof Error ? result.reason.message : 'Email delivery failed');
   return { status: sent === 2 ? 'sent' : sent === 1 ? 'partial' : 'failed', error: errors.length ? errors.join('; ').slice(0, 240) : null };
 };
+type TechnicianStatusEmail = { applicationRef: string; fullName: string; email: string; status: 'UNDER VERIFICATION' | 'APPROVED' | 'REJECTED' };
+const sendTechnicianStatusEmail = async (env: Env, application: TechnicianStatusEmail): Promise<{ status: 'sent' | 'failed' | 'pending_configuration'; error: string | null }> => {
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return { status: 'pending_configuration', error: 'Resend notification configuration is incomplete.' };
+  if (!application.email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(application.email)) return { status: 'failed', error: 'Applicant email address is invalid.' };
+  const messages: Record<TechnicianStatusEmail['status'], { subject: string; body: string }> = {
+    'UNDER VERIFICATION': { subject: `HYNOVA application update: verification in progress — ${application.applicationRef}`, body: `Hello ${application.fullName},\\n\\nYour HYNOVA technician application (${application.applicationRef}) has moved to UNDER VERIFICATION. Our operations team is carrying out additional checks. We will contact you if any further information is required.\\n\\nThis is not yet an approval or an offer of work. Please keep your application reference for future communication.\\n\\nKind regards,\\nHYNOVA Enterprises` },
+    APPROVED: { subject: `Your HYNOVA technician application has been approved — ${application.applicationRef}`, body: `Hello ${application.fullName},\\n\\nGood news. Your application to join the HYNOVA technician network (${application.applicationRef}) has been APPROVED.\\n\\nOur operations team will contact you with the next onboarding steps, including any outstanding profile, compliance or orientation requirements. Approval does not guarantee an immediate project assignment; assignments depend on customer demand, location, skills and availability.\\n\\nPlease keep your application reference for future communication.\\n\\nWelcome to the HYNOVA network.\\n\\nKind regards,\\nHYNOVA Enterprises` },
+    REJECTED: { subject: `HYNOVA technician application update — ${application.applicationRef}`, body: `Hello ${application.fullName},\\n\\nThank you for your interest in joining the HYNOVA technician network and for the time you invested in your application (${application.applicationRef}). After review, we are unable to approve your application at this time.\\n\\nIf you have questions about the process or believe additional information should be considered, please contact HYNOVA Enterprises and quote your application reference.\\n\\nWe appreciate your interest and wish you well.\\n\\nKind regards,\\nHYNOVA Enterprises` }
+  };
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `hynova-technician-status-${application.applicationRef}-${application.status.toLowerCase().replace(/[^a-z]+/g, '-')}` },
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [application.email], subject: messages[application.status].subject, text: messages[application.status].body })
+    });
+    if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status}.`);
+    return { status: 'sent', error: null };
+  } catch (error) {
+    return { status: 'failed', error: error instanceof Error ? error.message.slice(0, 240) : 'Applicant status email failed.' };
+  }
+};
 const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[character] || character));
@@ -1228,7 +1249,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       FROM technician_applications ORDER BY created_at DESC LIMIT 200`).all();
     return json({ success: true, applications: result.results.map((row: any) => ({...row, specialties: JSON.parse(row.specialties_json || '[]'), details: JSON.parse(row.application_json || '{}')})) });
   }
-  const technicianReviewMatch = path.match(/^\/api\/operations\/technician-applications\/([^/]+)$/);
+  const technicianReviewMatch = path.match(/^\\/api\\/operations\\/technician-applications\\/([^/]+)$/);
   if (method === 'PATCH' && technicianReviewMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1243,18 +1264,51 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (identityReviewStatus && !['DUPLICATE_PENDING_REVIEW', 'REVIEWED'].includes(identityReviewStatus)) return json({ success: false, error: 'Unsupported identity review status.' }, 400);
     const ref = decodeURIComponent(technicianReviewMatch[1]);
     const note = typeof body.reviewNote === 'string' ? body.reviewNote.trim().slice(0,1000) : '';
-    const current = await env.DB.prepare('SELECT status, identity_review_status FROM technician_applications WHERE application_ref = ?').bind(ref).first<{status:string;identity_review_status:string}>();
+    const current = await env.DB.prepare('SELECT status, identity_review_status, full_name, email FROM technician_applications WHERE application_ref = ?')
+      .bind(ref).first<{status:string;identity_review_status:string;full_name:string;email:string}>();
     if (!current) return json({ success: false, error: 'Application not found.' }, 404);
     const nextIdentityStatus = identityReviewStatus || current.identity_review_status;
+    const statusChanged = current.status !== status;
+    const identityChanged = current.identity_review_status !== nextIdentityStatus;
     const now = new Date().toISOString();
     const updated = await env.DB.prepare('UPDATE technician_applications SET status = ?, review_note = ?, reviewed_by = ?, identity_review_status = ?, updated_at = ? WHERE application_ref = ?')
       .bind(status, note || null, auth.user.user_id, nextIdentityStatus, now, ref).run();
-    if (updated.meta.changes) {
+    if (!updated.meta.changes) return json({ success: false, error: 'Application was not updated.' }, 409);
+    if (statusChanged || identityChanged) {
       await env.DB.prepare('INSERT INTO technician_application_audit (audit_id, application_ref, actor_type, actor_ref, action, change_summary_json, created_at) VALUES (?, ?, \'ADMIN\', ?, ?, ?, ?)')
-        .bind(`aud_${randomHex(12)}`, ref, auth.user.user_id, identityReviewStatus ? 'APPLICATION_AND_IDENTITY_REVIEW' : 'APPLICATION_STATUS_REVIEW', JSON.stringify({ fromStatus: current.status, toStatus: status, fromIdentityReviewStatus: current.identity_review_status, toIdentityReviewStatus: nextIdentityStatus, reviewNoteChanged: Boolean(note) }), now).run();
-      return json({ success: true, applicationRef: ref, status, identityReviewStatus: nextIdentityStatus });
+        .bind(`aud_${randomHex(12)}`, ref, auth.user.user_id, identityChanged ? 'APPLICATION_AND_IDENTITY_REVIEW' : 'APPLICATION_STATUS_REVIEW',
+          JSON.stringify({ fromStatus: current.status, toStatus: status, fromIdentityReviewStatus: current.identity_review_status, toIdentityReviewStatus: nextIdentityStatus, reviewNoteChanged: Boolean(note) }), now).run();
     }
-    return json({ success: false, error: 'Application was not updated.' }, 409);
+    let applicantNotification: 'not_required' | 'sent' | 'failed' | 'pending_configuration' = 'not_required';
+    let applicantNotificationError: string | null = null;
+    if (statusChanged && ['UNDER VERIFICATION', 'APPROVED', 'REJECTED'].includes(status)) {
+      const reservation = await env.DB.prepare(`
+        INSERT INTO technician_application_status_notifications
+          (notification_id, application_ref, status, delivery_status, attempts, created_at, updated_at)
+        VALUES (?, ?, ?, 'pending', 0, ?, ?)
+        ON CONFLICT(application_ref, status) DO UPDATE SET
+          delivery_status = 'pending', attempts = technician_application_status_notifications.attempts + 1,
+          last_error = NULL, updated_at = ?
+        WHERE technician_application_status_notifications.delivery_status = 'failed'
+      `).bind(`tsn_${randomHex(12)}`, ref, status, now, now, now).run();
+      if (reservation.meta.changes) {
+        const delivery = await sendTechnicianStatusEmail(env, { applicationRef: ref, fullName: current.full_name, email: current.email, status: status as TechnicianStatusEmail['status'] });
+        applicantNotification = delivery.status;
+        applicantNotificationError = delivery.error;
+        await env.DB.prepare(`
+          UPDATE technician_application_status_notifications
+          SET delivery_status = ?, last_error = ?, updated_at = ?
+          WHERE application_ref = ? AND status = ?
+        `).bind(delivery.status, delivery.error, new Date().toISOString(), ref, status).run();
+      } else {
+        const existing = await env.DB.prepare('SELECT delivery_status, last_error FROM technician_application_status_notifications WHERE application_ref = ? AND status = ?')
+          .bind(ref, status).first<{delivery_status:string;last_error:string|null}>();
+        applicantNotification = existing?.delivery_status === 'sent' ? 'sent'
+          : existing?.delivery_status === 'pending' || existing?.delivery_status === 'pending_configuration' ? 'pending_configuration' : 'failed';
+        applicantNotificationError = existing?.last_error || null;
+      }
+    }
+    return json({ success: true, applicationRef: ref, status, identityReviewStatus: nextIdentityStatus, applicantNotification, applicantNotificationError });
   }
   if (method === 'POST' && path === '/api/leads') {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
