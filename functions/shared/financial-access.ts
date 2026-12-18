@@ -32,3 +32,17 @@ export function redactWorkflowFinancials<T extends Record<string, unknown>>(
   delete safe.payout_status;
   return safe as T;
 }
+
+/** Build the exact JSON 403 returned by organization-scoped API guards. */
+export function platformOrganizationRoleResponse(
+  auth: PlatformOrgAuth,
+  platformOrganizationId: string | undefined,
+  allowedRoles: readonly string[],
+  error: string
+): Response | null {
+  if (hasPlatformOrganizationRole(auth, platformOrganizationId, allowedRoles)) return null;
+  return new Response(JSON.stringify({ success: false, error }), {
+    status: 403,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+  });
+}

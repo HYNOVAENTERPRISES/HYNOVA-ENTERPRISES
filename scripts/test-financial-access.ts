@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hasPlatformOrganizationRole, redactWorkflowFinancials } from '../functions/shared/financial-access';
+import { hasPlatformOrganizationRole, platformOrganizationRoleResponse, redactWorkflowFinancials } from '../functions/shared/financial-access';
 
 const platformId = 'hynova-platform';
 const financialRoles = ['OWNER', 'ADMIN', 'EXECUTIVE', 'FINANCE'];
@@ -9,6 +9,15 @@ assert.equal(hasPlatformOrganizationRole({tenantId:platformId,role:'DISPATCH',pl
 assert.equal(hasPlatformOrganizationRole({tenantId:platformId,role:'TECHNICIAN',platformAdmin:false}, platformId, financialRoles), false);
 assert.equal(hasPlatformOrganizationRole({tenantId:'other-organization',role:'ADMIN',platformAdmin:false}, platformId, financialRoles), false);
 assert.equal(hasPlatformOrganizationRole({tenantId:null,role:null,platformAdmin:true}, platformId, financialRoles), true);
+
+
+const deniedFinanceRole = platformOrganizationRoleResponse({tenantId:platformId,role:'DISPATCH',platformAdmin:false}, platformId, financialRoles, 'Financial data restricted.');
+assert.equal(deniedFinanceRole?.status, 403);
+assert.deepEqual(await deniedFinanceRole?.json(), {success:false,error:'Financial data restricted.'});
+const deniedOtherOrganization = platformOrganizationRoleResponse({tenantId:'another-tenant',role:'OWNER',platformAdmin:false}, platformId, ['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'], 'Workflow access restricted.');
+assert.equal(deniedOtherOrganization?.status, 403);
+assert.deepEqual(await deniedOtherOrganization?.json(), {success:false,error:'Workflow access restricted.'});
+assert.equal(platformOrganizationRoleResponse({tenantId:platformId,role:'FINANCE',platformAdmin:false}, platformId, financialRoles, 'denied'), null);
 
 const row = {workflow_id:'wf_synthetic_security_fixture', customer_name:'Synthetic fixture', technician_payout_kes:4500, platform_fee_kes:900, payout_status:'PENDING', grand_total_kes:10000};
 const dispatchResponse = redactWorkflowFinancials(row, 'DISPATCH', false);

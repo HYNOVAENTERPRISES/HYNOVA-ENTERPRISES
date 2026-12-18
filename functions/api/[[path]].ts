@@ -2,7 +2,7 @@ import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
 import { calculateTechnicianProjectPricing } from '../shared/hynova-technician-pricing';
 import { isAllowedProjectWorkflowTransition } from '../shared/project-workflow';
 import { assessQuotationCommercials, HYNOVA_COST_MARKUP_BPS, HYNOVA_DEPOSIT_PERCENT } from '../shared/quotation-commercial-controls';
-import { hasPlatformOrganizationRole, redactWorkflowFinancials } from '../shared/financial-access';
+import { hasPlatformOrganizationRole, platformOrganizationRoleResponse, redactWorkflowFinancials } from '../shared/financial-access';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 interface D1Result<T = unknown> {
   results: T[];
@@ -920,7 +920,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Product catalogue access is restricted to HYNOVA management and Finance.'},403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, roles, 'Product catalogue access is restricted to HYNOVA management and Finance.');
+    if (accessDenied) return accessDenied;
     const rows = await env.DB.prepare('SELECT sku, sku AS product_id, product_name AS name, category, unit_of_measure AS unit, description, published_price_ex_vat_kes, published_vat_kes, published_price_incl_vat_kes, is_active, updated_at FROM hynova_product_catalogue WHERE organization_id = ? AND is_active = 1 ORDER BY category, product_name').bind(env.PLATFORM_ORGANIZATION_ID).all<any>();
     return json({success:true,products:rows.results || []});
   }
@@ -929,7 +930,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Only HYNOVA management and Finance may maintain product identities.'},403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, roles, 'Only HYNOVA management and Finance may maintain product identities.');
+    if (accessDenied) return accessDenied;
     const products = Array.isArray(body.products) ? body.products : [];
     if (!products.length || products.length > 500) return json({success:false,error:'Provide between 1 and 500 product identity records.'},400);
     const orgId = env.PLATFORM_ORGANIZATION_ID, now = new Date().toISOString();
@@ -959,7 +961,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'];
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({ success:false,error:'Project workflow access is restricted to authorized HYNOVA staff.' },403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, roles, 'Project workflow access is restricted to authorized HYNOVA staff.');
+    if (accessDenied) return accessDenied;
     try {
       const rows = await env.DB.prepare('SELECT workflow_id, lead_ref, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_version, bom_valid, management_approval_required, management_approved_by, commercial_assessed_at, technician_ref, technician_name, technician_level, approved_hours, completion_notes, evidence_json, technician_payout_kes, platform_fee_kes, payout_status, created_at, updated_at FROM project_workflows WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100')
         .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
@@ -1045,7 +1048,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, roles, 'Internal profitability information is restricted to HYNOVA management and Finance.');
+    if (accessDenied) return accessDenied;
     let row:any;
     try {
       row = await env.DB.prepare('SELECT workflow_id, quote_ref, quote_version, bom_json, commercial_risk_flags_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at, commercial_risk_flags_json FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
@@ -1061,7 +1065,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Internal BOM and cost assessment is restricted to HYNOVA management and Finance.'},403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, roles, 'Internal BOM and cost assessment is restricted to HYNOVA management and Finance.');
+    if (accessDenied) return accessDenied;
     const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
     try { await env.DB.prepare('SELECT bom_json, pricing_mode, recommended_subtotal_kes, management_approval_required, quote_version, commercial_risk_flags_json FROM project_workflows LIMIT 1').first<any>(); await env.DB.prepare('SELECT sku FROM hynova_product_catalogue LIMIT 1').first<any>(); await env.DB.prepare('SELECT supplier_cost_id FROM hynova_supplier_product_cost_history LIMIT 1').first<any>(); await env.DB.prepare('SELECT version_id FROM project_quote_versions LIMIT 1').first<any>(); }
     catch { return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql before commercial assessment.'},503); }
@@ -1127,7 +1132,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE'];
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Only HYNOVA management may approve a commercial exception.'},403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, roles, 'Only HYNOVA management may approve a commercial exception.');
+    if (accessDenied) return accessDenied;
     const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
     const workflow = await env.DB.prepare('SELECT status, bom_valid, management_approval_required, quote_version FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
@@ -1147,7 +1153,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','FINANCE'];
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, roles)) return json({success:false,error:'Quotation access is restricted to authorized HYNOVA staff.'},403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, roles, 'Quotation access is restricted to authorized HYNOVA staff.');
+    if (accessDenied) return accessDenied;
     const row = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
       .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
     if (!row) return json({success:false,error:'Project workflow not found.'},404);
@@ -1158,7 +1165,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (isResponse(auth)) return auth;
     const action = workflowIdMatch[2];
     const rolesByAction:Record<string,string[]> = {approve:['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'],assign:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],start:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],complete:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE']};
-    if (!hasPlatformOrganizationRole(auth, env.PLATFORM_ORGANIZATION_ID, rolesByAction[action])) return json({success:false,error:'You are not authorized to perform this project action.'},403);
+    const accessDenied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, rolesByAction[action], 'You are not authorized to perform this project action.');
+    if (accessDenied) return accessDenied;
     const id = decodeURIComponent(workflowIdMatch[1]), now = new Date().toISOString(), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
