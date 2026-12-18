@@ -931,7 +931,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const products = Array.isArray(body.products) ? body.products : [];
     if (!products.length || products.length > 500) return json({success:false,error:'Provide between 1 and 500 product catalogue records.'},400);
     const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, now = new Date().toISOString();
-    const seen = new Set<string>();
+    const seen = new Set<string>(), normalized: Array<{sku:string;productId:string;name:string;category:string;supplier:string;unit:string;cost:number;retail:number;verifiedAt:string;stockStatus:string}> = [];
     for (const item of products) {
       const sku = typeof item?.sku === 'string' ? item.sku.trim() : '';
       const productId = typeof item?.id === 'string' ? item.id.trim() : '';
@@ -941,18 +941,24 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
       const cost = item?.supplierBaseCostKES, retail = item?.recommendedRetailKES;
       const verifiedAt = typeof item?.updatedAt === 'string' ? item.updatedAt.trim() : '';
-      const allowedCategories = ['cctv','solar','networking','access','power','accessories','cables'];
       const verifiedAtMs = Date.parse(verifiedAt);
+      const allowedCategories = ['cctv','solar','networking','access','power','accessories','cables'];
       if (!sku || sku.length > 80 || !productId || productId.length > 100 || !name || name.length > 200 || !allowedCategories.includes(category) || !supplier || supplier.length > 200 || !unit || unit.length > 80 || typeof cost !== 'number' || !Number.isSafeInteger(cost) || cost < 0 || typeof retail !== 'number' || !Number.isSafeInteger(retail) || retail < 0 || !Number.isFinite(verifiedAtMs) || verifiedAtMs > Date.now()) return json({success:false,error:'Every catalogue item must include a valid SKU, ID, name, supported category, supplier, unit, integer costs and a non-future updatedAt date.'},400);
       if (seen.has(sku)) return json({success:false,error:'Duplicate SKU in catalogue sync: '+sku},400);
       seen.add(sku);
-      const stockStatus = typeof item.stockStatus === 'string' ? item.stockStatus.trim().slice(0,80) : 'Special Order';
-      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog (organization_id,sku,product_id,name,category,supplier_name,unit,supplier_base_cost_kes,recommended_retail_kes,cost_verified_at,stock_status,is_active,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(organization_id,sku) DO UPDATE SET product_id=excluded.product_id,name=excluded.name,category=excluded.category,supplier_name=excluded.supplier_name,unit=excluded.unit,supplier_base_cost_kes=excluded.supplier_base_cost_kes,recommended_retail_kes=excluded.recommended_retail_kes,cost_verified_at=excluded.cost_verified_at,stock_status=excluded.stock_status,is_active=1,updated_at=excluded.updated_at,updated_by=excluded.updated_by')
-        .bind(orgId,sku,productId,name,category,supplier,unit,cost,retail,verifiedAt,stockStatus,now,auth.user.user_id).run();
-      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog_events (event_id,organization_id,sku,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,\'UPSERT\',?,?,?)')
-        .bind('cat_'+randomHex(16),orgId,sku,auth.user.user_id,JSON.stringify({name,category,supplier,unit,cost,retail,verifiedAt}),now).run();
+      normalized.push({sku,productId,name,category,supplier,unit,cost,retail,verifiedAt,stockStatus:typeof item.stockStatus==='string'?item.stockStatus.trim().slice(0,80):'Special Order'});
     }
-    return json({success:true,synced:products.length,message:'Product costs synced to HYNOVA D1. Entries older than 30 days remain stale and cannot pass approved-catalogue BOM validation.'});
+    for (const item of normalized) {
+      const existing = await env.DB.prepare('SELECT cost_verified_at FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=?').bind(orgId,item.sku).first<any>();
+      if (existing && Date.parse(String(existing.cost_verified_at)) > Date.parse(item.verifiedAt)) return json({success:false,error:'The local catalogue is older than the D1 record for SKU '+item.sku+'. Refresh the local product cost record before syncing.'},409);
+    }
+    for (const item of normalized) {
+      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog (organization_id,sku,product_id,name,category,supplier_name,unit,supplier_base_cost_kes,recommended_retail_kes,cost_verified_at,stock_status,is_active,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(organization_id,sku) DO UPDATE SET product_id=excluded.product_id,name=excluded.name,category=excluded.category,supplier_name=excluded.supplier_name,unit=excluded.unit,supplier_base_cost_kes=excluded.supplier_base_cost_kes,recommended_retail_kes=excluded.recommended_retail_kes,cost_verified_at=excluded.cost_verified_at,stock_status=excluded.stock_status,is_active=1,updated_at=excluded.updated_at,updated_by=excluded.updated_by')
+        .bind(orgId,item.sku,item.productId,item.name,item.category,item.supplier,item.unit,item.cost,item.retail,item.verifiedAt,item.stockStatus,now,auth.user.user_id).run();
+      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog_events (event_id,organization_id,sku,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,\'UPSERT\',?,?,?)')
+        .bind('cat_'+randomHex(16),orgId,item.sku,auth.user.user_id,JSON.stringify({name:item.name,category:item.category,supplier:item.supplier,unit:item.unit,cost:item.cost,retail:item.retail,verifiedAt:item.verifiedAt}),now).run();
+    }
+    return json({success:true,synced:normalized.length,message:'Product costs synced to HYNOVA D1. Entries older than 30 days remain stale and cannot pass approved-catalogue BOM validation.'});
   }
   if (method === 'GET' && path === '/api/operations/project-workflows') {
     const auth = await requireAuth(request, env);
