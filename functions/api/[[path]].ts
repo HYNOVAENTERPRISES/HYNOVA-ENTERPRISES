@@ -1014,6 +1014,23 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       || body.privacyConsent !== true || body.termsAccepted !== true) {
       return json({ success: false, error: 'Complete the required fields, select at least one skill, and accept the privacy and professional commitments.' }, 400);
     }
+    const submissionKey = typeof body.submissionKey === 'string' ? body.submissionKey.trim() : '';
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(submissionKey)) {
+      return json({ success: false, error: 'Your application session has expired. Please refresh the form and try again.' }, 400);
+    }
+    const existingSubmission = await env.DB.prepare(`SELECT application_ref, status, notification_status, business_email_status, customer_email_status
+      FROM technician_applications WHERE submission_key = ?`).bind(submissionKey).first<any>();
+    if (existingSubmission) {
+      return json({
+        success: true,
+        applicationRef: existingSubmission.application_ref,
+        status: existingSubmission.status,
+        notificationStatus: existingSubmission.notification_status,
+        businessEmailStatus: existingSubmission.business_email_status,
+        customerEmailStatus: existingSubmission.customer_email_status,
+        alreadySubmitted: true,
+      }, 200);
+    }
     const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
     const ipHash = await sha256(`hynova-technician-application:${ip}`);
     const nowMs = Date.now(), windowStart = nowMs - 60 * 60 * 1000;
@@ -1051,12 +1068,30 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       paymentMethod: typeof body.paymentMethod === 'string' ? body.paymentMethod.slice(0,40) : '',
       privacyConsent: true, termsAccepted: true
     };
-    await env.DB.prepare(`INSERT INTO technician_applications
-      (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at, notification_status, notification_error)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?, 'pending_configuration', ?)`)
-      .bind(applicationId, applicationRef, fullName, phone, email, county, town, JSON.stringify(specialties),
-        JSON.stringify(safe), now, now,
-        (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) ? 'Email notification provider is not configured.' : null).run();
+    try {
+      await env.DB.prepare(`INSERT INTO technician_applications
+        (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at, notification_status, notification_error, submission_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?, 'pending_configuration', ?, ?)`)
+        .bind(applicationId, applicationRef, fullName, phone, email, county, town, JSON.stringify(specialties),
+          JSON.stringify(safe), now, now,
+          (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) ? 'Email notification provider is not configured.' : null,
+          submissionKey).run();
+    } catch (insertError) {
+      const racedSubmission = await env.DB.prepare(`SELECT application_ref, status, notification_status, business_email_status, customer_email_status
+        FROM technician_applications WHERE submission_key = ?`).bind(submissionKey).first<any>();
+      if (racedSubmission) {
+        return json({
+          success: true,
+          applicationRef: racedSubmission.application_ref,
+          status: racedSubmission.status,
+          notificationStatus: racedSubmission.notification_status,
+          businessEmailStatus: racedSubmission.business_email_status,
+          customerEmailStatus: racedSubmission.customer_email_status,
+          alreadySubmitted: true,
+        }, 200);
+      }
+      throw insertError;
+    }
     let notificationStatus = 'pending_configuration';
     let businessEmailStatus = 'pending_configuration';
     let customerEmailStatus = 'pending_configuration';
