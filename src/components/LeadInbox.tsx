@@ -6,6 +6,7 @@ type StatusNotification = {
   notification_id: string;
   previous_status: string;
   new_status: string;
+  actor_label: string | null;
   delivery_status: string;
   attempts: number;
   last_error: string | null;
@@ -178,6 +179,7 @@ export const LeadInbox: React.FC = () => {
                           <div>
                             <p className="font-semibold text-[#332d2e]">{notification.previous_status} → {notification.new_status}</p>
                             <p className="mt-0.5 text-[#6c6263]">{new Date(notification.triggered_at).toLocaleString()} · {notification.delivery_status.replaceAll('_', ' ')} · {notification.attempts} attempt(s)</p>
+                            {notification.actor_label && <p className="mt-0.5 text-[#817678]">Updated by: {notification.actor_label}</p>}
                             {notification.last_error && <p className="mt-1 text-amber-800">{notification.last_error}</p>}
                           </div>
                           {canRetry && (
