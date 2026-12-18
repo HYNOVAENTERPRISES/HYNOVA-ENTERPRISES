@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ProcurementPanel } from './ProcurementPanel';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 import { ProductCostDatabaseService } from '../data/productCostDatabase';
 
@@ -197,6 +198,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   <div className="space-y-4">{workflows.length===0?<p className="rounded-2xl border border-dashed p-8 text-center text-sm text-[#6c6263]">No project workflows yet.</p>:workflows.map(w=><article key={w.workflow_id} className="rounded-2xl border bg-white p-5 space-y-4">
    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-mono text-xs font-bold text-[#C01E25]">{w.quote_ref} · {w.lead_ref}</p><h3 className="mt-1 font-extrabold">{w.customer_name} — {w.requested_service}</h3><p className="text-xs text-[#6c6263]">{w.town}, {w.county}</p></div><span className="rounded-full bg-[#EEECEC] px-3 py-1 text-xs font-bold">{w.status.replaceAll('_',' ')}</span></div>
    <div className="rounded-xl bg-[#faf8f8] p-3 text-sm"><p>{w.project_scope}</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>Package / equipment: {money(w.hardware_subtotal_kes)}</span><span>Labour: {money(w.labour_kes)}</span><span>VAT: {money(w.vat_kes)}</span><strong>Total: {money(w.grand_total_kes)}</strong></div></div>
+   <ProcurementPanel workflowId={w.workflow_id} status={w.status} />
    <div className="flex flex-wrap gap-2">
     {canViewCommercials&&<button disabled={!!busy} onClick={()=>void viewProfitability(w)} className="rounded-lg border px-3 py-2 text-xs font-bold">View internal profitability</button>}\n    {canViewCommercials&&<button disabled={!!busy} onClick={()=>void viewVersionHistory(w)} className="rounded-lg border px-3 py-2 text-xs font-bold">Quotation version history</button>}
     {canViewTechnicianBriefs&&w.technician_ref&&<button disabled={!!busy} onClick={()=>void viewTechnicianBrief(w)} className="rounded-lg border px-3 py-2 text-xs font-bold">View technician brief</button>}
