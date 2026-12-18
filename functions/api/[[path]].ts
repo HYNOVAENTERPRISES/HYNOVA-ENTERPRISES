@@ -441,6 +441,9 @@ const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): ArrayBuffer =
     `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
     `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
     'Payment terms: 70% deposit on quotation acceptance; 30% balance on completion and sign-off.',
+    `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
+    `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
+    'Payment terms: 70% deposit on quotation acceptance; 30% balance on completion and sign-off.',
     'Validity: 14 days from approval.',
     'Final site conditions and any exclusions are subject to the approved written scope.',
     'This quotation is issued by HYNOVA Enterprises.'
