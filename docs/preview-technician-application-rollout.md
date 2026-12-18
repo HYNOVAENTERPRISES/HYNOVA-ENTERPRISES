@@ -34,3 +34,18 @@
 ## Important limitations
 
 Applicant amendment request/verification flow and final end-to-end regression checks are still in progress. The system is not production-ready. Keep Paystack in test mode and do not merge PR #9 or deploy Production.
+
+
+## Technician review email notifications (migration 0011)
+
+Apply `migrations/0011_technician_application_status_notifications.sql` to the Preview D1 database after the matching Pages build is deployed and before testing status transitions. Do not replay migrations 0001–0010. Confirm the new table and index exist before testing. No Production migration is authorized as part of this Preview phase.
+
+Test these transitions with a test technician application and a real controlled recipient inbox:
+1. `PENDING REVIEW` → `UNDER VERIFICATION`: applicant receives the verification-in-progress message.
+2. `UNDER VERIFICATION` → `APPROVED`: applicant receives approval and onboarding guidance.
+3. A separate test application → `REJECTED`: applicant receives the respectful rejection message.
+4. Save an unchanged status: no duplicate email is sent.
+5. Check `technician_application_status_notifications` for one row per application/status and accurate delivery status.
+6. Confirm internal review notes and identity document information are absent from applicant messages.
+
+Also verify that the Security & Audit Console and Phased Roadmap buttons now render their existing views for authorized Admin/Super Admin sessions. Non-admin roles must not gain access to these views.
