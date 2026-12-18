@@ -980,6 +980,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     ]);
     return json({success:true,supplierCostId:id,costSource:source,classification:source==='SUPPLIER_INVOICE'?'INVOICE_VERIFIED_ACQUISITION_COST':'SUPPLIER_CONFIRMED_PRICE'},201);
   }
+  if(method==='GET'&&path==='/api/operations/suppliers'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE','DISPATCH'],'Supplier directory is restricted to HYNOVA staff.');if(denied)return denied;
+    const rows=await env.DB.prepare('SELECT supplier_id,supplier_name,location,is_active,notes FROM hynova_suppliers WHERE organization_id=? AND is_active=1 ORDER BY supplier_name').bind(env.PLATFORM_ORGANIZATION_ID).all<any>();
+    return json({success:true,suppliers:rows.results||[]});
+  }
   const procurementRequestMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/procurement-requests$/);
   if ((method==='POST'||method==='GET')&&procurementRequestMatch) {
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
@@ -988,7 +994,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const orgId=env.PLATFORM_ORGANIZATION_ID,id=decodeURIComponent(procurementRequestMatch[1]);
     if(method==='GET'){
       const rows=await env.DB.prepare('SELECT procurement_request_id,workflow_id,quote_version_id,request_ref,status,requested_by,requested_at,required_by,delivery_mode,delivery_address,estimated_upfront_cost_kes,verified_customer_deposit_kes,funding_evidence_ref,notes FROM project_procurement_requests WHERE organization_id=? AND workflow_id=? ORDER BY created_at DESC').bind(orgId,id).all<any>();
-      return json({success:true,requests:rows.results||[]});
+      const detailed=[];
+      for(const row of rows.results||[]){
+        const approvals=await env.DB.prepare('SELECT approval_type,decision,reason,evidence_json,decided_by,decided_at FROM project_procurement_approvals WHERE organization_id=? AND procurement_request_id=? ORDER BY approval_type').bind(orgId,row.procurement_request_id).all<any>();
+        detailed.push({...row,approvals:(approvals.results||[]).map((a:any)=>({...a,evidence:JSON.parse(a.evidence_json||'{}')}))});
+      }
+      return json({success:true,requests:detailed});
     }
     const workflow=await env.DB.prepare('SELECT workflow_id,status,quote_version,bom_valid,management_approval_required,management_approved_by,commercial_assessed_at,bom_json,quote_ref,project_scope,grand_total_kes FROM project_workflows WHERE organization_id=? AND workflow_id=?').bind(orgId,id).first<any>();
     if(!workflow)return json({success:false,error:'Project workflow not found.'},404);
@@ -1041,10 +1052,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({success:true,approvalType:type,decision,requestStatus:status});
   }
   const procurementPoMatch=path.match(/^\/api\/operations\/procurement-requests\/([^/]+)\/purchase-orders$/);
-  if(method==='POST'&&procurementPoMatch){
+  if((method==='POST'||method==='GET')&&procurementPoMatch){
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
     const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'],'Purchase order preparation is restricted to HYNOVA staff.');if(denied)return denied;
     const id=decodeURIComponent(procurementPoMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID,supplierId=typeof body.supplierId==='string'?body.supplierId.trim():'';
+    if(method==='GET'){
+      const requests=await env.DB.prepare('SELECT purchase_order_id,po_number,status,supplier_id,subtotal_kes,vat_kes,total_kes,created_at FROM project_purchase_orders WHERE organization_id=? AND procurement_request_id=? ORDER BY created_at DESC').bind(orgId,id).all<any>();
+      const orders=[];
+      for(const po of requests.results||[]){const lines=await env.DB.prepare('SELECT po_line_id,sku,description,quantity_ordered,unit_of_measure,unit_cost_kes,line_total_kes FROM project_purchase_order_lines WHERE organization_id=? AND purchase_order_id=? ORDER BY created_at').bind(orgId,po.purchase_order_id).all<any>();orders.push({...po,lines:lines.results||[]});}
+      return json({success:true,purchaseOrders:orders});
+    }
     const req=await env.DB.prepare('SELECT * FROM project_procurement_requests WHERE organization_id=? AND procurement_request_id=?').bind(orgId,id).first<any>();
     if(!req||req.status!=='APPROVED')return json({success:false,error:'All technical, commercial and funding approvals must be approved before a purchase order can be prepared.'},409);
     const supplier=await env.DB.prepare('SELECT supplier_name FROM hynova_suppliers WHERE organization_id=? AND supplier_id=? AND is_active=1').bind(orgId,supplierId).first<any>();
