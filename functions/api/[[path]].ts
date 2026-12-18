@@ -1543,7 +1543,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'PATCH' && leadStatusMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'];
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE', 'FINANCE'];
     if (!auth.platformAdmin && (
       !auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID ||
       !auth.role || !allowedRoles.includes(auth.role)
