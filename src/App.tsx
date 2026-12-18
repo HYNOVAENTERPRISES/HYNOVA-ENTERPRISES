@@ -21,6 +21,8 @@ import { SupplierPortal } from './components/SupplierPortal';
 import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
 import { AIAgentOSView } from './components/AIAgentOSView';
+import { SecurityArchitectureView } from './components/SecurityArchitectureView';
+import { RoadmapView } from './components/RoadmapView';
 
 export default function App() {
   const [currentView, setCurrentView] = useState<AppView>('home');
@@ -109,7 +111,7 @@ export default function App() {
 
   const protectedViews: AppView[] = [
     'customer-portal', 'technician-portal', 'supplier-portal',
-    'partner-portal', 'staff-portal', 'admin-portal', 'agent-os'
+    'partner-portal', 'staff-portal', 'admin-portal', 'agent-os', 'security-architecture', 'roadmap'
   ];
 
   const handleNavigate = (view: AppView) => {
@@ -124,6 +126,14 @@ export default function App() {
     if (protectedViews.includes(view)) {
       if (!isAuthenticated) {
         openLoginModal('login');
+        return;
+      }
+      if (view === 'security-architecture' || view === 'roadmap') {
+        if (activeRole === 'admin' || activeRole === 'superadmin') {
+          setCurrentView(view);
+        } else {
+          setCurrentView(dashboardForRole(activeRole));
+        }
         return;
       }
       const allowedDashboard = dashboardForRole(activeRole);
@@ -233,6 +243,18 @@ export default function App() {
 
         {currentView === 'agent-os' && (
           <AIAgentOSView onNavigate={handleNavigate} />
+        )}
+
+        {currentView === 'security-architecture' && (
+          <SecurityArchitectureView
+            currentRole={activeRole}
+            onSwitchRole={setActiveRole}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {currentView === 'roadmap' && (
+          <RoadmapView onNavigate={handleNavigate} />
         )}
       </main>
 
