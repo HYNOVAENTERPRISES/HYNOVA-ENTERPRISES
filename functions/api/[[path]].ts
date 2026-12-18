@@ -439,6 +439,7 @@ const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): ArrayBuffer =
     '',
     `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
     `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
+    `Quotation version: v${Number(workflow.quote_version || 1)}`,
     'Payment terms: 70% deposit on quotation acceptance; 30% balance on completion and sign-off.',
     `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
     `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
@@ -845,7 +846,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const token = decodeURIComponent((publicQuoteMatch || publicCompletionMatch)![1]);
     const tokenHash = await sha256(token);
     const row = isQuote
-      ? await env.DB.prepare(`SELECT quote_ref, lead_ref, customer_name, customer_email, customer_phone, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, deposit_required_kes, balance_due_kes, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>()
+      ? await env.DB.prepare(`SELECT quote_ref, lead_ref, customer_name, customer_email, customer_phone, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, deposit_required_kes, balance_due_kes, quote_version, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>()
       : await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, project_scope, completion_notes, evidence_json, status, completion_token_expires_at FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
     const expiry = isQuote ? row?.quote_token_expires_at : row?.completion_token_expires_at;
     if (!row || !expiry || expiry < Date.now() || (isQuote && row.status !== 'QUOTE_APPROVED') || (!isQuote && row.status !== 'AWAITING_CUSTOMER_CONFIRMATION')) {
