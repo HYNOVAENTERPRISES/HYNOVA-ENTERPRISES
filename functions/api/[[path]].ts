@@ -443,7 +443,7 @@ const sendLeadStatusEmail = async (
   notification: { notification_id: string; previous_status: LeadFollowUpStatus; new_status: LeadFollowUpStatus; recipient_email: string; subject: string; triggered_at: string }
 ): Promise<{ status: 'sent' | 'failed' | 'pending_configuration'; error: string | null }> => {
   if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return { status: 'pending_configuration', error: 'Resend email configuration is incomplete.' };
-  if (!notification.recipient_email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(notification.recipient_email)) {
+  if (!notification.recipient_email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(notification.recipient_email)) {
     return { status: 'failed', error: 'The customer email address is missing or invalid.' };
   }
   const copy = LEAD_STATUS_MESSAGES[notification.new_status];
@@ -456,7 +456,7 @@ const sendLeadStatusEmail = async (
     '', 'For assistance, contact HYNOVA Enterprises:', 'Phone: 0727 547 310',
     'Email: info@hynovaenterprises.com', 'Website: https://hynovaenterprises.com/',
     '', 'LIMITLESS ACCESS', 'HYNOVA ENTERPRISES'
-  ].join('\\n');
+  ].join('\n');
   const htmlBody = `<div style="margin:0;padding:28px 12px;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#2D2D2D"><div style="max-width:620px;margin:0 auto;background:#FFFFFF;border:1px solid #e5e5e5;border-radius:12px;overflow:hidden"><div style="padding:22px 28px;background:#2D2D2D;color:#FFFFFF"><div style="font-size:22px;font-weight:800;letter-spacing:1px">HYNOVA ENTERPRISES</div><div style="margin-top:5px;color:#F1CFD0;font-size:11px;letter-spacing:2px">LIMITLESS ACCESS</div></div><div style="padding:28px"><p>Hello ${escapeHtml(lead.customer_name)},</p><h1 style="margin:0 0 14px;color:#BB0D15;font-size:22px">${escapeHtml(copy.heading)}</h1><p style="line-height:1.65">${escapeHtml(copy.message)}</p><p style="line-height:1.65">${escapeHtml(copy.nextStep)}</p><div style="margin:22px 0;padding:16px;border:1px solid #e5e5e5;border-left:4px solid #BB0D15;border-radius:8px"><div style="font-size:12px;color:#777">ENQUIRY REFERENCE</div><div style="font-weight:800;margin:4px 0 14px">${escapeHtml(lead.lead_ref)}</div><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><td style="padding:7px 0;color:#666">Service requested</td><td style="padding:7px 0;font-weight:600">${escapeHtml(lead.requested_service)}</td></tr><tr><td style="padding:7px 0;color:#666">Previous status</td><td style="padding:7px 0">${escapeHtml(notification.previous_status)}</td></tr><tr><td style="padding:7px 0;color:#666">Current status</td><td style="padding:7px 0;font-weight:700;color:#BB0D15">${escapeHtml(notification.new_status)}</td></tr><tr><td style="padding:7px 0;color:#666">Updated</td><td style="padding:7px 0">${escapeHtml(updatedAt)} EAT</td></tr></table></div><p style="line-height:1.6">For assistance, contact us on <strong>0727 547 310</strong> or <a href="mailto:info@hynovaenterprises.com" style="color:#BB0D15">info@hynovaenterprises.com</a>.</p></div><div style="padding:16px 28px;background:#2D2D2D;color:#FFFFFF;font-size:12px">HYNOVA ENTERPRISES · <a href="https://hynovaenterprises.com/" style="color:#FFFFFF">hynovaenterprises.com</a></div></div></div>`;
   try {
     const response = await fetch('https://api.resend.com/emails', {
