@@ -14,3 +14,6 @@ Migration 0006 adds `project_workflows` and `project_workflow_events` for the en
 Migration 0007 adds independent delivery status/error fields for technician applicant confirmation emails and HYNOVA business notifications. It preserves the existing aggregate notification fields for compatibility. Apply to Preview only after reviewing the branch deployment; do not apply to Production without separate explicit approval.
 
 Migration 0008 adds a client submission key and unique partial index to `technician_applications`. Repeated POSTs carrying the same key return the original application reference instead of creating a second application or resending emails. Apply to Preview only before deploying the matching application code; do not apply to Production without separate explicit approval.
+
+
+Migration 0011 adds `technician_application_status_notifications`, an append-once-per-application/status delivery ledger for applicant emails when an application moves to UNDER VERIFICATION, APPROVED or REJECTED. It stores provider acceptance/failure state and supports safe retry after failed or unconfigured attempts without resending already accepted messages. Apply to Preview only after deploying the matching API code; verify the table and index before testing. Do not apply to Production without separate explicit approval.
