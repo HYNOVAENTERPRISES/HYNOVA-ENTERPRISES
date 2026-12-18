@@ -4,6 +4,7 @@ import {
   assessQuotationCommercials, calculateCostPlusPrice, HYNOVA_COST_MARKUP_BPS,
   HYNOVA_DEPOSIT_PERCENT, HYNOVA_BALANCE_PERCENT, HYNOVA_MINIMUM_CONTRIBUTION_MARGIN_BPS
 } from '../functions/shared/quotation-commercial-controls';
+import { remoteProjectPrice, HYNOVA_MODELLING_MARGIN } from '../src/data/hynovaPricingPolicy';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const bom = {
@@ -23,6 +24,11 @@ assert.equal(price.totalKes, 145000);
 assert.equal(HYNOVA_DEPOSIT_PERCENT, 70);
 assert.equal(HYNOVA_BALANCE_PERCENT, 30);
 assert.equal(HYNOVA_MINIMUM_CONTRIBUTION_MARGIN_BPS, 2000);
+assert.equal(HYNOVA_MODELLING_MARGIN, 0.25);
+const remotePrice = remoteProjectPrice(2, 2500, HYNOVA_MODELLING_MARGIN, 1000);
+assert.equal(remotePrice.directCost, 6000);
+assert.equal(remotePrice.margin, 1500);
+assert.equal(remotePrice.subtotal, 7500);
 
 const healthy = assessQuotationCommercials({
   sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000, bom, now
