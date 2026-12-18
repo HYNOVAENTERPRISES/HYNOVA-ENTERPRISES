@@ -974,7 +974,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
-    const row = await env.DB.prepare('SELECT workflow_id, quote_ref, bom_json, direct_cost_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
+    const row = await env.DB.prepare('SELECT workflow_id, quote_ref, bom_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
       .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
     if (!row) return json({success:false,error:'Project workflow not found.'},404);
     return json({success:true,commercial:{...row,bom:JSON.parse(row.bom_json || '{}')}});
@@ -998,11 +998,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
     const directCostKes = Number(body.directCostKes), upfrontCostKes = Number(body.upfrontCostKes);
-    const bom = body.bom && typeof body.bom === 'object' ? body.bom : null;
+    const bom = body.bom && typeof body.bom === 'object' ? body.bom as Parameters<typeof assessQuotationCommercials>[0]['bom'] : null;
+    if (body.pricingMode !== undefined && !['cost_plus','published_fixed'].includes(String(body.pricingMode))) return json({success:false,error:'Choose cost-plus pricing or an approved published fixed price.'},400);
+    const pricingMode = body.pricingMode === 'published_fixed' ? 'published_fixed' : 'cost_plus';
     if (!bom || !Number.isSafeInteger(directCostKes) || directCostKes < 0 || !Number.isSafeInteger(upfrontCostKes) || upfrontCostKes < 0) return json({success:false,error:'Provide a complete BOM assessment, total direct cost and verified upfront cash requirement.'},400);
     let assessment;
     try {
-      assessment = assessQuotationCommercials({sellingSubtotalKes:Number(workflow.hardware_subtotal_kes)+Number(workflow.labour_kes),directCostKes,upfrontCostKes,bom});
+      assessment = assessQuotationCommercials({sellingSubtotalKes:Number(workflow.hardware_subtotal_kes)+Number(workflow.labour_kes),directCostKes,upfrontCostKes,bom,pricingMode});
     } catch (error) {
       return json({success:false,error:error instanceof Error ? error.message : 'Commercial assessment is invalid.'},400);
     }
@@ -1012,10 +1014,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const approvalRequired = reasons.length > 0;
     const now = new Date().toISOString();
     await env.DB.prepare('UPDATE project_workflows SET bom_json=?, direct_cost_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=NULL, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
-      .bind(JSON.stringify(bom),directCostKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,HYNOVA_COST_MARKUP_BPS,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,now,now,id).run();
+      .bind(JSON.stringify(bom),directCostKes,pricingMode,assessment.recommendedSubtotalKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,pricingMode==='cost_plus'?HYNOVA_COST_MARKUP_BPS:0,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,now,now,id).run();
     await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_ASSESSED\',?,?,?)')
-      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons}),now).run();
-    return json({success:true,commercial:{bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons}});
+      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons}),now).run();
+    return json({success:true,commercial:{bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons}});
   }
 
   if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial-approve') {
