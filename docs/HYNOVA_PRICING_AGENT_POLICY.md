@@ -119,3 +119,4 @@ Removed a literal escaped newline after the email input which could display as s
 
 - Technician briefs are generated only after customer acceptance and verified technician assignment. They contain the approved scope, site/customer contact details, assigned technician, approved hours and material quantities; they exclude supplier prices, unit costs, internal labour costs, contribution, margin and management approval rationale.
 - Each commercial reassessment after the first assessment creates an immutable quotation version snapshot, requires a recorded change reason, resets any prior exception approval, and must pass the BOM and commercial gates again before issue.
+- Pricing uncertainty, unresolved technical risk and unusual expenditure must be explicitly flagged with notes of at least eight characters. Any such flag requires management approval with a separate approval reason before the quotation can be issued.
