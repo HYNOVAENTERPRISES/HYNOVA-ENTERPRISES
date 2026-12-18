@@ -1224,7 +1224,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
       return json({ success: false, error: 'Technician application access is restricted to authorized HYNOVA operations staff.' }, 403);
     }
-    const result = await env.DB.prepare(`SELECT application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, review_note, notification_status, notification_error, created_at, updated_at
+    const result = await env.DB.prepare(`SELECT application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, review_note, notification_status, notification_error, identity_review_status, duplicate_of_application_ref, id_type, id_country, id_last4, created_at, updated_at
       FROM technician_applications ORDER BY created_at DESC LIMIT 200`).all();
     return json({ success: true, applications: result.results.map((row: any) => ({...row, specialties: JSON.parse(row.specialties_json || '[]'), details: JSON.parse(row.application_json || '{}')})) });
   }
@@ -1239,11 +1239,22 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const status = typeof body.status === 'string' ? body.status : '';
     const allowed = ['PENDING REVIEW', 'UNDER VERIFICATION', 'APPROVED', 'REJECTED', 'INACTIVE'];
     if (!allowed.includes(status)) return json({ success: false, error: 'Unsupported application status.' }, 400);
+    const identityReviewStatus = typeof body.identityReviewStatus === 'string' ? body.identityReviewStatus : '';
+    if (identityReviewStatus && !['DUPLICATE_PENDING_REVIEW', 'REVIEWED'].includes(identityReviewStatus)) return json({ success: false, error: 'Unsupported identity review status.' }, 400);
     const ref = decodeURIComponent(technicianReviewMatch[1]);
     const note = typeof body.reviewNote === 'string' ? body.reviewNote.trim().slice(0,1000) : '';
-    const updated = await env.DB.prepare('UPDATE technician_applications SET status = ?, review_note = ?, reviewed_by = ?, updated_at = ? WHERE application_ref = ?')
-      .bind(status, note || null, auth.user.user_id, new Date().toISOString(), ref).run();
-    return updated.meta.changes ? json({ success: true, applicationRef: ref, status }) : json({ success: false, error: 'Application not found.' }, 404);
+    const current = await env.DB.prepare('SELECT status, identity_review_status FROM technician_applications WHERE application_ref = ?').bind(ref).first<{status:string;identity_review_status:string}>();
+    if (!current) return json({ success: false, error: 'Application not found.' }, 404);
+    const nextIdentityStatus = identityReviewStatus || current.identity_review_status;
+    const now = new Date().toISOString();
+    const updated = await env.DB.prepare('UPDATE technician_applications SET status = ?, review_note = ?, reviewed_by = ?, identity_review_status = ?, updated_at = ? WHERE application_ref = ?')
+      .bind(status, note || null, auth.user.user_id, nextIdentityStatus, now, ref).run();
+    if (updated.meta.changes) {
+      await env.DB.prepare('INSERT INTO technician_application_audit (audit_id, application_ref, actor_type, actor_ref, action, change_summary_json, created_at) VALUES (?, ?, \'ADMIN\', ?, ?, ?, ?)')
+        .bind(`aud_${randomHex(12)}`, ref, auth.user.user_id, identityReviewStatus ? 'APPLICATION_AND_IDENTITY_REVIEW' : 'APPLICATION_STATUS_REVIEW', JSON.stringify({ fromStatus: current.status, toStatus: status, fromIdentityReviewStatus: current.identity_review_status, toIdentityReviewStatus: nextIdentityStatus, reviewNoteChanged: Boolean(note) }), now).run();
+      return json({ success: true, applicationRef: ref, status, identityReviewStatus: nextIdentityStatus });
+    }
+    return json({ success: false, error: 'Application was not updated.' }, 409);
   }
   if (method === 'POST' && path === '/api/leads') {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
