@@ -116,3 +116,5 @@ Removed a literal escaped newline after the email input which could display as s
 - Every quotation must declare its pricing basis: `cost_plus` applies the 25% markup to verified direct project cost as an internal recommended subtotal; `published_fixed` preserves an approved published package/list price and does not add another markup. Both modes are still checked against the 20% minimum contribution margin.
 
 - The administrator-maintained product cost catalogue is synchronized into HYNOVA D1 before BOM validation. A BOM SKU must exist as an active D1 catalogue item. Approved-catalogue cost, supplier and verification date must match D1; supplier-quote overrides must include a supplier quote reference. Catalogue costs older than 30 days cannot pass approved-catalogue validation.
+
+- Technician briefs are generated only after customer acceptance and verified technician assignment. They contain the approved scope, site/customer contact details, assigned technician, approved hours and material quantities; they exclude supplier prices, unit costs, internal labour costs, contribution, margin and management approval rationale.
