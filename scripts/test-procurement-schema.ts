@@ -43,8 +43,7 @@ const api = readFileSync(new URL('../functions/api/[[path]].ts', import.meta.url
 for (const route of [
   '/api/operations/supplier-candidates', '/api/operations/supplier-cost-verifications',
   '/api/operations/suppliers', '/procurement-requests', '/approvals',
-  '/purchase-orders', '/goods-receipts', '/material-dispatches',
-  '/material-dispatches/([^/]+)/receive', '/reconcile'
+  '/purchase-orders', '/goods-receipts', '/material-dispatches', '/reconcile'
 ]) assert.ok(api.includes(route), 'Missing procurement route contract: ' + route);
 assert.match(api, /Only HYNOVA management may approve a supplier/);
 assert.match(api, /Only HYNOVA management may approve purchase orders/);
@@ -52,6 +51,7 @@ assert.match(api, /All technical, commercial and funding approvals must be appro
 assert.match(api, /Customer acceptance is required before a procurement request can be created/);
 assert.match(api, /paymentVerified:false/);
 assert.match(api, /Project cost reconciliation is restricted to HYNOVA management and Finance/);
+assert.match(api, /const materialDispatchReceiveMatch=path\.match/);
 assert.match(api, /MATERIAL_DISPATCHED/);
 assert.match(api, /GOODS_RECEIVED/);
 
