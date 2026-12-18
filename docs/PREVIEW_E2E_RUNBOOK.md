@@ -17,13 +17,14 @@ After deployment, record the Pages deployment ID, URL, commit SHA, and the Previ
 
 ## 2. Verify and apply Preview migrations
 
-Use the Cloudflare D1 dashboard or the project's configured Wrangler workflow to inspect the Preview migration history. Preview migrations 0001 through 0006 were previously confirmed applied. Migration 0007 is newly added for independent technician application email delivery tracking.
+Use the Cloudflare D1 dashboard or the project's configured Wrangler workflow to inspect the Preview migration history. Preview migrations 0001 through 0006 were previously confirmed applied. Migrations 0007 and 0008 are newly added for independent technician email tracking and safe application retry/idempotency.
 
 Apply in this order, to Preview only:
 
 1. `migrations/0007_technician_application_email_tracking.sql`
+2. `migrations/0008_technician_application_idempotency.sql`
 
-Do not apply 0005 or 0006 to Production. Verify migration 0007 is applied and that `technician_applications` includes `business_email_status`, `business_email_error`, `customer_email_status`, and `customer_email_error`, in addition to the existing application/workflow tables.
+Do not apply 0005 or 0006 to Production. Verify migrations 0007 and 0008 are applied and that `technician_applications` includes `business_email_status`, `business_email_error`, `customer_email_status`, and `customer_email_error`, and `submission_key` with its unique partial index, in addition to the existing application/workflow tables. Confirm a repeated POST with the same submission key returns the original application reference and does not send duplicate emails.
 
 Confirm Preview runtime values exist: `FIREBASE_PROJECT_ID`, `PLATFORM_ADMIN_UIDS`, `PLATFORM_ORGANIZATION_ID`, and D1 binding `DB`. Gemini is optional for this deterministic scope check. Resend is not required for D1 persistence; if not configured, notification status must remain explicit and must not be reported as delivered.
 
