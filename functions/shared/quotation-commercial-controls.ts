@@ -15,6 +15,7 @@ export interface BillOfMaterialsLine {
   unitCostKes: number;
   costVerifiedAt: string;
   costSource: 'supplier_quote' | 'approved_catalogue';
+  supplierQuoteRef?: string;
 }
 
 export interface BillOfMaterialsAssessment {
@@ -87,6 +88,7 @@ export function validateBillOfMaterials(bom: BillOfMaterialsAssessment, now = ne
     if (!Number.isFinite(line.quantity) || line.quantity <= 0) issues.push(`${prefix}: quantity must be greater than zero.`);
     if (!isMoney(line.unitCostKes)) issues.push(`${prefix}: verified unit cost is invalid.`);
     if (!line.costSource || !['supplier_quote', 'approved_catalogue'].includes(line.costSource)) issues.push(`${prefix}: cost source is not approved.`);
+    if (line.costSource === 'supplier_quote' && (typeof line.supplierQuoteRef !== 'string' || !line.supplierQuoteRef.trim())) issues.push(`${prefix}: supplier quotation reference is required.`);
     const verified = Date.parse(line.costVerifiedAt || '');
     if (!Number.isFinite(verified) || verified > now.getTime() || now.getTime() - verified > BOM_COST_MAX_AGE_DAYS * 86400000) {
       issues.push(`${prefix}: cost verification is missing, future-dated or older than ${BOM_COST_MAX_AGE_DAYS} days.`);
