@@ -12,7 +12,7 @@ const bom = {
   lines: [{
     sku: 'CAM-001', name: 'IP camera', category: 'CCTV', supplier: 'Approved supplier',
     quantity: 4, unitCostKes: 5000, costVerifiedAt: '2026-12-10T10:00:00.000Z',
-    costSource: 'supplier_quote' as const
+    costSource: 'supplier_quote' as const, supplierQuoteRef: 'SUP-Q-2026-12-10-001'
   }]
 };
 const price = calculateCostPlusPrice(100000);
@@ -69,6 +69,12 @@ const incompleteBom = assessQuotationCommercials({
 });
 assert.equal(incompleteBom.bomValid, false);
 assert.equal(incompleteBom.managementApprovalRequired, true);
+
+const missingSupplierQuoteRef = assessQuotationCommercials({
+  sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000,
+  bom: { completenessConfirmed: true, lines: [{...bom.lines[0], supplierQuoteRef: ''}] }, now
+});
+assert.equal(missingSupplierQuoteRef.bomValid, false);
 
 const staleBom = assessQuotationCommercials({
   sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000,
