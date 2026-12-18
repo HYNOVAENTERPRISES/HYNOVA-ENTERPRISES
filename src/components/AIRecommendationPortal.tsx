@@ -257,26 +257,26 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
             AI Technology Solutions Advisor
           </h1>
           <p className="mt-3 text-sm sm:text-base text-[#5C4D50] max-w-2xl mx-auto leading-relaxed">
-            Enter your requirements in plain language. Our engine builds exactly three viable, catalog-grounded options bounded strictly by your budget ceiling with deterministic 16% VAT.
+            Select one HYNOVA service and describe what you need. The preliminary assessment stays within that request and identifies when measurements, quantities or a site survey are required before a quotation can be prepared.
           </p>
 
           {/* Quick Integrity Badges */}
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-[#5C4D50]">
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Real Equipment SKUs</span>
+              <span>One Service Per Assessment</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <Coins className="w-3.5 h-3.5 text-[#C01E25]" />
-              <span>Hard Budget Ceiling</span>
+              <span>No Invented BOM</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <Receipt className="w-3.5 h-3.5 text-blue-600" />
-              <span>16% VAT Itemized</span>
+              <span>Survey Before Final Quote</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-              <span>Truthful Zero-Technician State</span>
+              <span>Management Controls Quote Approval</span>
             </span>
           </div>
         </header>
