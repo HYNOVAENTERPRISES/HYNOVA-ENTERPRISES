@@ -1025,9 +1025,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'];
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Technician briefs are restricted to HYNOVA management and operations.'},403);
-    const workflow = await env.DB.prepare('SELECT workflow_id, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, technician_ref, technician_name, technician_level, approved_hours, bom_json, status FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    const workflow = await env.DB.prepare('SELECT workflow_id, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, technician_ref, technician_name, technician_level, approved_hours, bom_json, bom_valid, commercial_assessed_at, status FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
     if (!workflow.technician_ref) return json({success:false,error:'Assign a verified technician before preparing the technician brief.'},409);
+    if (!workflow.bom_valid || !workflow.commercial_assessed_at || workflow.status === 'QUOTE_DRAFT') return json({success:false,error:'Complete BOM and commercial validation and approve the quotation before preparing the technician brief.'},409);
     const bom = JSON.parse(workflow.bom_json || '{}');
     const items = [];
     for (const line of Array.isArray(bom.lines) ? bom.lines : []) {
