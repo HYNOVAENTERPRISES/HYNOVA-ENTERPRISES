@@ -916,6 +916,174 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   const workflowIdMatch = path.match(new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf|commercial|commercial-approve|technician-brief|versions))?$"));
+
+  // Supplier discovery is separate from management approval. Candidate records
+  // never become purchasable suppliers until an authorized manager approves them.
+  if (method === 'GET' && path === '/api/operations/supplier-candidates') {
+    const auth = await requireAuth(request, env); if (isResponse(auth)) return auth;
+    const denied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, ['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'], 'Supplier discovery is restricted to HYNOVA staff.');
+    if (denied) return denied;
+    const rows = await env.DB.prepare('SELECT candidate_id,supplier_name,source_type,evidence_reference,notes,status,discovered_by,reviewed_by,reviewed_at,linked_supplier_id,created_at FROM hynova_supplier_candidates WHERE organization_id=? ORDER BY created_at DESC LIMIT 200').bind(env.PLATFORM_ORGANIZATION_ID).all<any>();
+    return json({success:true,candidates:rows.results||[]});
+  }
+  if (method === 'POST' && path === '/api/operations/supplier-candidates') {
+    const auth = await requireAuth(request, env); if (isResponse(auth)) return auth;
+    const denied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, ['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'], 'Supplier discovery is restricted to HYNOVA staff.');
+    if (denied) return denied;
+    const name = typeof body.supplierName==='string' ? body.supplierName.trim() : '';
+    const source = typeof body.sourceType==='string' ? body.sourceType : '';
+    const evidence = typeof body.evidenceReference==='string' ? body.evidenceReference.trim() : '';
+    const notes = typeof body.notes==='string' ? body.notes.trim().slice(0,2000) : '';
+    if (!name || name.length>200 || !['DIRECTORY','CUSTOMER_REFERRAL','RESEARCH','OTHER'].includes(source)) return json({success:false,error:'Provide a supplier name and a supported discovery source.'},400);
+    const orgId=env.PLATFORM_ORGANIZATION_ID, id='supcand_'+randomHex(12), now=new Date().toISOString();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO hynova_supplier_candidates (candidate_id,organization_id,supplier_name,source_type,evidence_reference,notes,status,discovered_by,created_at,updated_at) VALUES (?,?,?,?,?,?,'DISCOVERED',?,?,?)").bind(id,orgId,name,source,evidence||null,notes||null,auth.user.user_id,now,now),
+        env.DB.prepare("INSERT INTO hynova_supplier_candidate_events (event_id,organization_id,candidate_id,actor_user_id,action,details_json,created_at) VALUES (?,?,?,?,'DISCOVERED',?,?)").bind('sc_evt_'+randomHex(12),orgId,id,auth.user.user_id,JSON.stringify({sourceType:source,evidenceReference:evidence||null}),now)
+      ]);
+    } catch { return json({success:false,error:'Supplier candidate could not be recorded. Check for an existing candidate with this name.'},409); }
+    return json({success:true,candidateId:id,status:'DISCOVERED',approvalRequired:true},201);
+  }
+  const supplierCandidateApproveMatch=path.match(/^\/api\/operations\/supplier-candidates\/([^/]+)\/(approve|reject)$/);
+  if (method==='POST' && supplierCandidateApproveMatch) {
+    const auth=await requireAuth(request,env); if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE'],'Only HYNOVA management may approve a supplier.');
+    if(denied)return denied;
+    const id=decodeURIComponent(supplierCandidateApproveMatch[1]), decision=supplierCandidateApproveMatch[2]==='approve'?'APPROVED':'REJECTED';
+    const orgId=env.PLATFORM_ORGANIZATION_ID, now=new Date().toISOString();
+    const candidate=await env.DB.prepare('SELECT * FROM hynova_supplier_candidates WHERE organization_id=? AND candidate_id=?').bind(orgId,id).first<any>();
+    if(!candidate)return json({success:false,error:'Supplier candidate not found.'},404);
+    if(candidate.status!=='DISCOVERED')return json({success:false,error:'Supplier candidate has already been reviewed.'},409);
+    const supplierId=decision==='APPROVED'?'sup_'+randomHex(12):null;
+    const statements:any[]=[env.DB.prepare('UPDATE hynova_supplier_candidates SET status=?,reviewed_by=?,reviewed_at=?,linked_supplier_id=?,updated_at=? WHERE organization_id=? AND candidate_id=? AND status=\'DISCOVERED\'').bind(decision,auth.user.user_id,now,supplierId,now,orgId,id)];
+    if(supplierId) statements.push(env.DB.prepare('INSERT INTO hynova_suppliers (supplier_id,organization_id,supplier_name,is_active,notes,created_at,updated_at) VALUES (?,?,?,1,?,?,?)').bind(supplierId,orgId,candidate.supplier_name,JSON.stringify({approvedFromCandidate:id,approvalEvidence:candidate.evidence_reference}),now,now));
+    statements.push(env.DB.prepare('INSERT INTO hynova_supplier_candidate_events (event_id,organization_id,candidate_id,actor_user_id,action,details_json,created_at) VALUES (?,?,?,?,?,?,?)').bind('sc_evt_'+randomHex(12),orgId,id,auth.user.user_id,decision,JSON.stringify({supplierId}),now));
+    try{await env.DB.batch(statements);}catch{return json({success:false,error:'Supplier approval could not be recorded.'},409);}
+    return json({success:true,candidateId:id,status:decision,supplierId},decision==='APPROVED'?200:200);
+  }
+  if (method==='POST' && path==='/api/operations/supplier-cost-verifications') {
+    const auth=await requireAuth(request,env); if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','FINANCE'],'Supplier acquisition costs are restricted to HYNOVA management and Finance.');
+    if(denied)return denied;
+    const sku=typeof body.sku==='string'?body.sku.trim():'', supplierId=typeof body.supplierId==='string'?body.supplierId.trim():'';
+    const amount=Number(body.unitCostKes), source=typeof body.costSource==='string'?body.costSource:'';
+    const ref=typeof body.sourceReference==='string'?body.sourceReference.trim():'', verifiedAt=typeof body.verifiedAt==='string'?body.verifiedAt:'';
+    if(!sku||!supplierId||!Number.isSafeInteger(amount)||amount<0||!ref||ref.length>300||!Number.isFinite(Date.parse(verifiedAt))||Date.parse(verifiedAt)>Date.now()||!['SUPPLIER_QUOTE','SUPPLIER_INVOICE','PURCHASE_ORDER','MANUAL_VERIFIED','OTHER'].includes(source))return json({success:false,error:'Provide an active catalogue SKU, approved supplier, integer KES cost, evidence reference, supported source and valid verification date.'},400);
+    const orgId=env.PLATFORM_ORGANIZATION_ID;
+    const active=await env.DB.prepare('SELECT supplier_id FROM hynova_suppliers WHERE organization_id=? AND supplier_id=? AND is_active=1').bind(orgId,supplierId).first<any>();
+    const product=await env.DB.prepare('SELECT sku FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(orgId,sku).first<any>();
+    if(!active||!product)return json({success:false,error:'Only an approved active supplier and canonical active product can receive a cost observation.'},409);
+    const id='scost_'+randomHex(12), now=new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO hynova_supplier_product_cost_history (supplier_cost_id,organization_id,sku,supplier_id,unit_cost_kes,currency,cost_source,source_reference,verified_at,recorded_by,notes) VALUES (?,?,?, ?,?,\'KES\',?,?,?,?,?)').bind(id,orgId,sku,supplierId,amount,source,ref,new Date(verifiedAt).toISOString(),auth.user.user_id,typeof body.notes==='string'?body.notes.slice(0,1000):null),
+      env.DB.prepare('INSERT INTO hynova_commercial_catalog_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?,\'SUPPLIER_COST\',?,\'PRICE_VERIFIED\',?,?,?)').bind('cat_evt_'+randomHex(12),orgId,id,auth.user.user_id,JSON.stringify({sku,supplierId,unitCostKes:amount,costSource:source,sourceReference:ref,classification:source==='SUPPLIER_INVOICE'?'INVOICE_VERIFIED_ACQUISITION_COST':'SUPPLIER_CONFIRMED_PRICE'}),now)
+    ]);
+    return json({success:true,supplierCostId:id,costSource:source,classification:source==='SUPPLIER_INVOICE'?'INVOICE_VERIFIED_ACQUISITION_COST':'SUPPLIER_CONFIRMED_PRICE'},201);
+  }
+  const procurementRequestMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/procurement-requests$/);
+  if ((method==='POST'||method==='GET')&&procurementRequestMatch) {
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'],'Procurement workflow is restricted to authorized HYNOVA staff.');
+    if(denied)return denied;
+    const orgId=env.PLATFORM_ORGANIZATION_ID,id=decodeURIComponent(procurementRequestMatch[1]);
+    if(method==='GET'){
+      const rows=await env.DB.prepare('SELECT procurement_request_id,workflow_id,quote_version_id,request_ref,status,requested_by,requested_at,required_by,delivery_mode,delivery_address,estimated_upfront_cost_kes,verified_customer_deposit_kes,funding_evidence_ref,notes FROM project_procurement_requests WHERE organization_id=? AND workflow_id=? ORDER BY created_at DESC').bind(orgId,id).all<any>();
+      return json({success:true,requests:rows.results||[]});
+    }
+    const workflow=await env.DB.prepare('SELECT workflow_id,status,quote_version,bom_valid,management_approval_required,management_approved_by,commercial_assessed_at,bom_json,quote_ref,project_scope,grand_total_kes FROM project_workflows WHERE organization_id=? AND workflow_id=?').bind(orgId,id).first<any>();
+    if(!workflow)return json({success:false,error:'Project workflow not found.'},404);
+    if(!['CUSTOMER_ACCEPTED','TECHNICIAN_ASSIGNED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION','COMPLETED'].includes(workflow.status))return json({success:false,error:'Customer acceptance is required before a procurement request can be created.'},409);
+    if(!workflow.bom_valid||!workflow.commercial_assessed_at||(workflow.management_approval_required&&!workflow.management_approved_by))return json({success:false,error:'A complete, commercially assessed BOM and required management approval are required.'},409);
+    const bom=JSON.parse(workflow.bom_json||'{}'), lines=Array.isArray(bom.lines)?bom.lines:[];
+    if(bom.noMaterialsRequired||!lines.some((l:any)=>l?.sku&&Number(l.quantity)>0))return json({success:false,error:'This BOM contains no procurable product materials.'},409);
+    if(lines.some((l:any)=>l?.sku&&(!Number.isFinite(Number(l.quantity))||Number(l.quantity)<=0||!Number.isSafeInteger(Number(l.unitCostKes))||Number(l.unitCostKes)<0)))return json({success:false,error:'BOM has invalid material quantities or acquisition costs.'},409);
+    const mode=typeof body.deliveryMode==='string'?body.deliveryMode:'';
+    if(!['DIRECT_TO_SITE','TECHNICIAN_COLLECTION','CONSOLIDATE_THEN_DISPATCH'].includes(mode))return json({success:false,error:'Choose a supported delivery mode.'},400);
+    const requested=typeof body.requiredBy==='string'?body.requiredBy.trim():'';
+    if(requested&&!/^\d{4}-\d{2}-\d{2}$/.test(requested))return json({success:false,error:'Required-by date must use YYYY-MM-DD.'},400);
+    const estimate=lines.reduce((n:number,l:any)=>n+Math.round(Number(l.quantity)*Number(l.unitCostKes)),0);
+    const now=new Date().toISOString(),ref='HYN-PR-'+randomHex(5).toUpperCase(),rid='pr_'+randomHex(12),v=Number(workflow.quote_version||1),vid='qv_'+randomHex(12);
+    const snapshot=JSON.stringify({quoteRef:workflow.quote_ref,quoteVersion:v,projectScope:workflow.project_scope,grandTotalKes:workflow.grand_total_kes,bom});
+    const statements:any[]=[
+      env.DB.prepare('INSERT OR IGNORE INTO project_quote_versions (version_id,organization_id,workflow_id,version_number,snapshot_json,change_reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)').bind(vid,orgId,id,v,snapshot,'Procurement request quote snapshot',auth.user.user_id,now),
+      env.DB.prepare('INSERT INTO project_procurement_requests (procurement_request_id,organization_id,workflow_id,quote_version_id,request_ref,status,requested_by,requested_at,required_by,delivery_mode,delivery_address,estimated_upfront_cost_kes,verified_customer_deposit_kes,funding_evidence_ref,notes) VALUES (?,?,?,?,?,\'PENDING_APPROVAL\',?,?,?,?,?,?,0,NULL,?)').bind(rid,orgId,id,vid,ref,auth.user.user_id,now,requested||null,mode,typeof body.deliveryAddress==='string'?body.deliveryAddress.slice(0,500):null,estimate,typeof body.notes==='string'?body.notes.slice(0,1000):null)
+    ];
+    for(const type of ['TECHNICAL','COMMERCIAL','FUNDING'])statements.push(env.DB.prepare("INSERT INTO project_procurement_approvals (approval_id,organization_id,procurement_request_id,approval_type,decision,reason,evidence_json,created_at) VALUES (?,?,?,?,'PENDING','Awaiting independent approval','{}',?)").bind('pra_'+randomHex(12),orgId,rid,type,now));
+    statements.push(env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'PROCUREMENT_REQUESTED',?,?,?)").bind('evt_'+randomHex(12),id,auth.user.user_id,JSON.stringify({requestRef:ref,quoteVersion:v,estimatedUpfrontCostKes:estimate,verifiedCustomerDepositKes:0}),now));
+    try{await env.DB.batch(statements);}catch{return json({success:false,error:'Procurement request could not be saved. Check Preview migration 0016 and the quote version schema.'},409);}
+    return json({success:true,requestRef:ref,procurementRequestId:rid,status:'PENDING_APPROVAL',approvals:['TECHNICAL','COMMERCIAL','FUNDING'],verifiedCustomerDepositKes:0},201);
+  }
+  const procurementApprovalMatch=path.match(/^\/api\/operations\/procurement-requests\/([^/]+)\/approvals$/);
+  if(method==='POST'&&procurementApprovalMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'],'Procurement approval is restricted to authorized HYNOVA staff.');
+    if(denied)return denied;
+    const id=decodeURIComponent(procurementApprovalMatch[1]),type=typeof body.approvalType==='string'?body.approvalType:'',decision=typeof body.decision==='string'?body.decision:'',reason=typeof body.reason==='string'?body.reason.trim():'';
+    const roles:Record<string,string[]>={TECHNICAL:['OWNER','ADMIN','OPERATIONS','EXECUTIVE'],COMMERCIAL:['OWNER','ADMIN','EXECUTIVE','FINANCE'],FUNDING:['OWNER','ADMIN','EXECUTIVE','FINANCE']};
+    if(!roles[type]||!['APPROVED','REJECTED','CHANGES_REQUESTED'].includes(decision)||reason.length<8||reason.length>1000)return json({success:false,error:'Provide a valid approval type, decision and reason (8–1,000 characters).'},400);
+    const deniedType=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,roles[type],'Your role cannot decide this approval type.');if(deniedType)return deniedType;
+    const orgId=env.PLATFORM_ORGANIZATION_ID,requestRow=await env.DB.prepare('SELECT procurement_request_id,workflow_id,status FROM project_procurement_requests WHERE organization_id=? AND procurement_request_id=?').bind(orgId,id).first<any>();
+    if(!requestRow||requestRow.status!=='PENDING_APPROVAL')return json({success:false,error:'Procurement request is not awaiting approval.'},409);
+    const approval=await env.DB.prepare('SELECT decision FROM project_procurement_approvals WHERE organization_id=? AND procurement_request_id=? AND approval_type=?').bind(orgId,id,type).first<any>();
+    if(!approval||approval.decision!=='PENDING')return json({success:false,error:'This approval has already been decided.'},409);
+    const evidence=body.evidence&&typeof body.evidence==='object'&&!Array.isArray(body.evidence)?body.evidence:{};
+    if(type==='FUNDING'&&decision==='APPROVED'&&Number(evidence.verifiedCustomerDepositKes||0)>0&&typeof evidence.paymentEvidenceReference!=='string')return json({success:false,error:'A positive deposit amount requires a payment evidence reference; it still does not authorize purchasing by itself.'},400);
+    const now=new Date().toISOString();
+    await env.DB.prepare('UPDATE project_procurement_approvals SET decision=?,reason=?,evidence_json=?,decided_by=?,decided_at=? WHERE organization_id=? AND procurement_request_id=? AND approval_type=? AND decision=\'PENDING\'')
+      .bind(decision,reason,JSON.stringify(evidence),auth.user.user_id,now,orgId,id,type).run();
+    const all=await env.DB.prepare('SELECT approval_type,decision FROM project_procurement_approvals WHERE organization_id=? AND procurement_request_id=?').bind(orgId,id).all<any>();
+    const status=(all.results||[]).some((x:any)=>x.decision==='REJECTED')?'REJECTED':(all.results||[]).length===3&&(all.results||[]).every((x:any)=>x.decision==='APPROVED')?'APPROVED':'PENDING_APPROVAL';
+    await env.DB.batch([
+      env.DB.prepare('UPDATE project_procurement_requests SET status=?,verified_customer_deposit_kes=?,funding_evidence_ref=?,updated_at=? WHERE organization_id=? AND procurement_request_id=?').bind(status,type==='FUNDING'&&decision==='APPROVED'?Number(evidence.verifiedCustomerDepositKes||0):0,type==='FUNDING'&&decision==='APPROVED'?(String(evidence.paymentEvidenceReference||'').slice(0,300)||null):null,now,orgId,id),
+      env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'PROCUREMENT_APPROVAL_DECIDED',?,?,?)").bind('evt_'+randomHex(12),requestRow.workflow_id,auth.user.user_id,JSON.stringify({procurementRequestId:id,approvalType:type,decision,reason}),now)
+    ]);
+    return json({success:true,approvalType:type,decision,requestStatus:status});
+  }
+  const procurementPoMatch=path.match(/^\/api\/operations\/procurement-requests\/([^/]+)\/purchase-orders$/);
+  if(method==='POST'&&procurementPoMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'],'Purchase order preparation is restricted to HYNOVA staff.');if(denied)return denied;
+    const id=decodeURIComponent(procurementPoMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID,supplierId=typeof body.supplierId==='string'?body.supplierId.trim():'';
+    const req=await env.DB.prepare('SELECT * FROM project_procurement_requests WHERE organization_id=? AND procurement_request_id=?').bind(orgId,id).first<any>();
+    if(!req||req.status!=='APPROVED')return json({success:false,error:'All technical, commercial and funding approvals must be approved before a purchase order can be prepared.'},409);
+    const supplier=await env.DB.prepare('SELECT supplier_name FROM hynova_suppliers WHERE organization_id=? AND supplier_id=? AND is_active=1').bind(orgId,supplierId).first<any>();
+    if(!supplier)return json({success:false,error:'Purchase orders require an approved active supplier.'},409);
+    const wf=await env.DB.prepare('SELECT bom_json FROM project_workflows WHERE organization_id=? AND workflow_id=?').bind(orgId,req.workflow_id).first<any>(),bom=JSON.parse(wf?.bom_json||'{}'),lines=(Array.isArray(bom.lines)?bom.lines:[]).filter((l:any)=>l?.sku&&String(l.supplier||'').trim().toLowerCase()===String(supplier.supplier_name).trim().toLowerCase());
+    if(!lines.length)return json({success:false,error:'No BOM materials are evidenced for this approved supplier.'},409);
+    const resolved:any[]=[];
+    for(const line of lines){
+      const cost=await env.DB.prepare("SELECT supplier_cost_id FROM hynova_supplier_product_cost_history WHERE organization_id=? AND sku=? AND supplier_id=? AND unit_cost_kes=? AND source_reference=? AND date(verified_at)=date(?) AND (valid_until IS NULL OR date(valid_until)>=date('now')) ORDER BY verified_at DESC LIMIT 1").bind(orgId,line.sku,supplierId,Number(line.unitCostKes),String(line.supplierQuoteRef||''),String(line.costVerifiedAt||'')).first<any>();
+      if(!cost)return json({success:false,error:'A selected BOM line lacks a current supplier-confirmed or invoice-verified cost record with matching evidence.'},409);
+      const product=await env.DB.prepare('SELECT product_name,unit_of_measure FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(orgId,line.sku).first<any>();
+      if(!product)return json({success:false,error:'A BOM line is not an active canonical product.'},409);
+      resolved.push({sku:line.sku,description:product.product_name,quantity:Number(line.quantity),unit:product.unit_of_measure,unitCost:Number(line.unitCostKes),costId:cost.supplier_cost_id});
+    }
+    const vat=Number(body.vatKes);if(!Number.isSafeInteger(vat)||vat<0||typeof body.vatEvidenceReference!=='string'||body.vatEvidenceReference.trim().length<4)return json({success:false,error:'Enter the tax amount and supplier quote/invoice evidence reference; tax must not be guessed.'},400);
+    const subtotal=resolved.reduce((s:number,l:any)=>s+Math.round(l.quantity*l.unitCost),0),total=subtotal+vat,now=new Date().toISOString(),poId='po_'+randomHex(12),poNumber='HYN-PO-'+new Date().getUTCFullYear()+'-'+randomHex(4).toUpperCase();
+    const statements:any[]=[env.DB.prepare("INSERT INTO project_purchase_orders (purchase_order_id,organization_id,procurement_request_id,supplier_id,po_number,status,subtotal_kes,vat_kes,total_kes,supplier_reference,created_by,created_at,updated_at) VALUES (?,?,?, ?,?,'PENDING_APPROVAL',?,?,?,?,?,?,?)").bind(poId,orgId,id,supplierId,poNumber,subtotal,vat,total,String(body.vatEvidenceReference).trim().slice(0,300),auth.user.user_id,now,now)];
+    for(const line of resolved)statements.push(env.DB.prepare('INSERT INTO project_purchase_order_lines (po_line_id,organization_id,purchase_order_id,sku,description,quantity_ordered,unit_of_measure,unit_cost_kes,line_total_kes,quote_bom_line_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,NULL,?)').bind('pol_'+randomHex(12),orgId,poId,line.sku,line.description,line.quantity,line.unit,line.unitCost,Math.round(line.quantity*line.unitCost),now));
+    statements.push(env.DB.prepare("INSERT INTO project_supplier_obligations (obligation_id,organization_id,purchase_order_id,supplier_id,amount_due_kes,amount_paid_kes,status,created_at,updated_at) VALUES (?,?,?,?,?,0,'UNPAID',?,?)").bind('ob_'+randomHex(12),orgId,poId,supplierId,total,now,now));
+    statements.push(env.DB.prepare("UPDATE project_procurement_requests SET status='ORDERED',updated_at=? WHERE organization_id=? AND procurement_request_id=? AND status='APPROVED'").bind(now,orgId,id));
+    try{await env.DB.batch(statements);}catch{return json({success:false,error:'Purchase order could not be prepared.'},409);}
+    return json({success:true,purchaseOrderId:poId,poNumber,status:'PENDING_APPROVAL',supplier:supplier.supplier_name,subtotalKes:subtotal,vatKes:vat,totalKes:total,paymentVerified:false},201);
+  }
+  const poApproveMatch=path.match(/^\/api\/operations\/purchase-orders\/([^/]+)\/approve$/);
+  if(method==='POST'&&poApproveMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE'],'Only HYNOVA management may approve purchase orders.');if(denied)return denied;
+    const id=decodeURIComponent(poApproveMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID,reason=typeof body.reason==='string'?body.reason.trim():'';
+    if(reason.length<8)return json({success:false,error:'A documented management approval reason is required.'},400);
+    const po=await env.DB.prepare("SELECT purchase_order_id,procurement_request_id,status FROM project_purchase_orders WHERE organization_id=? AND purchase_order_id=?").bind(orgId,id).first<any>();
+    if(!po||po.status!=='PENDING_APPROVAL')return json({success:false,error:'Purchase order is not pending approval.'},409);
+    const now=new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE project_purchase_orders SET status='APPROVED',approved_by=?,approved_at=?,updated_at=? WHERE organization_id=? AND purchase_order_id=? AND status='PENDING_APPROVAL'").bind(auth.user.user_id,now,now,orgId,id),
+      env.DB.prepare("UPDATE project_supplier_obligations SET updated_at=? WHERE organization_id=? AND purchase_order_id=?").bind(now,orgId,id),
+      env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,workflow_id,'PURCHASE_ORDER_APPROVED',?,?,? FROM project_procurement_requests WHERE organization_id=? AND procurement_request_id=?").bind('evt_'+randomHex(12),auth.user.user_id,JSON.stringify({purchaseOrderId:id,reason}),now,orgId,po.procurement_request_id)
+    ]);
+    return json({success:true,status:'APPROVED',paymentVerified:false});
+  }
+
   if (method === 'GET' && path === '/api/operations/product-cost-catalog') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
