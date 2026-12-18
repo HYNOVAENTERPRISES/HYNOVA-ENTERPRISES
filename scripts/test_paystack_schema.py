@@ -123,13 +123,13 @@ else:
 # Enquiry status notification ledger: repeat transitions are allowed, request replays are not.
 def insert_status_notification(notification_id: str, previous: str, new: str, key: str) -> None:
     db.execute(
-        ```INSERT INTO website_enquiry_status_notifications
+        """INSERT INTO website_enquiry_status_notifications
            (notification_id, lead_ref, previous_status, new_status, idempotency_key,
             actor_user_id, recipient_email, subject, delivery_status, attempts,
             triggered_at, created_at, updated_at)
            VALUES (?, 'HYN-ENQ-2026-TEST', ?, ?, ?, 'test-user', 'test@example.invalid',
                    'HYNOVA enquiry update', 'pending', 0,
-                   '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z')```,
+                   '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z')""",
         (notification_id, previous, new, key),
     )
 
