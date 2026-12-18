@@ -94,6 +94,7 @@ For every draft quotation:
 - Confirm the 70% deposit (calculated on the VAT-inclusive total) covers the verified upfront cash requirement. If not, obtain a documented management exception before issue.
 - The 30% balance is due on completion/sign-off.
 - A draft with an incomplete or invalid BOM cannot be approved, including by management. A complete BOM with a contribution or deposit exception requires OWNER, ADMIN or EXECUTIVE approval with a recorded reason.
+- Reassess an existing draft with a documented change reason. Confirm the previous version is saved in `project_quote_versions`, the current version increments, and any previous management exception approval is reset. Confirm the customer PDF displays the current version.
 - Verify a SALES/OPERATIONS user cannot retrieve internal profitability data; OWNER/ADMIN/EXECUTIVE/FINANCE can retrieve it. Customer PDFs/pages must not reveal direct costs, supplier costs, technician hourly rates, contribution, margin or approval rationale.
 - After customer acceptance and technician assignment, open the technician brief. Confirm it includes approved scope, customer/site details, technician assignment, approved hours and BOM quantities, but omits supplier, unit cost, direct cost, contribution, margin and commercial approval rationale.
 
