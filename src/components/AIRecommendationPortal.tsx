@@ -168,7 +168,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setBudgetError(data.error || 'The minimum permitted AI project budget is KES 5,000. Please enter a project budget of at least KES 5,000.');
+        setBudgetError(data.error || 'The preliminary assessment could not be completed. Please review your service selection and request.');
         return;
       }
       if (data.success && data.data) {
@@ -178,6 +178,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
         if (onLeadCaptured) onLeadCaptured({name:clientName || 'Prospective Customer',phone:clientPhone,county,propertyType,requestedService:assessment.requestedService,customerRequest:assessment.customerRequest,timestamp:new Date().toISOString()});
       }
     } catch (err) {
+      setBudgetError('The preliminary assessment could not be completed. Please try again.');
       console.error('Error generating AI recommendation:', err);
     } finally {
       setIsGenerating(false);
