@@ -978,8 +978,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (isResponse(auth)) return auth;
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
-    const row = await env.DB.prepare('SELECT workflow_id, quote_ref, bom_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
-      .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    let row:any;
+    try {
+      row = await env.DB.prepare('SELECT workflow_id, quote_ref, bom_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
+        .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    } catch {
+      return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql.'},503);
+    }
     if (!row) return json({success:false,error:'Project workflow not found.'},404);
     return json({success:true,commercial:{...row,bom:JSON.parse(row.bom_json || '{}')}});
   }
