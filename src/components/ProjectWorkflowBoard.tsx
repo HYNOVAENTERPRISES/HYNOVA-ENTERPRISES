@@ -79,9 +79,9 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   try{
    const products=ProductCostDatabaseService.getProducts();
    const response=await fetch(getApiUrl('/api/operations/product-cost-catalog/sync'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({products})});
-   const data=await response.json() as {success?:boolean;error?:string;synced?:number;message?:string};
+   const data=await response.json() as {success?:boolean;error?:string;synced?:number;staleRecords?:number;message?:string};
    if(!response.ok||!data.success)throw new Error(data.error||'Product catalogue sync failed.');
-   setMessage((data.message||'Product catalogue synced.')+' Synced records: '+(data.synced||products.length)+'.');
+   setMessage((data.message||'Product catalogue synced.')+' Synced records: '+(data.synced||products.length)+'. Stale cost records: '+(data.staleRecords||0)+'.');
   }catch(e){setError(e instanceof Error?e.message:'Product catalogue sync failed.');}
   finally{setBusy('');}
  };
