@@ -1048,7 +1048,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, id = decodeURIComponent(workflowIdMatch[1]);
     const workflow = await env.DB.prepare('SELECT quote_version FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(id,orgId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
-    const rows = await env.DB.prepare('SELECT version_number,snapshot_json,change_reason,created_by,created_at FROM project_quote_versions WHERE workflow_id=? AND organization_id=? ORDER BY version_number DESC').bind(id,orgId).all<any>();
+    const rows = await env.DB.prepare('SELECT version_number,snapshot_json,change_reason,created_by,created_at FROM project_quote_versions WHERE workflow_id=? AND organization_id=? AND version_number < ? ORDER BY version_number DESC').bind(id,orgId,Number(workflow.quote_version||1)).all<any>();
     return json({success:true,currentVersion:Number(workflow.quote_version||1),history:(rows.results||[]).map(row=>({...row,snapshot:JSON.parse(row.snapshot_json||'{}')}))});
   }
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'commercial') {
@@ -1083,7 +1083,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (hasPriorAssessment && (changeReason.length < 8 || changeReason.length > 500)) return json({success:false,error:'Enter a version change reason (8–500 characters) before revising an assessed quotation.'},400);
     if (hasPriorAssessment) {
       const snapshot = {quoteRef:workflow.quote_ref,projectScope:workflow.project_scope,hardwareSubtotalKes:workflow.hardware_subtotal_kes,labourKes:workflow.labour_kes,vatKes:workflow.vat_kes,grandTotalKes:workflow.grand_total_kes,bom:JSON.parse(workflow.bom_json || '{}'),directCostKes:workflow.direct_cost_kes,pricingMode:workflow.pricing_mode,recommendedSubtotalKes:workflow.recommended_subtotal_kes,upfrontCostKes:workflow.upfront_cost_kes,contributionKes:workflow.contribution_kes,contributionMarginBps:workflow.contribution_margin_bps,markupBps:workflow.markup_bps,depositPercent:workflow.deposit_percent,depositRequiredKes:workflow.deposit_required_kes,balanceDueKes:workflow.balance_due_kes,bomValid:workflow.bom_valid,managementApprovalRequired:workflow.management_approval_required,managementApprovedBy:workflow.management_approved_by,managementApprovalReason:workflow.management_approval_reason,commercialAssessedAt:workflow.commercial_assessed_at};
-      await env.DB.prepare('INSERT INTO project_quote_versions (version_id,organization_id,workflow_id,version_number,snapshot_json,change_reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)').bind('qv_'+randomHex(16),orgId,id,currentVersion,JSON.stringify(snapshot),changeReason,auth.user.user_id,new Date().toISOString()).run();
+      await env.DB.prepare('INSERT OR IGNORE INTO project_quote_versions (version_id,organization_id,workflow_id,version_number,snapshot_json,change_reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)').bind('qv_'+randomHex(16),orgId,id,currentVersion,JSON.stringify(snapshot),changeReason,auth.user.user_id,new Date().toISOString()).run();
     }
     const nextVersion = hasPriorAssessment ? currentVersion + 1 : currentVersion;
     const directCostKes = Number(body.directCostKes), upfrontCostKes = Number(body.upfrontCostKes);
