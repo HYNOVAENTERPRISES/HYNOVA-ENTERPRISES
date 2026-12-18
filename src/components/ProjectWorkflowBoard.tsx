@@ -49,7 +49,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   setBusy(key);setError('');setMessage('');
   try{
    const response=await fetch(getApiUrl(url),{method:body?'POST':'GET',credentials:'include',headers:await getAuthHeaders(),...(body?{body:JSON.stringify(body)}:{})});
-   const data=await response.json() as {success?:boolean;error?:string;customerQuoteUrl?:string;customerCompletionUrl?:string;status?:string;workflow?:{workflowId:string}};
+   const data=await response.json() as {success?:boolean;error?:string;customerQuoteUrl?:string;customerCompletionUrl?:string;status?:string;workflow?:{workflowId:string};commercial?:{bomValid?:boolean;managementApprovalRequired?:boolean}};
    if(!response.ok||!data.success)throw new Error(data.error||'The workflow action failed.');
    if(data.customerQuoteUrl)setLinks(p=>({...p,[key]:data.customerQuoteUrl!}));
    if(data.customerCompletionUrl)setLinks(p=>({...p,[key]:data.customerCompletionUrl!}));
@@ -79,8 +79,8 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and verified upfront cash requirement.');return;}
   const data=await act('create','/api/operations/project-workflows',{leadRef,projectScope:scope,hardwareSubtotalKes:Number(hardware),labourKes:Number(labour)});
   if(data?.success&&data.workflow?.workflowId){
-   await act(data.workflow.workflowId,`/api/operations/project-workflows/${encodeURIComponent(data.workflow.workflowId)}/commercial`,{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost)});
-   setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');
+   const commercial=await act(data.workflow.workflowId,`/api/operations/project-workflows/${encodeURIComponent(data.workflow.workflowId)}/commercial`,{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost)});
+   if(commercial?.commercial?.bomValid){setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');}
   }
  };
 
