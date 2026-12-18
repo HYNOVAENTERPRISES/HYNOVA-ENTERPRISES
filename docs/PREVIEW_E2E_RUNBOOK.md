@@ -17,14 +17,13 @@ After deployment, record the Pages deployment ID, URL, commit SHA, and the Previ
 
 ## 2. Verify and apply Preview migrations
 
-Use the Cloudflare D1 dashboard or the project's configured Wrangler workflow to inspect the Preview migration history. Migration 0001 and 0004 were previously confirmed applied. Migration 0005 and 0006 are pending.
+Use the Cloudflare D1 dashboard or the project's configured Wrangler workflow to inspect the Preview migration history. Preview migrations 0001 through 0006 were previously confirmed applied. Migration 0007 is newly added for independent technician application email delivery tracking.
 
 Apply in this order, to Preview only:
 
-1. `migrations/0005_hynova_technician_applications.sql`
-2. `migrations/0006_project_workflow.sql`
+1. `migrations/0007_technician_application_email_tracking.sql`
 
-Do not apply 0005 or 0006 to Production. Verify the migration history and the existence of `technician_applications`, `technician_compensation_settings`, `technician_project_calculations`, `project_workflows`, and `project_workflow_events` before testing.
+Do not apply 0005 or 0006 to Production. Verify migration 0007 is applied and that `technician_applications` includes `business_email_status`, `business_email_error`, `customer_email_status`, and `customer_email_error`, in addition to the existing application/workflow tables.
 
 Confirm Preview runtime values exist: `FIREBASE_PROJECT_ID`, `PLATFORM_ADMIN_UIDS`, `PLATFORM_ORGANIZATION_ID`, and D1 binding `DB`. Gemini is optional for this deterministic scope check. Resend is not required for D1 persistence; if not configured, notification status must remain explicit and must not be reported as delivered.
 
