@@ -931,6 +931,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const products = Array.isArray(body.products) ? body.products : [];
     if (!products.length || products.length > 500) return json({success:false,error:'Provide between 1 and 500 product catalogue records.'},400);
     const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, now = new Date().toISOString();
+    try { await env.DB.prepare('SELECT sku FROM hynova_product_cost_catalog LIMIT 1').first<any>(); }
+    catch { return json({success:false,error:'Preview product cost catalogue schema is not ready. Apply migration 0012_quotation_commercial_controls.sql.'},503); }
     const seen = new Set<string>(), normalized: Array<{sku:string;productId:string;name:string;category:string;supplier:string;unit:string;cost:number;retail:number;verifiedAt:string;stockStatus:string}> = [];
     for (const item of products) {
       const sku = typeof item?.sku === 'string' ? item.sku.trim() : '';
@@ -1040,7 +1042,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal BOM and cost assessment is restricted to HYNOVA management and Finance.'},403);
     const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
-    try { await env.DB.prepare('SELECT bom_json, pricing_mode, recommended_subtotal_kes, management_approval_required FROM project_workflows LIMIT 1').first<any>(); }
+    try { await env.DB.prepare('SELECT bom_json, pricing_mode, recommended_subtotal_kes, management_approval_required FROM project_workflows LIMIT 1').first<any>(); await env.DB.prepare('SELECT sku FROM hynova_product_cost_catalog LIMIT 1').first<any>(); }
     catch { return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql before commercial assessment.'},503); }
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
