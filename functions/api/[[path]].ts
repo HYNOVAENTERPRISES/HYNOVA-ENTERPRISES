@@ -1264,32 +1264,33 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (identityReviewStatus && !['DUPLICATE_PENDING_REVIEW', 'REVIEWED'].includes(identityReviewStatus)) return json({ success: false, error: 'Unsupported identity review status.' }, 400);
     const ref = decodeURIComponent(technicianReviewMatch[1]);
     const note = typeof body.reviewNote === 'string' ? body.reviewNote.trim().slice(0,1000) : '';
-    const current = await env.DB.prepare('SELECT status, identity_review_status, full_name, email FROM technician_applications WHERE application_ref = ?')
-      .bind(ref).first<{status:string;identity_review_status:string;full_name:string;email:string}>();
+    const current = await env.DB.prepare('SELECT status, identity_review_status, review_note, full_name, email FROM technician_applications WHERE application_ref = ?')
+      .bind(ref).first<{status:string;identity_review_status:string;review_note:string|null;full_name:string;email:string}>();
     if (!current) return json({ success: false, error: 'Application not found.' }, 404);
     const nextIdentityStatus = identityReviewStatus || current.identity_review_status;
     const statusChanged = current.status !== status;
     const identityChanged = current.identity_review_status !== nextIdentityStatus;
+    const noteChanged = (current.review_note || '') !== note;
     const now = new Date().toISOString();
     const updated = await env.DB.prepare('UPDATE technician_applications SET status = ?, review_note = ?, reviewed_by = ?, identity_review_status = ?, updated_at = ? WHERE application_ref = ?')
       .bind(status, note || null, auth.user.user_id, nextIdentityStatus, now, ref).run();
     if (!updated.meta.changes) return json({ success: false, error: 'Application was not updated.' }, 409);
-    if (statusChanged || identityChanged) {
+    if (statusChanged || identityChanged || noteChanged) {
       await env.DB.prepare('INSERT INTO technician_application_audit (audit_id, application_ref, actor_type, actor_ref, action, change_summary_json, created_at) VALUES (?, ?, \'ADMIN\', ?, ?, ?, ?)')
         .bind(`aud_${randomHex(12)}`, ref, auth.user.user_id, identityChanged ? 'APPLICATION_AND_IDENTITY_REVIEW' : 'APPLICATION_STATUS_REVIEW',
-          JSON.stringify({ fromStatus: current.status, toStatus: status, fromIdentityReviewStatus: current.identity_review_status, toIdentityReviewStatus: nextIdentityStatus, reviewNoteChanged: Boolean(note) }), now).run();
+          JSON.stringify({ fromStatus: current.status, toStatus: status, fromIdentityReviewStatus: current.identity_review_status, toIdentityReviewStatus: nextIdentityStatus, reviewNoteChanged: noteChanged }), now).run();
     }
     let applicantNotification: 'not_required' | 'sent' | 'failed' | 'pending_configuration' = 'not_required';
     let applicantNotificationError: string | null = null;
-    if (statusChanged && ['UNDER VERIFICATION', 'APPROVED', 'REJECTED'].includes(status)) {
+    if (['UNDER VERIFICATION', 'APPROVED', 'REJECTED'].includes(status)) {
       const reservation = await env.DB.prepare(`
         INSERT INTO technician_application_status_notifications
           (notification_id, application_ref, status, delivery_status, attempts, created_at, updated_at)
-        VALUES (?, ?, ?, 'pending', 0, ?, ?)
+        VALUES (?, ?, ?, 'pending', 1, ?, ?)
         ON CONFLICT(application_ref, status) DO UPDATE SET
           delivery_status = 'pending', attempts = technician_application_status_notifications.attempts + 1,
           last_error = NULL, updated_at = ?
-        WHERE technician_application_status_notifications.delivery_status = 'failed'
+        WHERE technician_application_status_notifications.delivery_status IN ('failed', 'pending_configuration')
       `).bind(`tsn_${randomHex(12)}`, ref, status, now, now, now).run();
       if (reservation.meta.changes) {
         const delivery = await sendTechnicianStatusEmail(env, { applicationRef: ref, fullName: current.full_name, email: current.email, status: status as TechnicianStatusEmail['status'] });
