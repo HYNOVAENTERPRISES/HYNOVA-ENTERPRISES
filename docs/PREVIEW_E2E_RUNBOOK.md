@@ -79,3 +79,19 @@ The transaction is successful only if every stage above is completed against the
 - Evidence currently consists of HTTPS links, not private R2 uploads. Configure and security-test private evidence storage before production use.
 - Technician payout is calculated and queued for Finance; this workflow does not make a payment.
 - Do not use Production data or real customer/technician identities in the demonstration.
+
+
+## 6. Quotation commercial safeguards (Preview only)
+
+After deploying the matching quotation-commercial-controls code, apply `migrations/0012_quotation_commercial_controls.sql` to Preview only. Confirm the new `project_workflows` columns exist before creating a new quote.
+
+For every draft quotation:
+- Record a complete BOM with SKU, item, category, supplier, quantity, verified unit cost, cost source and a verification date no older than 30 days. If no physical materials are required, record an explicit no-materials declaration and reason.
+- Record total direct project cost and the cash required before procurement/delivery/installation.
+- Confirm the quote contribution is at least 20% of the pre-VAT selling subtotal. This is mathematically equivalent to the approved 25% markup on direct cost.
+- Confirm the 70% deposit (calculated on the VAT-inclusive total) covers the verified upfront cash requirement. If not, obtain a documented management exception before issue.
+- The 30% balance is due on completion/sign-off.
+- A draft with an incomplete or invalid BOM cannot be approved, including by management. A complete BOM with a contribution or deposit exception requires OWNER, ADMIN or EXECUTIVE approval with a recorded reason.
+- Verify a SALES/OPERATIONS user cannot retrieve internal profitability data; OWNER/ADMIN/EXECUTIVE/FINANCE can retrieve it. Customer PDFs/pages must not reveal direct costs, supplier costs, technician hourly rates, contribution, margin or approval rationale.
+
+Use fictitious Preview data only. Do not apply this migration or deploy these changes to Production without separate explicit approval.
