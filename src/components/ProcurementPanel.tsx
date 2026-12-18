@@ -3,7 +3,7 @@ import React,{useCallback,useEffect,useState} from 'react';
 type Approval={approval_type:string;decision:string;reason:string;evidence?:Record<string,unknown>};
 type PurchaseOrder={purchase_order_id:string;po_number:string;status:string;supplier_id:string;subtotal_kes:number;vat_kes:number;total_kes:number;lines:Array<{po_line_id:string;sku:string;description:string;quantity_ordered:number;unit_of_measure:string;unit_cost_kes:number;line_total_kes:number}>};
 type ProcurementRequest={procurement_request_id:string;request_ref:string;status:string;required_by:string|null;delivery_mode:string;estimated_upfront_cost_kes:number;approvals:Approval[]};
-type Supplier={supplier_id:string;supplier_name:string;location:string|null};
+type Supplier={supplier_id:string;supplier_name:string;location:string|null};\ntype Candidate={candidate_id:string;supplier_name:string;source_type:string;status:string;evidence_reference:string|null};
 type Material={receipt_line_id:string;sku:string;description:string;quantity_available:number};
 
 async function api(path:string,method='GET',body?:unknown){
@@ -16,21 +16,41 @@ const ask=(label:string,initial='')=>window.prompt(label,initial)?.trim()||'';
 
 export const ProcurementPanel:React.FC<{workflowId:string;status:string}>=(props)=>{
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- const [requests,setRequests]=useState<ProcurementRequest[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[orders,setOrders]=useState<Record<string,PurchaseOrder[]>>({}),[materials,setMaterials]=useState<Material[]>([]);
+ const [requests,setRequests]=useState<ProcurementRequest[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[orders,setOrders]=useState<Record<string,PurchaseOrder[]>>({}),[materials,setMaterials]=useState<Material[]>([]);
  const load=useCallback(async()=>{
   try{
-   const [req,sup,stock]=await Promise.all([
+   const [req,sup,cand,stock]=await Promise.all([
     api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/procurement-requests'),
     api('/api/operations/suppliers'),
     api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/material-inventory')
    ]);
-   setRequests(req.requests||[]);setSuppliers(sup.suppliers||[]);setMaterials(stock.materials||[]);
+   setRequests(req.requests||[]);setSuppliers(sup.suppliers||[]);setCandidates(cand.candidates||[]);setMaterials(stock.materials||[]);
    const poEntries=await Promise.all((req.requests||[]).map(async(r:ProcurementRequest)=>[r.procurement_request_id,(await api('/api/operations/procurement-requests/'+encodeURIComponent(r.procurement_request_id)+'/purchase-orders')).purchaseOrders||[]] as const));
    setOrders(Object.fromEntries(poEntries));
   }catch(e){setError(e instanceof Error?e.message:'Could not load procurement records.');}
  },[props.workflowId]);
  useEffect(()=>{if(open)void load();},[open,load]);
  const run=async(fn:()=>Promise<unknown>)=>{setBusy(true);setError('');setMessage('');try{await fn();await load();setMessage('Saved. The approval and audit state has been refreshed.');}catch(e){setError(e instanceof Error?e.message:'Action failed.');}finally{setBusy(false);}};
+ const discoverSupplier=()=>void run(async()=>{
+  const supplierName=ask('Supplier name (discovery only)');if(!supplierName)return;
+  const sourceType=ask('Discovery source: DIRECTORY, CUSTOMER_REFERRAL, RESEARCH, or OTHER');if(!sourceType)return;
+  const evidenceReference=ask('Source/evidence reference (optional)');
+  const notes=ask('Discovery notes (do not enter credentials)');
+  await api('/api/operations/supplier-candidates','POST',{supplierName,sourceType,evidenceReference,notes});
+ });
+ const reviewSupplier=(candidate:Candidate,decision:'approve'|'reject')=>void run(async()=>{
+  if(!window.confirm('Management decision: '+decision+' supplier '+candidate.supplier_name+'?'))return;
+  await api('/api/operations/supplier-candidates/'+encodeURIComponent(candidate.candidate_id)+'/'+decision,'POST',{});
+ });
+ const verifySupplierCost=()=>void run(async()=>{
+  if(!suppliers.length)throw new Error('No approved active supplier exists.');
+  const sku=ask('Canonical product SKU');if(!sku)return;
+  const supplierId=ask('Approved supplier ID:\\n'+suppliers.map(s=>s.supplier_id+' — '+s.supplier_name).join('\\n'));if(!supplierId)return;
+  const unitCostKes=Number(ask('Supplier-confirmed/invoice-verified acquisition cost (KES)'));if(!Number.isSafeInteger(unitCostKes)||unitCostKes<0)throw new Error('Enter a non-negative integer KES cost.');
+  const costSource=ask('Cost source: SUPPLIER_QUOTE or SUPPLIER_INVOICE');if(!costSource)return;
+  const sourceReference=ask('Supplier quotation/invoice evidence reference');if(!sourceReference)return;
+  await api('/api/operations/supplier-cost-verifications','POST',{sku,supplierId,unitCostKes,costSource,sourceReference,verifiedAt:new Date().toISOString()});
+ });
  const createRequest=()=>void run(async()=>{
   const mode=ask('Delivery mode: DIRECT_TO_SITE, TECHNICIAN_COLLECTION, or CONSOLIDATE_THEN_DISPATCH','CONSOLIDATE_THEN_DISPATCH');
   if(!mode)return;
@@ -79,6 +99,8 @@ export const ProcurementPanel:React.FC<{workflowId:string;status:string}>=(props
   {open&&<div className="mt-3 space-y-3">
    <p className="text-xs text-slate-700">Purchases require separate technical, commercial and funding decisions, followed by management PO approval. A customer deposit is evidence only; it does not authorize a purchase.</p>
    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{message&&<p role="status" className="text-sm text-emerald-800">{message}</p>}
+   <div className="flex flex-wrap gap-2"><button disabled={busy} onClick={discoverSupplier} className="rounded border px-3 py-2 text-xs">Record supplier discovery</button><button disabled={busy} onClick={verifySupplierCost} className="rounded border px-3 py-2 text-xs">Record evidenced supplier cost</button></div>
+   {candidates.filter(c=>c.status==='DISCOVERED').map(c=><div key={c.candidate_id} className="flex flex-wrap items-center gap-2 rounded border p-2 text-xs"><span>{c.supplier_name} · discovered via {c.source_type} · pending management approval</span><button disabled={busy} onClick={()=>reviewSupplier(c,'approve')} className="rounded border px-2 py-1">Management approve supplier</button><button disabled={busy} onClick={()=>reviewSupplier(c,'reject')} className="rounded border px-2 py-1">Reject</button></div>)}
    {['CUSTOMER_ACCEPTED','TECHNICIAN_ASSIGNED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION','COMPLETED'].includes(props.status)&&<button disabled={busy} onClick={createRequest} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Create procurement request from accepted quote</button>}
    {requests.map(r=><article key={r.procurement_request_id} className="rounded-lg border bg-white p-3 space-y-2">
     <p className="font-bold text-sm">{r.request_ref} · {r.status}</p><p className="text-xs">Estimated materials upfront: KSh {Number(r.estimated_upfront_cost_kes).toLocaleString()} · {r.delivery_mode} · due {r.required_by||'not set'}</p>
