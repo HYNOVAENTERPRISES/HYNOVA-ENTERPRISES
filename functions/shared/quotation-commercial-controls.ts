@@ -107,6 +107,7 @@ export function assessQuotationCommercials(input: CommercialAssessmentInput): Co
   const vatBps = input.vatBps ?? HYNOVA_VAT_BPS;
   const minimumMargin = input.minimumContributionMarginBps ?? HYNOVA_MINIMUM_CONTRIBUTION_MARGIN_BPS;
   if (!isMoney(input.sellingSubtotalKes) || !isMoney(input.directCostKes) || !isMoney(input.upfrontCostKes)
+    || (input.sellingSubtotalKes > 0 && input.directCostKes === 0)
     || !Number.isInteger(depositPercent) || depositPercent < 1 || depositPercent > 99
     || !Number.isInteger(vatBps) || vatBps < 0 || vatBps > 10000
     || !Number.isInteger(minimumMargin) || minimumMargin < 0 || minimumMargin > 10000) {
