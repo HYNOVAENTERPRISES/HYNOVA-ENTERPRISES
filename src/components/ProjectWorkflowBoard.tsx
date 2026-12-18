@@ -14,6 +14,7 @@ const money=(value:number)=>'KES '+Number(value||0).toLocaleString('en-KE');
 
 export const ProjectWorkflowBoard:React.FC=()=>{
  const [leads,setLeads]=useState<Lead[]>([]),[workflows,setWorkflows]=useState<Workflow[]>([]),[technicians,setTechnicians]=useState<Technician[]>([]);
+ const [canViewCommercials,setCanViewCommercials]=useState(false),[canApproveCommercialExceptions,setCanApproveCommercialExceptions]=useState(false);
  const [leadRef,setLeadRef]=useState(''),[scope,setScope]=useState(''),[hardware,setHardware]=useState(''),[labour,setLabour]=useState('');
  const [bomJson,setBomJson]=useState(''),[directCost,setDirectCost]=useState(''),[upfrontCost,setUpfrontCost]=useState(''),[pricingMode,setPricingMode]=useState<'cost_plus'|'published_fixed'>('cost_plus');
  const [assign,setAssign]=useState<Record<string,{technicianRef:string;level:string;hours:string}>>({});
@@ -32,13 +33,13 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    ]);
    const [ld,wd,td]=await Promise.all([lr.json(),wr.json(),tr.json()]) as [
     {success?:boolean;leads?:Lead[];error?:string},
-    {success?:boolean;workflows?:Workflow[];error?:string},
+    {success?:boolean;workflows?:Workflow[];error?:string;canViewCommercials?:boolean;canApproveCommercialExceptions?:boolean},
     {success?:boolean;technicians?:Technician[];error?:string}
    ];
    if(!lr.ok||!ld.success)throw new Error(ld.error||'Could not load enquiries.');
    if(!wr.ok||!wd.success)throw new Error(wd.error||'Could not load project workflows. Apply Preview migration 0012_quotation_commercial_controls.sql if required.');
    if(!tr.ok||!td.success)throw new Error(td.error||'Could not load active technicians.');
-   setLeads(ld.leads||[]);setWorkflows(wd.workflows||[]);setTechnicians(td.technicians||[]);
+   setLeads(ld.leads||[]);setWorkflows(wd.workflows||[]);setTechnicians(td.technicians||[]);setCanViewCommercials(Boolean(wd.canViewCommercials));setCanApproveCommercialExceptions(Boolean(wd.canApproveCommercialExceptions));
    if(!leadRef&&ld.leads?.[0]){setLeadRef(ld.leads[0].lead_ref);setScope(ld.leads[0].customer_request);setAssessment(null);}
   }catch(e){setError(e instanceof Error?e.message:'Unable to load project workflow.');}
  };
@@ -74,13 +75,17 @@ export const ProjectWorkflowBoard:React.FC=()=>{
  };
  const createQuote=async()=>{
   if(!leadRef||!scope.trim())return;
-  let bom:unknown;
-  try{bom=JSON.parse(bomJson);}catch{setError('BOM must be valid JSON. Add all required items, or explicitly confirm no materials are required.');return;}
-  if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and verified upfront cash requirement.');return;}
+  let bom:unknown=null;
+  if(canViewCommercials){
+   try{bom=JSON.parse(bomJson);}catch{setError('BOM must be valid JSON. Add all required items, or explicitly confirm no materials are required.');return;}
+   if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and verified upfront cash requirement.');return;}
+  }
   const data=await act('create','/api/operations/project-workflows',{leadRef,projectScope:scope,hardwareSubtotalKes:Number(hardware),labourKes:Number(labour)});
   if(data?.success&&data.workflow?.workflowId){
-   const commercial=await act(data.workflow.workflowId,`/api/operations/project-workflows/${encodeURIComponent(data.workflow.workflowId)}/commercial`,{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode});
-   if(commercial?.commercial?.bomValid){setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');}
+   if(canViewCommercials){
+    const commercial=await act(data.workflow.workflowId,`/api/operations/project-workflows/${encodeURIComponent(data.workflow.workflowId)}/commercial`,{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode});
+    if(commercial?.commercial?.bomValid){setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');}
+   } else {setHardware('');setLabour('');}
   }
  };
 
