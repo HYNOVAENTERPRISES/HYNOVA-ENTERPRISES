@@ -1135,7 +1135,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const roles = ['OWNER','ADMIN','EXECUTIVE'];
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management may approve a commercial exception.'},403);
     const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
-    const workflow = await env.DB.prepare('SELECT status, bom_valid, management_approval_required FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    const workflow = await env.DB.prepare('SELECT status, bom_valid, management_approval_required, quote_version FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
     if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive management approval.'},409);
     if (!workflow.bom_valid) return json({success:false,error:'Management cannot bypass BOM completeness. Complete and validate the BOM first.'},409);
@@ -1145,8 +1145,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await env.DB.prepare('UPDATE project_workflows SET management_approved_by=?, management_approved_at=?, management_approval_reason=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
       .bind(auth.user.user_id,now,reason,now,id).run();
     await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_EXCEPTION_APPROVED\',?,?,?)')
-      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({reason}),now).run();
-    return json({success:true,status:'MANAGEMENT_APPROVED'});
+      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({reason,quoteVersion:Number(workflow.quote_version||1)}),now).run();
+    return json({success:true,status:'MANAGEMENT_APPROVED',quoteVersion:Number(workflow.quote_version||1)});
   }
 
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
