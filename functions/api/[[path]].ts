@@ -939,9 +939,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const category = typeof item?.category === 'string' ? item.category.trim() : '';
       const supplier = typeof item?.supplierName === 'string' ? item.supplierName.trim() : '';
       const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
-      const cost = Number(item?.supplierBaseCostKES), retail = Number(item?.recommendedRetailKES);
+      const cost = item?.supplierBaseCostKES, retail = item?.recommendedRetailKES;
       const verifiedAt = typeof item?.updatedAt === 'string' ? item.updatedAt.trim() : '';
-      if (!sku || !productId || !name || !category || !supplier || !unit || !Number.isSafeInteger(cost) || cost < 0 || !Number.isSafeInteger(retail) || retail < 0 || !Number.isFinite(Date.parse(verifiedAt))) return json({success:false,error:'Every catalogue item must include SKU, ID, name, category, supplier, unit, valid integer costs and a valid updatedAt date.'},400);
+      const allowedCategories = ['cctv','solar','networking','access','power','accessories','cables'];
+      const verifiedAtMs = Date.parse(verifiedAt);
+      if (!sku || sku.length > 80 || !productId || productId.length > 100 || !name || name.length > 200 || !allowedCategories.includes(category) || !supplier || supplier.length > 200 || !unit || unit.length > 80 || typeof cost !== 'number' || !Number.isSafeInteger(cost) || cost < 0 || typeof retail !== 'number' || !Number.isSafeInteger(retail) || retail < 0 || !Number.isFinite(verifiedAtMs) || verifiedAtMs > Date.now()) return json({success:false,error:'Every catalogue item must include a valid SKU, ID, name, supported category, supplier, unit, integer costs and a non-future updatedAt date.'},400);
       if (seen.has(sku)) return json({success:false,error:'Duplicate SKU in catalogue sync: '+sku},400);
       seen.add(sku);
       const stockStatus = typeof item.stockStatus === 'string' ? item.stockStatus.trim().slice(0,80) : 'Special Order';
