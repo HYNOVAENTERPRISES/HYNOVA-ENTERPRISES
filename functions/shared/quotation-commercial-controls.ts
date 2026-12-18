@@ -68,11 +68,11 @@ export function calculateCostPlusPrice(directCostKes: number, markupBps = HYNOVA
 export function validateBillOfMaterials(bom: BillOfMaterialsAssessment, now = new Date()) {
   const issues: string[] = [];
   if (!bom || typeof bom !== 'object') return { valid: false, bomCostKes: 0, issues: ['BOM assessment is missing.'] };
-  if (!bom.completenessConfirmed) issues.push('A responsible staff member has not confirmed that the BOM is complete.');
+  if (bom.completenessConfirmed !== true) issues.push('A responsible staff member has not confirmed that the BOM is complete.');
   const lines = Array.isArray(bom.lines) ? bom.lines : [];
-  if (bom.noMaterialsRequired) {
+  if (bom.noMaterialsRequired === true) {
     if (lines.length) issues.push('A no-materials declaration cannot contain BOM lines.');
-    if (!bom.noMaterialsReason?.trim()) issues.push('Explain why no materials are required.');
+    if (typeof bom.noMaterialsReason !== 'string' || !bom.noMaterialsReason.trim()) issues.push('Explain why no materials are required.');
   } else if (!lines.length) {
     issues.push('Add every required material/equipment item or explicitly confirm that no materials are required.');
   }
