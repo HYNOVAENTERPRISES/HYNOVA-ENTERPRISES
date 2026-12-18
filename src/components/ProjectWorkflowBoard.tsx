@@ -97,7 +97,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   if(data?.success&&data.workflow?.workflowId){
    if(canViewCommercials){
     const commercial=await act(data.workflow.workflowId,`/api/operations/project-workflows/${encodeURIComponent(data.workflow.workflowId)}/commercial`,{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode,riskFlags});
-    if(commercial?.commercial?.bomValid){setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');}
+    if(commercial?.commercial?.bomValid){setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');setRiskFlags({pricingUncertain:false,technicalRiskUnresolved:false,unusualExpenditureRequired:false,pricingUncertaintyNotes:'',technicalRiskNotes:'',unusualExpenditureNotes:''});}
    } else {setHardware('');setLabour('');}
   }
  };
@@ -109,7 +109,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   let changeReason:string|undefined;
   if(w.commercial_assessed_at){const entered=window.prompt('Reason for revising quotation version '+(w.quote_version||1)+':');if(!entered||entered.trim().length<8){setError('A version change reason of at least 8 characters is required.');return;}changeReason=entered.trim();}
   const result=await act(w.workflow_id,'/api/operations/project-workflows/'+encodeURIComponent(w.workflow_id)+'/commercial',{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode,riskFlags,changeReason});
-  if(result?.commercial?.bomValid){setBomJson('');setDirectCost('');setUpfrontCost('');}
+  if(result?.commercial?.bomValid){setBomJson('');setDirectCost('');setUpfrontCost('');setRiskFlags({pricingUncertain:false,technicalRiskUnresolved:false,unusualExpenditureRequired:false,pricingUncertaintyNotes:'',technicalRiskNotes:'',unusualExpenditureNotes:''});}
  };
  const viewVersionHistory=async(w:Workflow)=>{
   setBusy('versions-'+w.workflow_id);setError('');
