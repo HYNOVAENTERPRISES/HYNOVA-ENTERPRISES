@@ -921,7 +921,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   // never become purchasable suppliers until an authorized manager approves them.
   if (method === 'GET' && path === '/api/operations/supplier-candidates') {
     const auth = await requireAuth(request, env); if (isResponse(auth)) return auth;
-    const denied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, ['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'], 'Supplier discovery is restricted to HYNOVA staff.');
+    const denied = platformOrganizationRoleResponse(auth, env.PLATFORM_ORGANIZATION_ID, ['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE','DISPATCH'], 'Supplier discovery is restricted to HYNOVA staff.');
     if (denied) return denied;
     const rows = await env.DB.prepare('SELECT candidate_id,supplier_name,source_type,evidence_reference,notes,status,discovered_by,reviewed_by,reviewed_at,linked_supplier_id,created_at FROM hynova_supplier_candidates WHERE organization_id=? ORDER BY created_at DESC LIMIT 200').bind(env.PLATFORM_ORGANIZATION_ID).all<any>();
     return json({success:true,candidates:rows.results||[]});
@@ -989,7 +989,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const procurementRequestMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/procurement-requests$/);
   if ((method==='POST'||method==='GET')&&procurementRequestMatch) {
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
-    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'],'Procurement workflow is restricted to authorized HYNOVA staff.');
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,(method==='GET'?['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE','DISPATCH']:['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE']),'Procurement workflow is restricted to authorized HYNOVA staff.');
     if(denied)return denied;
     const orgId=env.PLATFORM_ORGANIZATION_ID,id=decodeURIComponent(procurementRequestMatch[1]);
     if(method==='GET'){
@@ -1056,7 +1056,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const procurementPoMatch=path.match(/^\/api\/operations\/procurement-requests\/([^/]+)\/purchase-orders$/);
   if((method==='POST'||method==='GET')&&procurementPoMatch){
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
-    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'],'Purchase order preparation is restricted to HYNOVA staff.');if(denied)return denied;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,(method==='GET'?['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE','DISPATCH']:['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE']),'Purchase order preparation is restricted to HYNOVA staff.');if(denied)return denied;
     const id=decodeURIComponent(procurementPoMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID,supplierId=typeof body.supplierId==='string'?body.supplierId.trim():'';
     if(method==='GET'){
       const requests=await env.DB.prepare('SELECT purchase_order_id,po_number,status,supplier_id,subtotal_kes,vat_kes,total_kes,created_at FROM project_purchase_orders WHERE organization_id=? AND procurement_request_id=? ORDER BY created_at DESC').bind(orgId,id).all<any>();
