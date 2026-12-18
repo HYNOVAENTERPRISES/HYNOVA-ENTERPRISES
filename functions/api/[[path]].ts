@@ -913,7 +913,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA completion confirmation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}li{margin:8px 0}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Completion confirmation — ${escapeHtml(completion.quote_ref)}</h2><p>Hello ${escapeHtml(completion.customer_name)},</p><p>Service: ${escapeHtml(completion.requested_service)}</p><h3>Technician completion notes</h3><p>${escapeHtml(completion.completion_notes)}</p><h3>Evidence supplied</h3><ul>${evidenceHtml}</ul><p>Please confirm only if the work has been completed to your satisfaction.</p><button id="confirm">Confirm completed work</button><p id="result" role="status"></p></main><script>document.getElementById('confirm').addEventListener('click',async()=>{const b=document.getElementById('confirm'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/completions/${encodeURIComponent(token)}/confirm',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not confirm completion');r.textContent='Thank you. HYNOVA has recorded your confirmation.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Confirm completed work'}})</script></body></html>`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
-  const workflowIdMatch = path.match(new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf|commercial|commercial-approve|technician-brief))?$"));
+  const workflowIdMatch = path.match(new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf|commercial|commercial-approve|technician-brief|versions))?$"));
   if (method === 'GET' && path === '/api/operations/product-cost-catalog') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1039,6 +1039,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     return json({success:true,brief:{workflowId:workflow.workflow_id,quoteRef:workflow.quote_ref,status:workflow.status,customerName:workflow.customer_name,customerPhone:workflow.customer_phone,customerEmail:workflow.customer_email,requestedService:workflow.requested_service,county:workflow.county,town:workflow.town,projectScope:workflow.project_scope,technicianName:workflow.technician_name,technicianLevel:workflow.technician_level,approvedHours:workflow.approved_hours,items,noMaterialsRequired:!!bom.noMaterialsRequired,noMaterialsReason:bom.noMaterialsReason || null,preparedAt:new Date().toISOString()}});
   }
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'versions') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Quotation version history is restricted to HYNOVA management and Finance.'},403);
+    const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, id = decodeURIComponent(workflowIdMatch[1]);
+    const workflow = await env.DB.prepare('SELECT quote_version FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(id,orgId).first<any>();
+    if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
+    const rows = await env.DB.prepare('SELECT version_number,snapshot_json,change_reason,created_by,created_at FROM project_quote_versions WHERE workflow_id=? AND organization_id=? ORDER BY version_number DESC').bind(id,orgId).all<any>();
+    return json({success:true,currentVersion:Number(workflow.quote_version||1),history:(rows.results||[]).map(row=>({...row,snapshot:JSON.parse(row.snapshot_json||'{}')}))});
+  }
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'commercial') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1046,7 +1057,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
     let row:any;
     try {
-      row = await env.DB.prepare('SELECT workflow_id, quote_ref, bom_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
+      row = await env.DB.prepare('SELECT workflow_id, quote_ref, quote_version, bom_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
         .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
     } catch {
       return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql.'},503);
