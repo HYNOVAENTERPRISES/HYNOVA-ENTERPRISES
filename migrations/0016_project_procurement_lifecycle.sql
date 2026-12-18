@@ -3,6 +3,12 @@
 -- Every procurement request requires separate TECHNICAL, COMMERCIAL and FUNDING approvals.
 -- Customer deposit verification is evidence for funding review, never an automatic PO approval.
 
+-- Composite parent keys required by tenant-scoped foreign keys below.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workflows_org_workflow
+  ON project_workflows(organization_id, workflow_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_versions_org_version
+  ON project_quote_versions(organization_id, version_id);
+
 CREATE TABLE IF NOT EXISTS project_procurement_requests (
   procurement_request_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
@@ -116,6 +122,9 @@ CREATE TABLE IF NOT EXISTS project_goods_receipts (
 );
 CREATE INDEX IF NOT EXISTS idx_goods_receipts_po ON project_goods_receipts(organization_id, purchase_order_id, received_at DESC);
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_po_lines_org_line
+  ON project_purchase_order_lines(organization_id, po_line_id);
+
 CREATE TABLE IF NOT EXISTS project_goods_receipt_lines (
   receipt_line_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
@@ -133,6 +142,8 @@ CREATE TABLE IF NOT EXISTS project_goods_receipt_lines (
   CHECK (quantity_received = quantity_accepted + quantity_rejected),
   CHECK (quantity_accepted = 0 OR specification_match = 1)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_receipt_lines_org_line
+  ON project_goods_receipt_lines(organization_id, receipt_line_id);
 CREATE INDEX IF NOT EXISTS idx_receipt_lines_receipt ON project_goods_receipt_lines(organization_id, goods_receipt_id);
 
 CREATE TABLE IF NOT EXISTS project_material_dispatches (
