@@ -76,6 +76,12 @@ const missingSupplierQuoteRef = assessQuotationCommercials({
 });
 assert.equal(missingSupplierQuoteRef.bomValid, false);
 
+const exactlyThirtyDaysOld = assessQuotationCommercials({
+  sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000,
+  bom: { completenessConfirmed: true, lines: [{...bom.lines[0], costVerifiedAt:'2026-11-18T00:00:00.000Z'}] }, now
+});
+assert.equal(exactlyThirtyDaysOld.bomValid, true);
+
 const staleBom = assessQuotationCommercials({
   sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000,
   bom: { completenessConfirmed: true, lines: [{...bom.lines[0], costVerifiedAt:'2026-10-01T00:00:00.000Z'}] }, now
