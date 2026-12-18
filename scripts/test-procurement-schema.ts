@@ -19,5 +19,5 @@ assert.match(sql, /quantity_accepted = 0 OR specification_match = 1/);
 assert.match(sql, /project_material_movements/);
 assert.match(sql, /project_cost_reconciliations/);
 assert.match(sql, /project_supplier_obligations/);
-assert.doesNotMatch(sql, /DROP\\s+TABLE/i);
+assert.doesNotMatch(sql, /DROP\s+TABLE/i);
 console.log('HYNOVA procurement lifecycle schema assertions passed.');
