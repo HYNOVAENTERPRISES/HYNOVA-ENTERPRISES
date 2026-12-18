@@ -1066,9 +1066,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const identityHash = await hmacSha256(env.IDENTITY_HASH_KEY, `hynova-technician-identity:v1:${idCountry}:${idType}:${rawIdentity}`);
     const identityLast4 = rawIdentity.slice(-4);
     const emailNormalized = email.trim().toLowerCase();
-    const duplicateEmail = await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE email_normalized = ? LIMIT 1')
-      .bind(emailNormalized).first<{ application_ref: string }>();
-    if (duplicateEmail) return json({ success: false, error: 'An application already exists for this email address. Use the amendment or support process with your existing application reference.' }, 409);
     const duplicateIdentity = await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE id_hash = ? LIMIT 1')
       .bind(identityHash).first<{ application_ref: string }>();
     const submissionKey = typeof body.submissionKey === 'string' ? body.submissionKey.trim() : '';
@@ -1088,6 +1085,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         alreadySubmitted: true,
       }, 200);
     }
+    const duplicateEmail = await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE email_normalized = ? LIMIT 1')
+      .bind(emailNormalized).first<{ application_ref: string }>();
+    if (duplicateEmail) return json({ success: false, error: 'An application already exists for this email address. Use the amendment or support process with your existing application reference.' }, 409);
     const nowMs = Date.now();
     const ipHash = await sha256(`hynova-technician-application-ip:${ip}`);
     const emailHash = await sha256(`hynova-technician-application-email:${emailNormalized}`);
