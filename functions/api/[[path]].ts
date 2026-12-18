@@ -1058,22 +1058,67 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         JSON.stringify(safe), now, now,
         (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) ? 'Email notification provider is not configured.' : null).run();
     let notificationStatus = 'pending_configuration';
+    let businessEmailStatus = 'pending_configuration';
+    let customerEmailStatus = 'pending_configuration';
+    let businessEmailError: string | null = null;
+    let customerEmailError: string | null = null;
     if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
-      try {
-        const mail = await fetch('https://api.resend.com/emails', {method:'POST',
-          headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`hynova-technician-application-${applicationRef}`},
-          body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[env.BUSINESS_NOTIFICATION_EMAIL],subject:`New HYNOVA Technician Application: ${applicationRef}`,
-            text:`A new HYNOVA Technician Application has been submitted.\\nReference: ${applicationRef}\\nApplicant: ${fullName}\\nEmail: ${email}\\nCounty: ${county}\\nTown: ${town}\\nStatus: PENDING REVIEW. Sign in to the HYNOVA Operations Portal to review the application.`})});
-        notificationStatus = mail.ok ? 'sent' : 'failed';
-        await env.DB.prepare('UPDATE technician_applications SET notification_status = ?, notification_error = ?, updated_at = ? WHERE application_ref = ?')
-          .bind(notificationStatus, mail.ok ? null : `Email provider returned HTTP ${mail.status}.`, new Date().toISOString(), applicationRef).run();
-      } catch {
-        notificationStatus = 'failed';
-        await env.DB.prepare('UPDATE technician_applications SET notification_status = ?, notification_error = ?, updated_at = ? WHERE application_ref = ?')
-          .bind(notificationStatus, 'Email notification request failed.', new Date().toISOString(), applicationRef).run();
-      }
+      const skillsSummary = specialties.join(', ');
+      const applicationSummary = [
+        `Application reference: ${applicationRef}`,
+        `Applicant: ${fullName}`,
+        `Phone: ${phone}`,
+        `Email: ${email}`,
+        `Location: ${town}, ${county}`,
+        `Skills / specialities: ${skillsSummary}`,
+        `Application status: PENDING REVIEW`,
+      ].join('\\n');
+      const sendApplicationEmail = async (recipient: string, subject: string, text: string, suffix: string) => {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': `hynova-technician-application-${applicationRef}-${suffix}`,
+          },
+          body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [recipient], subject, text }),
+        });
+        if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status}.`);
+      };
+      const [businessResult, customerResult] = await Promise.allSettled([
+        sendApplicationEmail(
+          env.BUSINESS_NOTIFICATION_EMAIL,
+          `New HYNOVA Technician Application: ${applicationRef}`,
+          `A new HYNOVA Technician Application has been submitted.\\n\\n${applicationSummary}\\n\\nPlease sign in to the HYNOVA Operations Portal to review the full application.`,
+          'business',
+        ),
+        sendApplicationEmail(
+          email,
+          `HYNOVA Technician Application Received: ${applicationRef}`,
+          `Hello ${fullName},\\n\\nThank you for applying to join the HYNOVA technician network. We have received your application successfully.\\n\\nYOUR APPLICATION SUMMARY\\n${applicationSummary}\\n\\nOur operations team will review your information and contact you using the details provided. Submission does not mean approval or a confirmed engagement. Please keep your application reference for future communication.\\n\\nKind regards,\\nHYNOVA Enterprises`,
+          'applicant',
+        ),
+      ]);
+      businessEmailStatus = businessResult.status === 'fulfilled' ? 'sent' : 'failed';
+      customerEmailStatus = customerResult.status === 'fulfilled' ? 'sent' : 'failed';
+      if (businessResult.status === 'rejected') businessEmailError = businessResult.reason instanceof Error ? businessResult.reason.message : 'Business notification request failed.';
+      if (customerResult.status === 'rejected') customerEmailError = customerResult.reason instanceof Error ? customerResult.reason.message : 'Applicant confirmation request failed.';
+      notificationStatus = businessEmailStatus === 'sent' && customerEmailStatus === 'sent' ? 'sent' : 'failed';
+    } else {
+      businessEmailError = 'Email notification provider is not configured.';
+      customerEmailError = 'Email notification provider is not configured.';
     }
-    return json({ success: true, applicationRef, status: 'PENDING REVIEW', notificationStatus }, 201);
+    const combinedError = [
+      businessEmailError ? `Business email: ${businessEmailError}` : null,
+      customerEmailError ? `Applicant email: ${customerEmailError}` : null,
+    ].filter(Boolean).join(' ');
+    await env.DB.prepare(`UPDATE technician_applications
+      SET notification_status = ?, notification_error = ?, business_email_status = ?, business_email_error = ?,
+          customer_email_status = ?, customer_email_error = ?, updated_at = ?
+      WHERE application_ref = ?`)
+      .bind(notificationStatus, combinedError || null, businessEmailStatus, businessEmailError,
+        customerEmailStatus, customerEmailError, new Date().toISOString(), applicationRef).run();
+    return json({ success: true, applicationRef, status: 'PENDING REVIEW', notificationStatus, businessEmailStatus, customerEmailStatus }, 201);
   }
   if (method === 'GET' && path === '/api/operations/technician-applications') {
     const auth = await requireAuth(request, env);
