@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:project-workflow": "tsx scripts/test-project-workflow.ts"
+    "test:project-workflow": "tsx scripts/test-project-workflow.ts",
+    "test:quotation-commercial": "tsx scripts/test-quotation-commercial-controls.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
