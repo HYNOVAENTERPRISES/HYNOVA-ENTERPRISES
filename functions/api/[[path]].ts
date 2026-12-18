@@ -1026,6 +1026,48 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({success:true,status:'MANAGEMENT_APPROVED'});
   }
 
+  if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'You are not authorized to assess quotation costs.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
+    const directCostKes = Number(body.directCostKes), upfrontCostKes = Number(body.upfrontCostKes);
+    const bom = body.bom && typeof body.bom === 'object' ? body.bom as Parameters<typeof assessQuotationCommercials>[0]['bom'] : null;
+    if (!bom || !Number.isSafeInteger(directCostKes) || directCostKes < 0 || !Number.isSafeInteger(upfrontCostKes) || upfrontCostKes < 0) return json({success:false,error:'Provide a BOM assessment, total direct cost and verified upfront cash requirement.'},400);
+    let assessment;
+    try { assessment = assessQuotationCommercials({sellingSubtotalKes:Number(workflow.hardware_subtotal_kes)+Number(workflow.labour_kes),directCostKes,upfrontCostKes,bom}); }
+    catch (error) { return json({success:false,error:error instanceof Error ? error.message : 'Commercial assessment is invalid.'},400); }
+    const reasons = [...assessment.approvalReasons];
+    if (assessment.bomCostKes > directCostKes) reasons.push('BOM material cost exceeds the declared total direct cost. Reconcile the full cost model.');
+    const bomValid = assessment.bomValid && assessment.bomCostKes <= directCostKes;
+    const approvalRequired = reasons.length > 0, now = new Date().toISOString();
+    await env.DB.prepare('UPDATE project_workflows SET bom_json=?, direct_cost_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=NULL, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND status=?')
+      .bind(JSON.stringify(bom),directCostKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,HYNOVA_COST_MARKUP_BPS,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,now,now,id,'QUOTE_DRAFT').run();
+    await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,?,?,?)')
+      .bind('evt_'+randomHex(16),id,'COMMERCIAL_ASSESSED',auth.user.user_id,JSON.stringify({bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons}),now).run();
+    return json({success:true,commercial:{bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons}});
+  }
+
+  if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial-approve') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management may approve a commercial exception.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const workflow = await env.DB.prepare('SELECT status, bom_valid, management_approval_required FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive management approval.'},409);
+    if (!workflow.bom_valid) return json({success:false,error:'Management cannot bypass BOM completeness. Complete and validate the BOM first.'},409);
+    if (!workflow.management_approval_required) return json({success:false,error:'This quotation does not require a commercial exception approval.'},409);
+    if (reason.length < 12 || reason.length > 1000) return json({success:false,error:'Enter a specific management approval reason (12–1,000 characters).'},400);
+    const now = new Date().toISOString();
+    await env.DB.prepare('UPDATE project_workflows SET management_approved_by=?, management_approved_at=?, management_approval_reason=?, updated_at=? WHERE workflow_id=? AND status=?').bind(auth.user.user_id,now,reason,now,id,'QUOTE_DRAFT').run();
+    await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,?,?,?)').bind('evt_'+randomHex(16),id,'COMMERCIAL_EXCEPTION_APPROVED',auth.user.user_id,JSON.stringify({reason}),now).run();
+    return json({success:true,status:'MANAGEMENT_APPROVED'});
+  }
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
