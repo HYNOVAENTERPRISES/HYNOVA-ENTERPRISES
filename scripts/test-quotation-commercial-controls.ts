@@ -53,6 +53,17 @@ const lowContribution = assessQuotationCommercials({
 assert.equal(lowContribution.managementApprovalRequired, true);
 assert.ok(lowContribution.approvalReasons.some(x => x.includes('Contribution margin')));
 
+const unresolvedRisk = assessQuotationCommercials({
+  sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000, bom, now,
+  riskFlags: { pricingUncertain: true, pricingUncertaintyNotes: 'Supplier price confirmation pending.' }
+});
+assert.equal(unresolvedRisk.managementApprovalRequired, true);
+assert.ok(unresolvedRisk.approvalReasons.some(x => x.includes('Pricing uncertainty')));
+assert.throws(() => assessQuotationCommercials({
+  sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000, bom, now,
+  riskFlags: { technicalRiskUnresolved: true, technicalRiskNotes: '' }
+}), /unresolved technical risk/);
+
 const insufficientDeposit = assessQuotationCommercials({
   sellingSubtotalKes: 100000, directCostKes: 80000, upfrontCostKes: 90000, bom, now
 });
