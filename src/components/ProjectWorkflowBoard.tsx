@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
+import { ProductCostDatabaseService } from '../data/productCostDatabase';
 
 type Lead = { lead_ref:string; customer_name:string; requested_service:string; customer_request:string; county:string; town:string };
 type Technician = { technicianId:string; fullName:string; status:string };
@@ -73,6 +74,17 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   }catch(e){setError(e instanceof Error?e.message:'Scope check could not be completed.');}
   finally{setBusy('');}
  };
+ const syncProductCatalog=async()=>{
+  setBusy('catalog-sync');setError('');setMessage('');
+  try{
+   const products=ProductCostDatabaseService.getProducts();
+   const response=await fetch(getApiUrl('/api/operations/product-cost-catalog/sync'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({products})});
+   const data=await response.json() as {success?:boolean;error?:string;synced?:number;message?:string};
+   if(!response.ok||!data.success)throw new Error(data.error||'Product catalogue sync failed.');
+   setMessage((data.message||'Product catalogue synced.')+' Synced records: '+(data.synced||products.length)+'.');
+  }catch(e){setError(e instanceof Error?e.message:'Product catalogue sync failed.');}
+  finally{setBusy('');}
+ };
  const createQuote=async()=>{
   if(!leadRef||!scope.trim())return;
   let bom:unknown=null;
@@ -132,6 +144,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
   {message&&<p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
   <section className="rounded-2xl border bg-white p-5 space-y-3"><h3 className="font-extrabold">Prepare a quotation from an enquiry</h3>
+   {canViewCommercials&&<button disabled={!!busy} onClick={()=>void syncProductCatalog()} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50">{busy==='catalog-sync'?'Syncing catalogue…':'Sync product cost catalogue to D1'}</button>}
    {leads.length===0?<p className="text-sm text-[#5C4D50]">No D1 enquiries are available. Submit a test enquiry through the public guided journey first.</p>:<>
     <label className="block text-sm font-semibold">Customer enquiry<select value={leadRef} onChange={e=>{const next=leads.find(x=>x.lead_ref===e.target.value);setLeadRef(e.target.value);setScope(next?.customer_request||'');setAssessment(null);}} className="mt-1 w-full rounded-lg border p-3">{leads.map(l=><option key={l.lead_ref} value={l.lead_ref}>{l.lead_ref} · {l.customer_name} · {l.requested_service}</option>)}</select></label>
     <div className="flex flex-wrap items-center gap-2"><button type="button" disabled={!!busy||!leadRef} onClick={()=>void assessScope()} className="rounded-lg border px-4 py-2 text-xs font-bold disabled:opacity-50">{busy==='assessment'?'Checking…':'Run preliminary scope check'}</button>{assessment&&<span className="text-xs font-semibold text-amber-800">Assessment: {assessment.status.replaceAll('_',' ')}</span>}</div>{assessment&&<p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{assessment.message}</p>}<label className="block text-sm font-semibold">HYNOVA-approved project scope<textarea rows={3} value={scope} onChange={e=>{setScope(e.target.value);setAssessment(null);}} className="mt-1 w-full rounded-lg border p-3"/></label>
