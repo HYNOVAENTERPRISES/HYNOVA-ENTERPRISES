@@ -1291,7 +1291,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           delivery_status = 'pending', attempts = technician_application_status_notifications.attempts + 1,
           last_error = NULL, updated_at = ?
         WHERE technician_application_status_notifications.delivery_status IN ('failed', 'pending_configuration')
-      `).bind(`tsn_${randomHex(12)}`, ref, status, now, now).run();
+      `).bind(`tsn_${randomHex(12)}`, ref, status, now, now, now).run();
       if (reservation.meta.changes) {
         const delivery = await sendTechnicianStatusEmail(env, { applicationRef: ref, fullName: current.full_name, email: current.email, status: status as TechnicianStatusEmail['status'] });
         applicantNotification = delivery.status;
