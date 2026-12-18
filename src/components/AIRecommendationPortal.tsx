@@ -227,7 +227,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
         projectScope: `${recommendation.packageName} [${activeSolution.tierLabel}]: ${activeSolution.headline}`,
         hardwareSubtotalKES: activeSolution.hardwareSubtotalExclVatKES,
         labourKES: activeSolution.servicesSubtotalExclVatKES,
-        terms: '40% Mobilization Escrow, 40% Delivery, 20% Signoff',
+        terms: '70% deposit on quotation acceptance, 30% balance on completion',
       });
 
       setCreatedQuoteRef(addedQuote.quoteRef);
