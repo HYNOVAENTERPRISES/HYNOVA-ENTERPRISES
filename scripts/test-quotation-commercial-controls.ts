@@ -69,5 +69,5 @@ const migration = readFileSync(new URL('../migrations/0012_quotation_commercial_
 for (const required of ['bom_json', 'pricing_mode', 'recommended_subtotal_kes', 'direct_cost_kes', 'upfront_cost_kes', 'contribution_margin_bps', 'deposit_required_kes', 'management_approval_required']) {
   assert.ok(migration.includes(required), `Commercial migration must include ${required}`);
 }
-assert.ok(!/DROP\\s+TABLE/i.test(migration), 'Commercial migration must be additive');
+assert.ok(!/DROP\s+TABLE/i.test(migration), 'Commercial migration must be additive');
 console.log('HYNOVA quotation commercial controls and migration checks passed.');
