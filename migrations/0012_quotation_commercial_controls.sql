@@ -1,5 +1,6 @@
 -- Additive commercial controls for HYNOVA quotations. Preview first; never apply to Production without approval.
 ALTER TABLE project_workflows ADD COLUMN bom_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE project_workflows ADD COLUMN commercial_risk_flags_json TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE project_workflows ADD COLUMN quote_version INTEGER NOT NULL DEFAULT 1 CHECK (quote_version >= 1);
 ALTER TABLE project_workflows ADD COLUMN direct_cost_kes INTEGER NOT NULL DEFAULT 0 CHECK (direct_cost_kes >= 0);
 ALTER TABLE project_workflows ADD COLUMN pricing_mode TEXT NOT NULL DEFAULT 'cost_plus' CHECK (pricing_mode IN ('cost_plus','published_fixed'));
