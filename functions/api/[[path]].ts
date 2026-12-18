@@ -420,7 +420,7 @@ type LeadStatusRow = {
 };
 type LeadStatusNotificationRow = {
   notification_id: string; lead_ref: string; previous_status: LeadFollowUpStatus; new_status: LeadFollowUpStatus;
-  idempotency_key: string | null; recipient_email: string; subject: string; delivery_status: string;
+  idempotency_key: string | null; actor_user_id: string | null; recipient_email: string; subject: string; delivery_status: string;
   attempts: number; last_error: string | null; triggered_at: string; sent_at: string | null;
 };
 const LEAD_FOLLOW_UP_STATUSES: LeadFollowUpStatus[] = [
@@ -480,7 +480,7 @@ type LeadStatusTransitionOutcome = {
 };
 const transitionLeadStatus = async (
   env: Env,
-  input: { leadRef: string; organizationId: string; newStatus: LeadFollowUpStatus; idempotencyKey?: string | null }
+  input: { leadRef: string; organizationId: string; newStatus: LeadFollowUpStatus; actorUserId: string; idempotencyKey?: string | null }
 ): Promise<LeadStatusTransitionOutcome> => {
   const key = input.idempotencyKey?.trim() || null;
   if (key) {
@@ -507,11 +507,11 @@ const transitionLeadStatus = async (
         WHERE lead_ref = ? AND organization_id = ? AND follow_up_status = ? AND follow_up_status <> ?`)
         .bind(input.newStatus, now, input.leadRef, input.organizationId, lead.follow_up_status, input.newStatus),
       env.DB.prepare(`INSERT INTO website_enquiry_status_notifications
-        (notification_id, lead_ref, previous_status, new_status, idempotency_key, recipient_email, subject,
+        (notification_id, lead_ref, previous_status, new_status, idempotency_key, actor_user_id, recipient_email, subject,
          delivery_status, attempts, last_error, triggered_at, sent_at, created_at, updated_at)
-        SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, ?, ?
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, ?, ?
         WHERE changes() = 1`)
-        .bind(notificationId, input.leadRef, lead.follow_up_status, input.newStatus, key, recipient, subject, now, now, now)
+        .bind(notificationId, input.leadRef, lead.follow_up_status, input.newStatus, key, input.actorUserId, recipient, subject, now, now, now)
     ]);
     if ((results[0]?.meta?.changes || 0) !== 1 || (results[1]?.meta?.changes || 0) !== 1) {
       const latest = await env.DB.prepare('SELECT follow_up_status FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?')
@@ -1086,7 +1086,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_DRAFTED',?,?,?)")
       .bind(`evt_${randomHex(16)}`,workflowId,auth.user.user_id,JSON.stringify({quoteRef,leadRef,hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,totalKes:total}),now).run();
     const quoteStatusTransition = await transitionLeadStatus(env, {
-      leadRef, organizationId: orgId, newStatus: 'Quote Prepared',
+      leadRef, organizationId: orgId, newStatus: 'Quote Prepared', actorUserId: auth.user.user_id,
       idempotencyKey: `quote-prepared-${workflowId}`
     });
     if (quoteStatusTransition.outcome === 'conflict') console.error('Quote was created but lead status transition conflicted:', quoteStatusTransition.error);
@@ -1538,7 +1538,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (idempotencyKey.length > 128) return json({ success: false, error: 'The update idempotency key is too long.' }, 400);
     const transition = await transitionLeadStatus(env, {
       leadRef, organizationId: env.PLATFORM_ORGANIZATION_ID || auth.tenantId || '',
-      newStatus: status, idempotencyKey: idempotencyKey || null
+      newStatus: status, actorUserId: auth.user.user_id, idempotencyKey: idempotencyKey || null
     });
     if (transition.outcome === 'not_found') return json({ success: false, error: 'Enquiry not found.' }, 404);
     if (transition.outcome === 'conflict') return json({ success: false, error: transition.error || 'The enquiry status could not be updated.' }, 409);
@@ -1567,7 +1567,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const leadRef = decodeURIComponent(leadStatusRetryMatch[1]);
     const notificationId = decodeURIComponent(leadStatusRetryMatch[2]);
     const row = await env.DB.prepare(`SELECT n.notification_id, n.lead_ref, n.previous_status, n.new_status,
-        n.idempotency_key, n.recipient_email, n.subject, n.delivery_status, n.attempts, n.last_error,
+        n.idempotency_key, n.actor_user_id, n.recipient_email, n.subject, n.delivery_status, n.attempts, n.last_error,
         n.triggered_at, n.sent_at, l.customer_name, l.customer_phone, l.customer_email,
         l.requested_service, l.customer_request, l.county, l.town, l.follow_up_status
       FROM website_enquiry_status_notifications n
@@ -1647,10 +1647,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       FROM lead_enquiries WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100
     `).bind(organizationId).all();
     const notifications = await env.DB.prepare(`
-      SELECT n.notification_id, n.lead_ref, n.previous_status, n.new_status, n.recipient_email,
-        n.subject, n.delivery_status, n.attempts, n.last_error, n.triggered_at, n.sent_at
+      SELECT n.notification_id, n.lead_ref, n.previous_status, n.new_status, n.actor_user_id,
+        COALESCE(u.display_name, u.email, n.actor_user_id) AS actor_label, n.recipient_email, n.subject, n.delivery_status, n.attempts, n.last_error, n.triggered_at, n.sent_at
       FROM website_enquiry_status_notifications n
       JOIN lead_enquiries l ON l.lead_ref = n.lead_ref
+      LEFT JOIN users u ON u.user_id = n.actor_user_id
       WHERE l.organization_id = ? ORDER BY n.triggered_at DESC LIMIT 500
     `).bind(organizationId).all();
     const byLead = new Map<string, unknown[]>();
