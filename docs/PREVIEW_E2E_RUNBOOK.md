@@ -95,5 +95,6 @@ For every draft quotation:
 - The 30% balance is due on completion/sign-off.
 - A draft with an incomplete or invalid BOM cannot be approved, including by management. A complete BOM with a contribution or deposit exception requires OWNER, ADMIN or EXECUTIVE approval with a recorded reason.
 - Verify a SALES/OPERATIONS user cannot retrieve internal profitability data; OWNER/ADMIN/EXECUTIVE/FINANCE can retrieve it. Customer PDFs/pages must not reveal direct costs, supplier costs, technician hourly rates, contribution, margin or approval rationale.
+- After customer acceptance and technician assignment, open the technician brief. Confirm it includes approved scope, customer/site details, technician assignment, approved hours and BOM quantities, but omits supplier, unit cost, direct cost, contribution, margin and commercial approval rationale.
 
 Use fictitious Preview data only. Do not apply this migration or deploy these changes to Production without separate explicit approval.
