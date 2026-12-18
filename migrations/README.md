@@ -17,3 +17,7 @@ Migration 0008 adds a client submission key and unique partial index to `technic
 
 
 Migration 0011 adds `technician_application_status_notifications`, an append-once-per-application/status delivery ledger for applicant emails when an application moves to UNDER VERIFICATION, APPROVED or REJECTED. It stores provider acceptance/failure state and supports safe retry after failed or unconfigured attempts without resending already accepted messages. Apply to Preview only after deploying the matching API code; verify the table and index before testing. Do not apply to Production without separate explicit approval.
+
+Migration 0012 adds an append-only delivery ledger for every real website enquiry status transition. It uses per-request idempotency keys rather than a unique lead/status pair, so a legitimate repeat transition can notify the customer again. The database rejects unchanged and unsupported statuses. Apply to Preview only after confirming the existing enquiry table is present.
+
+Migration 0013 adds the nullable authenticated staff actor reference to enquiry status notification records. Existing events remain valid with a NULL actor. Apply to Preview after 0012 and before deploying the matching status-notification API. Do not apply either migration to Production without separate explicit approval.
