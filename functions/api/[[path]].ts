@@ -960,7 +960,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       await env.DB.prepare('INSERT INTO hynova_product_cost_catalog_events (event_id,organization_id,sku,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,\'UPSERT\',?,?,?)')
         .bind('cat_'+randomHex(16),orgId,item.sku,auth.user.user_id,JSON.stringify({name:item.name,category:item.category,supplier:item.supplier,unit:item.unit,cost:item.cost,retail:item.retail,verifiedAt:item.verifiedAt}),now).run();
     }
-    return json({success:true,synced:normalized.length,message:'Product costs synced to HYNOVA D1. Entries older than 30 days remain stale and cannot pass approved-catalogue BOM validation.'});
+    const staleRecords = normalized.filter(item => Date.now() - Date.parse(item.verifiedAt) > 30 * 86400000).length;
+    return json({success:true,synced:normalized.length,staleRecords,message:'Product costs synced to HYNOVA D1. Entries older than 30 days remain stale and cannot pass approved-catalogue BOM validation.'});
   }
   if (method === 'GET' && path === '/api/operations/project-workflows') {
     const auth = await requireAuth(request, env);
