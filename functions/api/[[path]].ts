@@ -1178,6 +1178,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     try{await env.DB.batch(statements);}catch{return json({success:false,error:'Dispatch exceeded available inventory or could not be committed.'},409);}
     return json({success:true,dispatchId,dispatchRef:ref,status:'DISPATCHED'},201);
   }
+  const materialDispatchDetailMatch=path.match(/^\/api\/operations\/material-dispatches\/([^/]+)$/);
+  if(method==='GET'&&materialDispatchDetailMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],'Material dispatch detail is restricted to HYNOVA operations.');if(denied)return denied;
+    const id=decodeURIComponent(materialDispatchDetailMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID;
+    const dispatch=await env.DB.prepare('SELECT dispatch_id,workflow_id,dispatch_ref,dispatch_method,status,destination,dispatched_at,received_at,proof_json FROM project_material_dispatches WHERE organization_id=? AND dispatch_id=?').bind(orgId,id).first<any>();
+    if(!dispatch)return json({success:false,error:'Material dispatch not found.'},404);
+    const lines=await env.DB.prepare('SELECT dispatch_line_id,receipt_line_id,quantity_dispatched,quantity_received,condition_on_dispatch,condition_on_receipt FROM project_material_dispatch_lines WHERE organization_id=? AND dispatch_id=?').bind(orgId,id).all<any>();
+    return json({success:true,dispatch:{...dispatch,lines:lines.results||[]}});
+  }
   const materialDispatchReceiveMatch=path.match(/^\/api\/operations\/material-dispatches\/([^/]+)\/receive$/);
   if(method==='POST'&&materialDispatchReceiveMatch){
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
@@ -1195,9 +1205,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({success:true,dispatchId,status:'RECEIVED'});
   }
   const reconciliationMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/reconcile(?:\/(approve))?$/);
-  if(reconciliationMatch&&method==='POST'){
+  if(reconciliationMatch&&(method==='POST'||method==='GET')){
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
     const orgId=env.PLATFORM_ORGANIZATION_ID,workflowId=decodeURIComponent(reconciliationMatch[1]);
+    if(method==='GET'){
+      const rec=await env.DB.prepare('SELECT reconciliation_id,status,quote_version_id,actual_material_cost_kes,actual_labour_cost_kes,actual_logistics_cost_kes,actual_other_cost_kes,actual_total_cost_kes,customer_payments_verified_kes,supplier_obligations_kes,final_contribution_kes,variance_json,prepared_by,reviewed_by,reviewed_at,review_notes FROM project_cost_reconciliations WHERE organization_id=? AND workflow_id=? ORDER BY created_at DESC LIMIT 1').bind(orgId,workflowId).first<any>();
+      return json({success:true,reconciliation:rec?{...rec,variance:JSON.parse(rec.variance_json||'{}')}:null});
+    }
     if(reconciliationMatch[2]==='approve'){
       const denied=platformOrganizationRoleResponse(auth,orgId,['OWNER','ADMIN','EXECUTIVE','FINANCE'],'Only HYNOVA management and Finance may approve a project reconciliation.');if(denied)return denied;
       const rec=await env.DB.prepare('SELECT reconciliation_id,status FROM project_cost_reconciliations WHERE organization_id=? AND workflow_id=?').bind(orgId,workflowId).first<any>();
