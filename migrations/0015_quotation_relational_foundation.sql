@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS project_quote_bom_lines (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (version_id, line_number),
   FOREIGN KEY (organization_id, sku)
-    REFERENCES hynova_product_cost_catalog(organization_id, sku),
+    REFERENCES hynova_product_catalogue(organization_id, sku),
   FOREIGN KEY (organization_id, supplier_id)
     REFERENCES hynova_suppliers(organization_id, supplier_id)
 );
@@ -198,7 +198,7 @@ CREATE TABLE IF NOT EXISTS hynova_package_components (
   is_required INTEGER NOT NULL DEFAULT 1 CHECK (is_required IN (0,1)),
   configuration_json TEXT NOT NULL DEFAULT '{}',
   FOREIGN KEY (organization_id, sku)
-    REFERENCES hynova_product_cost_catalog(organization_id, sku)
+    REFERENCES hynova_product_catalogue(organization_id, sku)
 );
 CREATE INDEX IF NOT EXISTS idx_hynova_packages_active
   ON hynova_package_catalog(organization_id, is_active, category);
