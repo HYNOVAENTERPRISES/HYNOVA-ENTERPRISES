@@ -36,7 +36,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
     {success?:boolean;technicians?:Technician[];error?:string}
    ];
    if(!lr.ok||!ld.success)throw new Error(ld.error||'Could not load enquiries.');
-   if(!wr.ok||!wd.success)throw new Error(wd.error||'Could not load project workflows. Apply Preview migration 0006 if required.');
+   if(!wr.ok||!wd.success)throw new Error(wd.error||'Could not load project workflows. Apply Preview migration 0012_quotation_commercial_controls.sql if required.');
    if(!tr.ok||!td.success)throw new Error(td.error||'Could not load active technicians.');
    setLeads(ld.leads||[]);setWorkflows(wd.workflows||[]);setTechnicians(td.technicians||[]);
    if(!leadRef&&ld.leads?.[0]){setLeadRef(ld.leads[0].lead_ref);setScope(ld.leads[0].customer_request);setAssessment(null);}
