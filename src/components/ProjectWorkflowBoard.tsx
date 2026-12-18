@@ -15,7 +15,8 @@ const money=(value:number)=>'KES '+Number(value||0).toLocaleString('en-KE');
 
 export const ProjectWorkflowBoard:React.FC=()=>{
  const [leads,setLeads]=useState<Lead[]>([]),[workflows,setWorkflows]=useState<Workflow[]>([]),[technicians,setTechnicians]=useState<Technician[]>([]);
- const [canViewCommercials,setCanViewCommercials]=useState(false),[canApproveCommercialExceptions,setCanApproveCommercialExceptions]=useState(false);
+ const [canViewCommercials,setCanViewCommercials]=useState(false),[canApproveCommercialExceptions,setCanApproveCommercialExceptions]=useState(false),[canViewTechnicianBriefs,setCanViewTechnicianBriefs]=useState(false);
+ const [technicianBriefs,setTechnicianBriefs]=useState<Record<string,any>>({});
  const [leadRef,setLeadRef]=useState(''),[scope,setScope]=useState(''),[hardware,setHardware]=useState(''),[labour,setLabour]=useState('');
  const [bomJson,setBomJson]=useState(''),[directCost,setDirectCost]=useState(''),[upfrontCost,setUpfrontCost]=useState(''),[pricingMode,setPricingMode]=useState<'cost_plus'|'published_fixed'>('cost_plus');
  const [assign,setAssign]=useState<Record<string,{technicianRef:string;level:string;hours:string}>>({});
@@ -34,12 +35,12 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    ]);
    const [ld,wd,td]=await Promise.all([lr.json(),wr.json(),tr.json()]) as [
     {success?:boolean;leads?:Lead[];error?:string},
-    {success?:boolean;workflows?:Workflow[];error?:string;canViewCommercials?:boolean;canApproveCommercialExceptions?:boolean},
+    {success?:boolean;workflows?:Workflow[];error?:string;canViewCommercials?:boolean;canApproveCommercialExceptions?:boolean;canViewTechnicianBriefs?:boolean},
     {success?:boolean;technicians?:Technician[];error?:string}
    ];
    if(!lr.ok||!ld.success)throw new Error(ld.error||'Could not load enquiries.');
    if(!wr.ok||!wd.success)throw new Error(wd.error||'Could not load project workflows. Apply Preview migration 0012_quotation_commercial_controls.sql if required.');
-   setLeads(ld.leads||[]);setWorkflows(wd.workflows||[]);setTechnicians(tr.ok&&td.success?td.technicians||[]:[]);setCanViewCommercials(Boolean(wd.canViewCommercials));setCanApproveCommercialExceptions(Boolean(wd.canApproveCommercialExceptions));
+   setLeads(ld.leads||[]);setWorkflows(wd.workflows||[]);setTechnicians(tr.ok&&td.success?td.technicians||[]:[]);setCanViewCommercials(Boolean(wd.canViewCommercials));setCanApproveCommercialExceptions(Boolean(wd.canApproveCommercialExceptions));setCanViewTechnicianBriefs(Boolean(wd.canViewTechnicianBriefs));
    if(!leadRef&&ld.leads?.[0]){setLeadRef(ld.leads[0].lead_ref);setScope(ld.leads[0].customer_request);setAssessment(null);}
   }catch(e){setError(e instanceof Error?e.message:'Unable to load project workflow.');}
  };
@@ -107,6 +108,16 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   const result=await act(w.workflow_id,'/api/operations/project-workflows/'+encodeURIComponent(w.workflow_id)+'/commercial',{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode});
   if(result?.commercial?.bomValid){setBomJson('');setDirectCost('');setUpfrontCost('');}
  };
+ const viewTechnicianBrief=async(w:Workflow)=>{
+  setBusy('brief-'+w.workflow_id);setError('');
+  try{
+   const response=await fetch(getApiUrl('/api/operations/project-workflows/'+encodeURIComponent(w.workflow_id)+'/technician-brief'),{credentials:'include',headers:await getAuthHeaders()});
+   const data=await response.json() as {success?:boolean;error?:string;brief?:Record<string,any>};
+   if(!response.ok||!data.success||!data.brief)throw new Error(data.error||'Technician brief could not be prepared.');
+   setTechnicianBriefs(p=>({...p,[w.workflow_id]:data.brief}));
+  }catch(e){setError(e instanceof Error?e.message:'Technician brief could not be prepared.');}
+  finally{setBusy('');}
+ };
  const viewProfitability=async(w:Workflow)=>{
   setBusy('profitability-'+w.workflow_id);setError('');
   try{
@@ -166,6 +177,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    <div className="rounded-xl bg-[#faf8f8] p-3 text-sm"><p>{w.project_scope}</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>Package / equipment: {money(w.hardware_subtotal_kes)}</span><span>Labour: {money(w.labour_kes)}</span><span>VAT: {money(w.vat_kes)}</span><strong>Total: {money(w.grand_total_kes)}</strong></div></div>
    <div className="flex flex-wrap gap-2">
     {canViewCommercials&&<button disabled={!!busy} onClick={()=>void viewProfitability(w)} className="rounded-lg border px-3 py-2 text-xs font-bold">View internal profitability</button>}
+    {canViewTechnicianBriefs&&w.technician_ref&&<button disabled={!!busy} onClick={()=>void viewTechnicianBrief(w)} className="rounded-lg border px-3 py-2 text-xs font-bold">View technician brief</button>}
     {canViewCommercials&&w.status==='QUOTE_DRAFT'&&w.bom_valid!==1&&<button disabled={!!busy||!bomJson.trim()||!directCost.trim()||!upfrontCost.trim()} onClick={()=>void reassessQuote(w)} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50">Revalidate BOM and commercial costs</button>}
     {canApproveCommercialExceptions&&w.status==='QUOTE_DRAFT'&&w.management_approval_required===1&&!w.management_approved_by&&<button disabled={!!busy||!w.bom_valid} onClick={()=>{const reason=window.prompt('Management approval reason (required):');if(reason)void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/commercial-approve`,{reason});}} className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">Approve commercial exception (management)</button>}
     {w.status==='QUOTE_DRAFT'&&w.commercial_assessed_at&&w.bom_valid===1&&(!w.management_approval_required||!!w.management_approved_by)&&<button disabled={!!busy} onClick={()=>void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/approve`,{})} className="rounded-lg bg-[#C01E25] px-4 py-2 text-xs font-bold text-white">Approve & issue quote</button>}
@@ -180,6 +192,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
     {w.status==='TECHNICIAN_ASSIGNED'&&<button disabled={!!busy} onClick={()=>void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/start`,{})} className="rounded-lg bg-[#C01E25] px-4 py-2 text-xs font-bold text-white">Mark work started</button>}
     {w.status==='IN_PROGRESS'&&<div className="grid w-full gap-2 sm:grid-cols-2"><textarea rows={2} placeholder="Completion notes" value={completion[w.workflow_id]?.notes||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{url:'',description:''}),notes:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><input type="url" placeholder="HTTPS photo evidence URL" value={completion[w.workflow_id]?.url||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{notes:'',description:''}),url:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><input placeholder="Evidence description" value={completion[w.workflow_id]?.description||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{notes:'',url:''}),description:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><button disabled={!!busy||!(completion[w.workflow_id]?.notes||'').trim()||!(completion[w.workflow_id]?.url||'').startsWith('https://')||!(completion[w.workflow_id]?.description||'').trim()} onClick={()=>void submitCompletion(w)} className="rounded-lg bg-[#C01E25] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Submit completion for customer sign-off</button></div>}
    </div>
+   {technicianBriefs[w.workflow_id]&&<div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs space-y-1"><div className="flex items-center justify-between"><p className="font-extrabold">Technician brief — customer and installation details only</p><button onClick={()=>window.print()} className="rounded border px-2 py-1 font-bold">Print</button></div><p>Customer: {technicianBriefs[w.workflow_id].customerName} · {technicianBriefs[w.workflow_id].customerPhone}</p><p>Site: {technicianBriefs[w.workflow_id].town}, {technicianBriefs[w.workflow_id].county}</p><p>Service: {technicianBriefs[w.workflow_id].requestedService}</p><p>Assigned technician: {technicianBriefs[w.workflow_id].technicianName} ({technicianBriefs[w.workflow_id].technicianLevel}) · Approved hours: {technicianBriefs[w.workflow_id].approvedHours}</p><p className="font-bold">Approved scope</p><p>{technicianBriefs[w.workflow_id].projectScope}</p><p className="font-bold">Materials / equipment to install</p>{technicianBriefs[w.workflow_id].items?.length?technicianBriefs[w.workflow_id].items.map((item:any,index:number)=><p key={index}>{item.quantity} {item.unit} — {item.name} ({item.sku})</p>):<p>{technicianBriefs[w.workflow_id].noMaterialsReason||'No material items recorded.'}</p>}</div>}
    {profitability[w.workflow_id]&&<div className="rounded-xl border border-[#BB0D15]/20 bg-[#faf8f8] p-3 text-xs space-y-1"><p className="font-extrabold">Confidential internal profitability — management / Finance only</p><p>Direct cost: {money(profitability[w.workflow_id].direct_cost_kes)}</p><p>Upfront cash requirement: {money(profitability[w.workflow_id].upfront_cost_kes)}</p><p>Contribution: {money(profitability[w.workflow_id].contribution_kes)} ({(Number(profitability[w.workflow_id].contribution_margin_bps||0)/100).toFixed(2)}%)</p><p>Pricing basis: {profitability[w.workflow_id].pricing_mode==='published_fixed'?'Published fixed price':'Cost-plus'}</p><p>Recommended customer subtotal: {money(profitability[w.workflow_id].recommended_subtotal_kes)}</p><p>Approved markup: {(Number(profitability[w.workflow_id].markup_bps||0)/100).toFixed(2)}%</p><p>Deposit / balance: {money(profitability[w.workflow_id].deposit_required_kes)} / {money(profitability[w.workflow_id].balance_due_kes)}</p><p>BOM valid: {profitability[w.workflow_id].bom_valid?'Yes':'No'} · Management approval required: {profitability[w.workflow_id].management_approval_required?'Yes':'No'}</p>{profitability[w.workflow_id].management_approval_reason&&<p>Approval reason: {profitability[w.workflow_id].management_approval_reason}</p>}</div>}
    {links[w.workflow_id]&&<div className="rounded-xl bg-emerald-50 p-3 text-xs"><p className="font-bold">Customer action link</p><a href={links[w.workflow_id]} target="_blank" rel="noreferrer" className="break-all underline">{links[w.workflow_id]}</a><button onClick={()=>void navigator.clipboard.writeText(links[w.workflow_id])} className="ml-2 rounded border px-2 py-1">Copy</button></div>}
    {w.status==='AWAITING_CUSTOMER_CONFIRMATION'&&<p className="text-xs text-amber-800">Awaiting customer sign-off. The completion link is issued when work is submitted; keep it available to share with the customer.</p>}
