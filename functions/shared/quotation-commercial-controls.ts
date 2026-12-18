@@ -90,7 +90,10 @@ export function validateBillOfMaterials(bom: BillOfMaterialsAssessment, now = ne
     if (!line.costSource || !['supplier_quote', 'approved_catalogue'].includes(line.costSource)) issues.push(`${prefix}: cost source is not approved.`);
     if (line.costSource === 'supplier_quote' && (typeof line.supplierQuoteRef !== 'string' || !line.supplierQuoteRef.trim())) issues.push(`${prefix}: supplier quotation reference is required.`);
     const verified = Date.parse(line.costVerifiedAt || '');
-    if (!Number.isFinite(verified) || verified > now.getTime() || now.getTime() - verified > BOM_COST_MAX_AGE_DAYS * 86400000) {
+    const verifiedDate = Number.isFinite(verified) ? new Date(verified) : null;
+    const verifiedDay = verifiedDate ? Date.UTC(verifiedDate.getUTCFullYear(),verifiedDate.getUTCMonth(),verifiedDate.getUTCDate()) : NaN;
+    const todayDay = Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate());
+    if (!Number.isFinite(verifiedDay) || verifiedDay > todayDay || todayDay - verifiedDay > BOM_COST_MAX_AGE_DAYS * 86400000) {
       issues.push(`${prefix}: cost verification is missing, future-dated or older than ${BOM_COST_MAX_AGE_DAYS} days.`);
     }
     if (Number.isFinite(line.quantity) && line.quantity > 0 && isMoney(line.unitCostKes)) {
