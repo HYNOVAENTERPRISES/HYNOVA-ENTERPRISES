@@ -421,7 +421,7 @@ type LeadStatusRow = {
 type LeadStatusNotificationRow = {
   notification_id: string; lead_ref: string; previous_status: LeadFollowUpStatus; new_status: LeadFollowUpStatus;
   idempotency_key: string | null; actor_user_id: string | null; recipient_email: string; subject: string; delivery_status: string;
-  attempts: number; last_error: string | null; triggered_at: string; sent_at: string | null;
+  attempts: number; last_error: string | null; triggered_at: string; sent_at: string | null; updated_at: string;
 };
 const LEAD_FOLLOW_UP_STATUSES: LeadFollowUpStatus[] = [
   'New', 'Contacted', 'Survey Requested', 'Survey Booked', 'Survey Completed', 'Quote Prepared', 'Converted', 'Closed'
@@ -1568,7 +1568,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const notificationId = decodeURIComponent(leadStatusRetryMatch[2]);
     const row = await env.DB.prepare(`SELECT n.notification_id, n.lead_ref, n.previous_status, n.new_status,
         n.idempotency_key, n.actor_user_id, n.recipient_email, n.subject, n.delivery_status, n.attempts, n.last_error,
-        n.triggered_at, n.sent_at, l.customer_name, l.customer_phone, l.customer_email,
+        n.triggered_at, n.sent_at, n.updated_at, l.customer_name, l.customer_phone, l.customer_email,
         l.requested_service, l.customer_request, l.county, l.town, l.follow_up_status
       FROM website_enquiry_status_notifications n
       JOIN lead_enquiries l ON l.lead_ref = n.lead_ref
@@ -1577,10 +1577,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .first<LeadStatusNotificationRow & LeadStatusRow>();
     if (!row) return json({ success: false, error: 'Status notification not found.' }, 404);
     if (row.delivery_status === 'sent') return json({ success: true, status: 'sent', alreadySent: true });
-    if (row.delivery_status === 'pending') return json({ success: false, status: 'pending', error: 'This notification is already being processed.' }, 409);
+    if (row.delivery_status === 'pending' && Date.now() - Date.parse(row.updated_at) < 10 * 60 * 1000) return json({ success: false, status: 'pending', error: 'This notification is still being processed. Try again after ten minutes if it remains pending.' }, 409);
     const claimed = await env.DB.prepare(`UPDATE website_enquiry_status_notifications
       SET delivery_status = 'pending', last_error = NULL, updated_at = ?
-      WHERE notification_id = ? AND delivery_status IN ('failed', 'pending_configuration')`)
+      WHERE notification_id = ? AND (delivery_status IN ('failed', 'pending_configuration') OR (delivery_status = 'pending' AND datetime(updated_at) < datetime('now', '-10 minutes')))`)
       .bind(new Date().toISOString(), notificationId).run();
     if (!claimed.meta.changes) return json({ success: false, error: 'Notification is not available for retry.' }, 409);
     const delivery = await sendLeadStatusEmail(env, row, {
