@@ -1,6 +1,7 @@
 import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
 import { calculateTechnicianProjectPricing } from '../shared/hynova-technician-pricing';
 import { isAllowedProjectWorkflowTransition } from '../shared/project-workflow';
+import { assessQuotationCommercials, HYNOVA_COST_MARKUP_BPS, HYNOVA_DEPOSIT_PERCENT } from '../shared/quotation-commercial-controls';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 interface D1Result<T = unknown> {
   results: T[];
@@ -436,6 +437,9 @@ const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): ArrayBuffer =
     `VAT (16%): KES ${Number(workflow.vat_kes || 0).toLocaleString('en-KE')}`,
     `TOTAL INCLUDING VAT: KES ${Number(workflow.grand_total_kes || 0).toLocaleString('en-KE')}`,
     '',
+    `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
+    `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
+    'Payment terms: 70% deposit on quotation acceptance; 30% balance on completion and sign-off.',
     'Validity: 14 days from approval.',
     'Final site conditions and any exclusions are subject to the approved written scope.',
     'This quotation is issued by HYNOVA Enterprises.'
@@ -835,7 +839,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const token = decodeURIComponent((publicQuoteMatch || publicCompletionMatch)![1]);
     const tokenHash = await sha256(token);
     const row = isQuote
-      ? await env.DB.prepare(`SELECT quote_ref, lead_ref, customer_name, customer_email, customer_phone, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>()
+      ? await env.DB.prepare(`SELECT quote_ref, lead_ref, customer_name, customer_email, customer_phone, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, deposit_required_kes, balance_due_kes, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>()
       : await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, project_scope, completion_notes, evidence_json, status, completion_token_expires_at FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
     const expiry = isQuote ? row?.quote_token_expires_at : row?.completion_token_expires_at;
     if (!row || !expiry || expiry < Date.now() || (isQuote && row.status !== 'QUOTE_APPROVED') || (!isQuote && row.status !== 'AWAITING_CUSTOMER_CONFIRMATION')) {
@@ -890,7 +894,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const tokenHash = await sha256(token);
     const quote = await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
     if (!quote || quote.status !== 'QUOTE_APPROVED' || quote.quote_token_expires_at < Date.now()) return new Response('This HYNOVA quotation link is invalid or expired.', { status: 404 });
-    const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA quotation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}pre{white-space:pre-wrap;font:inherit;line-height:1.5}.total{font-size:22px;font-weight:bold;border-top:1px solid #ddd;padding-top:14px}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Quotation ${escapeHtml(quote.quote_ref)}</h2><p>Hello ${escapeHtml(quote.customer_name)},</p><p><b>Service:</b> ${escapeHtml(quote.requested_service)}</p><h3>Approved scope</h3><pre>${escapeHtml(quote.project_scope)}</pre><p>Package / equipment and materials: KES ${Number(quote.hardware_subtotal_kes).toLocaleString('en-KE')}</p><p>Labour and installation: KES ${Number(quote.labour_kes).toLocaleString('en-KE')}</p><p>VAT (16%): KES ${Number(quote.vat_kes).toLocaleString('en-KE')}</p><p class="total">Total: KES ${Number(quote.grand_total_kes).toLocaleString('en-KE')}</p><p>This quotation is subject to the approved scope and site conditions.</p><button id="accept">Accept quotation</button><p id="result" role="status"></p></main><script>document.getElementById('accept').addEventListener('click',async()=>{const b=document.getElementById('accept'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/quotes/${encodeURIComponent(token)}/accept',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not accept quotation');r.textContent='Thank you. Your quotation has been accepted. HYNOVA will contact you about scheduling.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Accept quotation'}})</script></body></html>`;
+    const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA quotation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}pre{white-space:pre-wrap;font:inherit;line-height:1.5}.total{font-size:22px;font-weight:bold;border-top:1px solid #ddd;padding-top:14px}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Quotation ${escapeHtml(quote.quote_ref)}</h2><p>Hello ${escapeHtml(quote.customer_name)},</p><p><b>Service:</b> ${escapeHtml(quote.requested_service)}</p><h3>Approved scope</h3><pre>${escapeHtml(quote.project_scope)}</pre><p>Package / equipment and materials: KES ${Number(quote.hardware_subtotal_kes).toLocaleString('en-KE')}</p><p>Labour and installation: KES ${Number(quote.labour_kes).toLocaleString('en-KE')}</p><p>VAT (16%): KES ${Number(quote.vat_kes).toLocaleString('en-KE')}</p><p class="total">Total: KES ${Number(quote.grand_total_kes).toLocaleString('en-KE')}</p><p><b>70% deposit on acceptance:</b> KES ${Number(quote.deposit_required_kes || Math.round(Number(quote.grand_total_kes) * 0.70)).toLocaleString('en-KE')}</p><p><b>30% balance on completion/sign-off:</b> KES ${Number(quote.balance_due_kes || (Number(quote.grand_total_kes) - Math.round(Number(quote.grand_total_kes) * 0.70))).toLocaleString('en-KE')}</p><p>This quotation is subject to the approved scope and site conditions.</p><button id="accept">Accept quotation</button><p id="result" role="status"></p></main><script>document.getElementById('accept').addEventListener('click',async()=>{const b=document.getElementById('accept'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/quotes/${encodeURIComponent(token)}/accept',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not accept quotation');r.textContent='Thank you. Your quotation has been accepted. HYNOVA will contact you about scheduling.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Accept quotation'}})</script></body></html>`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   if (method === 'GET' && publicCompletionPageMatch) {
@@ -903,7 +907,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA completion confirmation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}li{margin:8px 0}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Completion confirmation — ${escapeHtml(completion.quote_ref)}</h2><p>Hello ${escapeHtml(completion.customer_name)},</p><p>Service: ${escapeHtml(completion.requested_service)}</p><h3>Technician completion notes</h3><p>${escapeHtml(completion.completion_notes)}</p><h3>Evidence supplied</h3><ul>${evidenceHtml}</ul><p>Please confirm only if the work has been completed to your satisfaction.</p><button id="confirm">Confirm completed work</button><p id="result" role="status"></p></main><script>document.getElementById('confirm').addEventListener('click',async()=>{const b=document.getElementById('confirm'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/completions/${encodeURIComponent(token)}/confirm',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not confirm completion');r.textContent='Thank you. HYNOVA has recorded your confirmation.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Confirm completed work'}})</script></body></html>`;
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
-  const workflowIdMatch = path.match(new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf))?$"));
+  const workflowIdMatch = path.match(new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf|commercial|commercial-approve))?$"));
   if (method === 'GET' && path === '/api/operations/project-workflows') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -944,7 +948,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await env.DB.prepare(`INSERT INTO project_workflows (workflow_id,lead_ref,quote_ref,organization_id,customer_name,customer_phone,customer_email,requested_service,customer_request,county,town,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,quote_token_hash,quote_token_expires_at,created_by,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'QUOTE_DRAFT',?,?,?,?,?)`)
       .bind(workflowId,leadRef,quoteRef,orgId,lead.customer_name,lead.customer_phone,lead.customer_email,lead.requested_service,lead.customer_request,lead.county,lead.town,scope,hardware,labour,vat,total,await sha256(token),tokenExpiry,auth.user.user_id,now,now).run();
-    const quoteRecord = { quoteRef, purchaserName: lead.customer_name, quoteDate: now.slice(0,10), salesRep: auth.user.display_name || auth.user.email || 'HYNOVA', projectScope: scope, validity: '14 Days', terms: 'Final scope is subject to site conditions and written approval.', hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Draft' };
+    const quoteRecord = { quoteRef, purchaserName: lead.customer_name, quoteDate: now.slice(0,10), salesRep: auth.user.display_name || auth.user.email || 'HYNOVA', projectScope: scope, validity: '14 Days', terms: '70% deposit on quotation acceptance; 30% balance on completion and sign-off. Final scope is subject to site conditions and written approval.', hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Draft' };
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO quotes (quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,created_at,raw_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(quoteRef,tenantId,orgId,auth.user.user_id,lead.customer_name,scope,hardware,labour,vat,total,'Draft',now,JSON.stringify(quoteRecord)),
@@ -957,6 +961,67 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .bind(now,leadRef,orgId).run();
     return json({success:true,workflow:{workflowId,leadRef,quoteRef,status:'QUOTE_DRAFT',hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,grandTotalKes:total}},201);
   }
+
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'commercial') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
+    const row = await env.DB.prepare('SELECT workflow_id, quote_ref, bom_json, direct_cost_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
+      .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    if (!row) return json({success:false,error:'Project workflow not found.'},404);
+    return json({success:true,commercial:{...row,bom:JSON.parse(row.bom_json || '{}')}});
+  }
+
+  if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'You are not authorized to assess quotation costs.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
+    const directCostKes = Number(body.directCostKes), upfrontCostKes = Number(body.upfrontCostKes);
+    const bom = body.bom && typeof body.bom === 'object' ? body.bom : null;
+    if (!bom || !Number.isSafeInteger(directCostKes) || directCostKes < 0 || !Number.isSafeInteger(upfrontCostKes) || upfrontCostKes < 0) return json({success:false,error:'Provide a complete BOM assessment, total direct cost and verified upfront cash requirement.'},400);
+    let assessment;
+    try {
+      assessment = assessQuotationCommercials({sellingSubtotalKes:Number(workflow.hardware_subtotal_kes)+Number(workflow.labour_kes),directCostKes,upfrontCostKes,bom});
+    } catch (error) {
+      return json({success:false,error:error instanceof Error ? error.message : 'Commercial assessment is invalid.'},400);
+    }
+    const reasons = [...assessment.approvalReasons];
+    if (assessment.bomCostKes > directCostKes) reasons.push('BOM material cost exceeds the declared total direct cost. Reconcile the full cost model.');
+    const bomValid = assessment.bomValid && assessment.bomCostKes <= directCostKes;
+    const approvalRequired = reasons.length > 0;
+    const now = new Date().toISOString();
+    await env.DB.prepare('UPDATE project_workflows SET bom_json=?, direct_cost_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=NULL, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
+      .bind(JSON.stringify(bom),directCostKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,HYNOVA_COST_MARKUP_BPS,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,now,now,id).run();
+    await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_ASSESSED\',?,?,?)')
+      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons}),now).run();
+    return json({success:true,commercial:{bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons}});
+  }
+
+  if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial-approve') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management may approve a commercial exception.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const workflow = await env.DB.prepare('SELECT status, bom_valid, management_approval_required FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive management approval.'},409);
+    if (!workflow.bom_valid) return json({success:false,error:'Management cannot bypass BOM completeness. Complete and validate the BOM first.'},409);
+    if (!workflow.management_approval_required) return json({success:false,error:'This quotation does not require a commercial exception approval.'},409);
+    if (reason.length < 12 || reason.length > 1000) return json({success:false,error:'Enter a specific management approval reason (12–1,000 characters).'},400);
+    const now = new Date().toISOString();
+    await env.DB.prepare('UPDATE project_workflows SET management_approved_by=?, management_approved_at=?, management_approval_reason=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
+      .bind(auth.user.user_id,now,reason,now,id).run();
+    await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_EXCEPTION_APPROVED\',?,?,?)')
+      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({reason}),now).run();
+    return json({success:true,status:'MANAGEMENT_APPROVED'});
+  }
+
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -977,6 +1042,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
     if (action === 'approve') {
+      if (!workflow.commercial_assessed_at || !workflow.bom_valid) return json({success:false,error:'Complete and validate the full BOM and commercial assessment before quote approval.'},409);
+      if (workflow.management_approval_required && !workflow.management_approved_by) return json({success:false,error:'Management approval is required for the contribution or deposit exception before this quotation can be issued.'},409);
       if (!isAllowedProjectWorkflowTransition(workflow.status, 'QUOTE_APPROVED')) return json({success:false,error:'Only a draft quotation can be approved.'},409);
       const quoteToken = randomHex(32), quoteTokenHash = await sha256(quoteToken), quoteExpiry = Date.now()+14*24*60*60*1000;
       await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_token_hash=?,quote_token_expires_at=?,quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND status='QUOTE_DRAFT'")
