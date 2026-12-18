@@ -1027,7 +1027,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if(!requestRow||requestRow.status!=='PENDING_APPROVAL')return json({success:false,error:'Procurement request is not awaiting approval.'},409);
     const approval=await env.DB.prepare('SELECT decision FROM project_procurement_approvals WHERE organization_id=? AND procurement_request_id=? AND approval_type=?').bind(orgId,id,type).first<any>();
     if(!approval||approval.decision!=='PENDING')return json({success:false,error:'This approval has already been decided.'},409);
-    const evidence=body.evidence&&typeof body.evidence==='object'&&!Array.isArray(body.evidence)?body.evidence:{};
+    const evidence:any=body.evidence&&typeof body.evidence==='object'&&!Array.isArray(body.evidence)?body.evidence:{};
     if(type==='FUNDING'&&decision==='APPROVED'&&Number(evidence.verifiedCustomerDepositKes||0)>0&&typeof evidence.paymentEvidenceReference!=='string')return json({success:false,error:'A positive deposit amount requires a payment evidence reference; it still does not authorize purchasing by itself.'},400);
     const now=new Date().toISOString();
     await env.DB.prepare('UPDATE project_procurement_approvals SET decision=?,reason=?,evidence_json=?,decided_by=?,decided_at=? WHERE organization_id=? AND procurement_request_id=? AND approval_type=? AND decision=\'PENDING\'')
