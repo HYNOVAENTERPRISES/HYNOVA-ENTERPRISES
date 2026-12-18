@@ -83,6 +83,8 @@ The transaction is successful only if every stage above is completed against the
 
 ## 6. Quotation commercial safeguards (Preview only)
 
+Before validating material BOM lines, use the management-only “Sync product cost catalogue to D1” action in the Project Workflow board to import the current administrator-maintained product cost database. The D1 API checks that each BOM SKU exists and is active. For `approved_catalogue`, the item name, category, supplier, unit cost and verification date must match D1. For `supplier_quote`, a current supplier quote reference is required. Catalogue entries older than 30 days are stale and cannot pass approved-catalogue validation.
+
 After deploying the matching quotation-commercial-controls code, apply `migrations/0012_quotation_commercial_controls.sql` to Preview only. Confirm the new `project_workflows` columns exist before creating a new quote.
 
 For every draft quotation:
