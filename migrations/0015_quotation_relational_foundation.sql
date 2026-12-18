@@ -3,7 +3,7 @@
 -- Additive Preview-first migration. Does not alter legacy quotes or existing workflow rows.
 
 CREATE TABLE IF NOT EXISTS hynova_product_catalogue (
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   sku TEXT NOT NULL,
   product_name TEXT NOT NULL,
   category TEXT NOT NULL,
@@ -23,7 +23,7 @@ CREATE INDEX IF NOT EXISTS idx_hynova_product_catalogue_active
 
 CREATE TABLE IF NOT EXISTS hynova_suppliers (
   supplier_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   supplier_name TEXT NOT NULL,
   contact_name TEXT,
   email TEXT,
@@ -71,7 +71,7 @@ CREATE INDEX IF NOT EXISTS idx_supplier_cost_history_verified
 -- price changes cannot silently rewrite a previously prepared customer quotation.
 CREATE TABLE IF NOT EXISTS project_quote_bom_lines (
   bom_line_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   workflow_id TEXT NOT NULL REFERENCES project_workflows(workflow_id) ON DELETE CASCADE,
   version_id TEXT NOT NULL REFERENCES project_quote_versions(version_id) ON DELETE CASCADE,
   line_number INTEGER NOT NULL CHECK (line_number > 0),
@@ -106,7 +106,7 @@ CREATE INDEX IF NOT EXISTS idx_quote_bom_sku
 -- Structured internal costing snapshot for each version; never customer-facing.
 CREATE TABLE IF NOT EXISTS project_quote_cost_summaries (
   cost_summary_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   workflow_id TEXT NOT NULL REFERENCES project_workflows(workflow_id) ON DELETE CASCADE,
   version_id TEXT NOT NULL UNIQUE REFERENCES project_quote_versions(version_id) ON DELETE CASCADE,
   equipment_cost_kes INTEGER NOT NULL DEFAULT 0 CHECK (equipment_cost_kes >= 0),
@@ -142,7 +142,7 @@ CREATE INDEX IF NOT EXISTS idx_quote_cost_summary_workflow
 -- Append-only approval decisions, scoped to an exact quotation version.
 CREATE TABLE IF NOT EXISTS project_quote_approval_records (
   approval_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   workflow_id TEXT NOT NULL REFERENCES project_workflows(workflow_id) ON DELETE CASCADE,
   version_id TEXT NOT NULL REFERENCES project_quote_versions(version_id) ON DELETE CASCADE,
   decision TEXT NOT NULL CHECK (decision IN ('PENDING','APPROVED','REJECTED','CHANGES_REQUESTED')),
@@ -166,7 +166,7 @@ CREATE INDEX IF NOT EXISTS idx_quote_approval_version
 -- are indicative/customer prices, not supplier acquisition costs.
 CREATE TABLE IF NOT EXISTS hynova_package_catalog (
   package_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   package_code TEXT NOT NULL,
   package_name TEXT NOT NULL,
   category TEXT NOT NULL,
@@ -208,7 +208,7 @@ CREATE INDEX IF NOT EXISTS idx_hynova_package_components
 -- Audit events for catalogue, supplier pricing and package changes.
 CREATE TABLE IF NOT EXISTS hynova_commercial_catalog_events (
   event_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   entity_type TEXT NOT NULL CHECK (entity_type IN ('PRODUCT','SUPPLIER','SUPPLIER_COST','PACKAGE','PACKAGE_COMPONENT')),
   entity_ref TEXT NOT NULL,
   action TEXT NOT NULL CHECK (action IN ('CREATE','UPDATE','DEACTIVATE','PRICE_VERIFIED','IMPORT')),
