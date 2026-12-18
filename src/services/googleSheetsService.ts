@@ -960,7 +960,7 @@ class GoogleSheetsOpsStore {
       salesRep: 'HYNOVA AI Operations Desk',
       projectScope: data.projectScope,
       validity: '30 Days',
-      terms: data.terms || 'Milestone Escrow: 40% Mobilization, 40% Delivery, 20% Signoff',
+      terms: data.terms || '70% deposit on quotation acceptance, 30% balance on completion and sign-off',
       hardwareSubtotalKES: data.hardwareSubtotalKES,
       labourKES: data.labourKES,
       vatKES: vat,
