@@ -1555,6 +1555,48 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       } : null
     });
   }
+
+  const leadStatusRetryMatch = path.match(/^\\/api\\/operations\\/leads\\/([^/]+)\\/status-notifications\\/([^/]+)\\/retry$/);
+  if (method === 'POST' && leadStatusRetryMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (!auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const leadRef = decodeURIComponent(leadStatusRetryMatch[1]);
+    const notificationId = decodeURIComponent(leadStatusRetryMatch[2]);
+    const row = await env.DB.prepare(`SELECT n.notification_id, n.lead_ref, n.previous_status, n.new_status,
+        n.idempotency_key, n.recipient_email, n.subject, n.delivery_status, n.attempts, n.last_error,
+        n.triggered_at, n.sent_at, l.customer_name, l.customer_phone, l.customer_email,
+        l.requested_service, l.customer_request, l.county, l.town, l.follow_up_status
+      FROM website_enquiry_status_notifications n
+      JOIN lead_enquiries l ON l.lead_ref = n.lead_ref
+      WHERE n.notification_id = ? AND n.lead_ref = ? AND l.organization_id = ?`)
+      .bind(notificationId, leadRef, env.PLATFORM_ORGANIZATION_ID || auth.tenantId || null)
+      .first<LeadStatusNotificationRow & LeadStatusRow>();
+    if (!row) return json({ success: false, error: 'Status notification not found.' }, 404);
+    if (row.delivery_status === 'sent') return json({ success: true, status: 'sent', alreadySent: true });
+    if (row.delivery_status === 'pending') return json({ success: false, status: 'pending', error: 'This notification is already being processed.' }, 409);
+    const claimed = await env.DB.prepare(`UPDATE website_enquiry_status_notifications
+      SET delivery_status = 'pending', last_error = NULL, updated_at = ?
+      WHERE notification_id = ? AND delivery_status IN ('failed', 'pending_configuration')`)
+      .bind(new Date().toISOString(), notificationId).run();
+    if (!claimed.meta.changes) return json({ success: false, error: 'Notification is not available for retry.' }, 409);
+    const delivery = await sendLeadStatusEmail(env, row, {
+      notification_id: row.notification_id, previous_status: row.previous_status,
+      new_status: row.new_status, recipient_email: row.recipient_email,
+      subject: row.subject, triggered_at: row.triggered_at
+    });
+    const sentAt = delivery.status === 'sent' ? new Date().toISOString() : null;
+    await env.DB.prepare(`UPDATE website_enquiry_status_notifications
+      SET delivery_status = ?, attempts = CASE WHEN ? = 'pending_configuration' THEN attempts ELSE attempts + 1 END,
+          last_error = ?, sent_at = ?, updated_at = ?
+      WHERE notification_id = ?`)
+      .bind(delivery.status, delivery.status, delivery.error, sentAt, new Date().toISOString(), notificationId).run();
+    return json({ success: delivery.status === 'sent', status: delivery.status, error: delivery.error });
+  }
+
   const leadNotifyMatch = path.match(/^\/api\/operations\/leads\/([^/]+)\/notify$/);
   if (method === 'POST' && leadNotifyMatch) {
     const auth = await requireAuth(request, env);
