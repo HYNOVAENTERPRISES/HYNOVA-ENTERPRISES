@@ -55,7 +55,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   selectedCounty,
   onLeadCaptured,
 }) => {
-  const [budgetKES, setBudgetKES] = useState<number>(100000);
+  const [budgetKES, setBudgetKES] = useState<number>(0);
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [county, setCounty] = useState<string>(selectedCounty || 'Nairobi County');
   const [propertyType, setPropertyType] = useState<string>('Residential Villa / Compound');
@@ -139,10 +139,6 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
     }
     if (goals.trim().length < 8) {
       setBudgetError('Describe what you need in at least 8 characters so HYNOVA can assess the request accurately.');
-      return;
-    }
-    if (budgetKES < 5000) {
-      setBudgetError('The minimum permitted AI project budget is KES 5,000. Please enter a project budget of at least KES 5,000.');
       return;
     }
     setBudgetError(null);
@@ -331,22 +327,22 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 <div className="flex items-center justify-between">
                   <label htmlFor="budget-input" className="text-xs font-extrabold uppercase tracking-wider text-[#5C4D50] flex items-center gap-1.5">
                     <Coins className="w-3.5 h-3.5 text-[#C01E25]" />
-                    <span>Customer Budget Ceiling</span>
+                    <span>Optional Project Budget</span>
                   </label>
                   <div className="flex items-center gap-1">
                     <span className="text-xs font-extrabold text-[#5C4D50]">KES</span>
                     <input
                       id="budget-input"
                       type="number"
-                      min="5000"
+                      min="0"
                       max="25000000"
                       step="1000"
                       value={budgetKES || ''}
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         setBudgetKES(val);
-                        if (val < 5000) {
-                          setBudgetError('The minimum permitted AI project budget is KES 5,000. Please enter a project budget of at least KES 5,000.');
+                        if (val < 0) {
+                          setBudgetError('Budget cannot be negative.');
                         } else {
                           setBudgetError(null);
                         }
@@ -376,7 +372,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 />
 
                 <div className="flex justify-between text-[10px] text-[#8F7B7F] font-semibold font-mono">
-                  <span>KES 5,000 (Min)</span>
+                  <span>Optional — not sure yet</span>
                   <span>KES 250,000</span>
                   <span>KES 500,000+</span>
                 </div>
