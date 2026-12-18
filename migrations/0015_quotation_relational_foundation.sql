@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS project_quote_bom_lines (
   line_type TEXT NOT NULL CHECK (line_type IN (
     'PRODUCT','INSTALLATION_MATERIAL','LABOUR','LOGISTICS','QUALITY_ASSURANCE','WARRANTY','OTHER'
   )),
+  CHECK (line_type <> 'PRODUCT' OR sku IS NOT NULL),
   sku TEXT,
   supplier_id TEXT,
   supplier_cost_id TEXT REFERENCES hynova_supplier_product_cost_history(supplier_cost_id),
@@ -154,8 +155,7 @@ CREATE TABLE IF NOT EXISTS project_quote_approval_records (
   requested_by TEXT REFERENCES users(user_id),
   decided_by TEXT REFERENCES users(user_id),
   requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  decided_at TEXT,
-  UNIQUE (version_id, approval_id)
+  decided_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_quote_approval_pending
   ON project_quote_approval_records(organization_id, decision, requested_at DESC);
@@ -182,12 +182,13 @@ CREATE TABLE IF NOT EXISTS hynova_package_catalog (
   source_document TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE (organization_id, package_code)
+  UNIQUE (organization_id, package_code),
+  UNIQUE (organization_id, package_id)
 );
 CREATE TABLE IF NOT EXISTS hynova_package_components (
   component_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
-  package_id TEXT NOT NULL REFERENCES hynova_package_catalog(package_id) ON DELETE CASCADE,
+  package_id TEXT NOT NULL,
   component_type TEXT NOT NULL CHECK (component_type IN (
     'PRODUCT','INSTALLATION_MATERIAL','LABOUR','LOGISTICS','SERVICE','OPTIONAL'
   )),
@@ -198,7 +199,9 @@ CREATE TABLE IF NOT EXISTS hynova_package_components (
   is_required INTEGER NOT NULL DEFAULT 1 CHECK (is_required IN (0,1)),
   configuration_json TEXT NOT NULL DEFAULT '{}',
   FOREIGN KEY (organization_id, sku)
-    REFERENCES hynova_product_catalogue(organization_id, sku)
+    REFERENCES hynova_product_catalogue(organization_id, sku),
+  FOREIGN KEY (organization_id, package_id)
+    REFERENCES hynova_package_catalog(organization_id, package_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_hynova_packages_active
   ON hynova_package_catalog(organization_id, is_active, category);
