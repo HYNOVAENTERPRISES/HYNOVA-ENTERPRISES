@@ -27,7 +27,7 @@ export const PLOT_PRESETS = [
 export const INTERNAL_TRADE_COST_BASELINES = {
   electrician:2000, solarInstaller:3000, networkTechnician:2200
 } as const;
-export const HYNOVA_MODELLING_MARGIN = 0.26;
+export const HYNOVA_MODELLING_MARGIN = 0.25;
 export const INTERNAL_LABOUR_RATES = {
   cctvPerCamera:1000, solarPerSystem:15000, networkPerDrop:1500,
   biometricPerDoor:4500, intercomPerStation:3500, electricFencePer100m:8000,
