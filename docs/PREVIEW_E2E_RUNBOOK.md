@@ -9,7 +9,9 @@
 
 ## 1. Deploy the correct commit to Preview
 
-Deploy branch `feature/customer-journey-rebuild`, commit `36965377a737b95ea7e9aa25a4a4c5faa87b8a27` (CI run #166 passed all 12 checks). If the branch advances, use the newer commit only after its own CI run passes.
+Deploy the latest head of branch `feature/customer-journey-rebuild` only after the CI run for that exact commit passes. Record the deployed commit SHA and confirm it matches the branch head. A successful earlier CI run does not validate a later commit.
+
+Before testing authentication and checkout, verify the Preview environment has the six public `VITE_FIREBASE_*` client configuration values for the dedicated `hynova-preview-project`, server-side `FIREBASE_PROJECT_ID` set to that same project, the Preview administrator UID in `PLATFORM_ADMIN_UIDS`, and a genuine Paystack **test-mode** secret in `PAYSTACK_SECRET_KEY`. Confirm the Preview hostname is listed under Firebase Authentication authorized domains. Treat encrypted secret values as write-only: verify them through controlled Preview runtime tests, never by printing or exposing them. Preserve all existing variables when changing environment configuration.
 
 After deployment, record the Pages deployment ID, URL, commit SHA, and the Preview D1 binding target. Confirm that the binding named `DB` points to `hynova-enterprises-preview`, not Production.
 
