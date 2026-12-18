@@ -29,6 +29,10 @@ interface Env {
   RESEND_API_KEY?: string;
   BUSINESS_NOTIFICATION_EMAIL?: string;
   RESEND_FROM_EMAIL?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  IDENTITY_HASH_KEY?: string;
+  TECHNICIAN_APPLICATION_GLOBAL_DAILY_LIMIT?: string;
 }
 interface UserRow {
   user_id: string;
@@ -102,6 +106,34 @@ const timingSafeEqual = (left: string, right: string): boolean => {
     difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
   }
   return difference === 0;
+};
+
+const hmacSha256 = async (secret: string, value: string): Promise<string> => {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+const verifyTurnstile = async (token: string, secret: string, ip: string): Promise<boolean> => {
+  if (!token || !secret) return false;
+  try {
+    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret, response: token, remoteip: ip }),
+    });
+    const result = await response.json() as { success?: boolean; action?: string };
+    return response.ok && result.success === true;
+  } catch { return false; }
+};
+const incrementApplicationLimit = async (env: Env, bucket: string, nowMs: number, windowMs: number): Promise<number> => {
+  await env.DB.prepare(`INSERT INTO technician_application_rate_limits (bucket_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?) ON CONFLICT(bucket_key) DO UPDATE SET
+    request_count = CASE WHEN window_started_at <= ? THEN 1 ELSE request_count + 1 END,
+    window_started_at = CASE WHEN window_started_at <= ? THEN excluded.window_started_at ELSE window_started_at END,
+    updated_at = excluded.updated_at`)
+    .bind(bucket, nowMs, nowMs, nowMs - windowMs, nowMs - windowMs).run();
+  const row = await env.DB.prepare('SELECT request_count FROM technician_application_rate_limits WHERE bucket_key = ?')
+    .bind(bucket).first<{ request_count: number }>();
+  return row?.request_count || 0;
 };
 const parseBody = async (request: Request): Promise<Record<string, unknown>> => {
   try {
@@ -995,6 +1027,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({success:true,technician},201);
   }
 
+  if (method === 'GET' && path === '/api/public/technician-application-config') {
+    return json({ success: true, turnstileSiteKey: env.TURNSTILE_SITE_KEY || '' });
+  }
   if (method === 'POST' && path === '/api/technician-applications') {
     const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
     if (honeypot) return json({ success: true, applicationRef: 'received' });
@@ -1014,6 +1049,28 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       || body.privacyConsent !== true || body.termsAccepted !== true) {
       return json({ success: false, error: 'Complete the required fields, select at least one skill, and accept the privacy and professional commitments.' }, 400);
     }
+    const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    if (!await verifyTurnstile(turnstileToken, env.TURNSTILE_SECRET_KEY || '', ip)) {
+      return json({ success: false, error: 'Security verification failed. Please complete the security check and try again.' }, 400);
+    }
+    const idType = body.idType === 'PASSPORT' ? 'PASSPORT' : body.idType === 'NATIONAL_ID' ? 'NATIONAL_ID' : '';
+    const idCountry = typeof body.idCountry === 'string' ? body.idCountry.trim().toUpperCase() : '';
+    const rawIdentity = typeof body.identityNumber === 'string' ? body.identityNumber.trim().toUpperCase().replace(/[\\s-]/g, '') : '';
+    if (!env.IDENTITY_HASH_KEY || !idType || !idCountry || idCountry.length !== 2
+      || (idCountry === 'KE' && idType !== 'NATIONAL_ID') || (idCountry !== 'KE' && idType !== 'PASSPORT')
+      || (idType === 'NATIONAL_ID' && !/^\\d{7,9}$/.test(rawIdentity))
+      || (idType === 'PASSPORT' && !/^[A-Z0-9]{6,12}$/.test(rawIdentity))) {
+      return json({ success: false, error: 'Enter a valid identity document type, issuing country and document number.' }, 400);
+    }
+    const identityHash = await hmacSha256(env.IDENTITY_HASH_KEY, `hynova-technician-identity:v1:${idCountry}:${idType}:${rawIdentity}`);
+    const identityLast4 = rawIdentity.slice(-4);
+    const emailNormalized = email.trim().toLowerCase();
+    const duplicateEmail = await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE email_normalized = ? LIMIT 1')
+      .bind(emailNormalized).first<{ application_ref: string }>();
+    if (duplicateEmail) return json({ success: false, error: 'An application already exists for this email address. Use the amendment or support process with your existing application reference.' }, 409);
+    const duplicateIdentity = await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE id_hash = ? LIMIT 1')
+      .bind(identityHash).first<{ application_ref: string }>();
     const submissionKey = typeof body.submissionKey === 'string' ? body.submissionKey.trim() : '';
     if (!/^[A-Za-z0-9_-]{8,100}$/.test(submissionKey)) {
       return json({ success: false, error: 'Your application session has expired. Please refresh the form and try again.' }, 400);
@@ -1031,17 +1088,21 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         alreadySubmitted: true,
       }, 200);
     }
-    const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
-    const ipHash = await sha256(`hynova-technician-application:${ip}`);
-    const nowMs = Date.now(), windowStart = nowMs - 60 * 60 * 1000;
-    await env.DB.prepare(`INSERT INTO public_lead_rate_limits (ip_hash, window_started_at, request_count)
-      VALUES (?, ?, 1) ON CONFLICT(ip_hash) DO UPDATE SET
-      request_count = CASE WHEN window_started_at <= ? THEN 1 ELSE request_count + 1 END,
-      window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END`)
-      .bind(ipHash, nowMs, windowStart, windowStart, nowMs).run();
-    const rate = await env.DB.prepare('SELECT request_count FROM public_lead_rate_limits WHERE ip_hash = ?')
-      .bind(ipHash).first<{request_count:number}>();
-    if ((rate?.request_count || 0) > 3) return json({ success: false, error: 'Application limit reached. Please try again later.' }, 429);
+    const nowMs = Date.now();
+    const ipHash = await sha256(`hynova-technician-application-ip:${ip}`);
+    const emailHash = await sha256(`hynova-technician-application-email:${emailNormalized}`);
+    const phoneHash = await sha256(`hynova-technician-application-phone:${phone.replace(/[\\s-]/g, '')}`);
+    const globalDailyLimit = Math.max(50, Math.min(5000, Number(env.TECHNICIAN_APPLICATION_GLOBAL_DAILY_LIMIT || 500)));
+    const limits = await Promise.all([
+      incrementApplicationLimit(env, `ip-hour:${ipHash}`, nowMs, 60 * 60 * 1000),
+      incrementApplicationLimit(env, `ip-day:${ipHash}`, nowMs, 24 * 60 * 60 * 1000),
+      incrementApplicationLimit(env, `email-hour:${emailHash}`, nowMs, 60 * 60 * 1000),
+      incrementApplicationLimit(env, `phone-hour:${phoneHash}`, nowMs, 60 * 60 * 1000),
+      incrementApplicationLimit(env, 'global-day:technician-applications', nowMs, 24 * 60 * 60 * 1000),
+    ]);
+    if (limits[0] > 10 || limits[1] > 30 || limits[2] > 3 || limits[3] > 3 || limits[4] > globalDailyLimit) {
+      return json({ success: false, error: 'Application limit reached. Please try again later.' }, 429);
+    }
     const now = new Date().toISOString();
     const applicationId = `hna_${randomHex(16)}`;
     const applicationRef = `HYN-TECH-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
@@ -1070,12 +1131,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     };
     try {
       await env.DB.prepare(`INSERT INTO technician_applications
-        (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at, notification_status, notification_error, submission_key)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?, 'pending_configuration', ?, ?)`)
+        (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at, notification_status, notification_error, submission_key, email_normalized, id_type, id_hash, id_last4, id_country, identity_review_status, duplicate_of_application_ref)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?, 'pending_configuration', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(applicationId, applicationRef, fullName, phone, email, county, town, JSON.stringify(specialties),
           JSON.stringify(safe), now, now,
           (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) ? 'Email notification provider is not configured.' : null,
-          submissionKey).run();
+          submissionKey, emailNormalized, idType, identityHash, identityLast4, idCountry,
+          duplicateIdentity ? 'DUPLICATE_PENDING_REVIEW' : 'NOT_REQUIRED', duplicateIdentity?.application_ref || null).run();
     } catch (insertError) {
       const racedSubmission = await env.DB.prepare(`SELECT application_ref, status, notification_status, business_email_status, customer_email_status
         FROM technician_applications WHERE submission_key = ?`).bind(submissionKey).first<any>();
