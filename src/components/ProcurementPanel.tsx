@@ -3,7 +3,8 @@ import React,{useCallback,useEffect,useState} from 'react';
 type Approval={approval_type:string;decision:string;reason:string;evidence?:Record<string,unknown>};
 type PurchaseOrder={purchase_order_id:string;po_number:string;status:string;supplier_id:string;subtotal_kes:number;vat_kes:number;total_kes:number;lines:Array<{po_line_id:string;sku:string;description:string;quantity_ordered:number;unit_of_measure:string;unit_cost_kes:number;line_total_kes:number}>};
 type ProcurementRequest={procurement_request_id:string;request_ref:string;status:string;required_by:string|null;delivery_mode:string;estimated_upfront_cost_kes:number;approvals:Approval[]};
-type Supplier={supplier_id:string;supplier_name:string;location:string|null};\ntype Candidate={candidate_id:string;supplier_name:string;source_type:string;status:string;evidence_reference:string|null};
+type Supplier={supplier_id:string;supplier_name:string;location:string|null};
+type Candidate={candidate_id:string;supplier_name:string;source_type:string;status:string;evidence_reference:string|null};
 type Material={receipt_line_id:string;sku:string;description:string;quantity_available:number};
 
 async function api(path:string,method='GET',body?:unknown){
@@ -22,6 +23,7 @@ export const ProcurementPanel:React.FC<{workflowId:string;status:string}>=(props
    const [req,sup,cand,stock]=await Promise.all([
     api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/procurement-requests'),
     api('/api/operations/suppliers'),
+    api('/api/operations/supplier-candidates'),
     api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/material-inventory')
    ]);
    setRequests(req.requests||[]);setSuppliers(sup.suppliers||[]);setCandidates(cand.candidates||[]);setMaterials(stock.materials||[]);
