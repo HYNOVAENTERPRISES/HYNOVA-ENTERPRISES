@@ -1,6 +1,25 @@
--- HYNOVA quotation data foundation: normalized supplier costs, versioned BOM,
--- approval ledger, cost summary and reusable package catalogue.
+-- HYNOVA quotation data foundation: distinct product identity, supplier costs,
+-- version-scoped BOM, approval ledger, cost summary and reusable package catalogue.
 -- Additive Preview-first migration. Does not alter legacy quotes or existing workflow rows.
+
+CREATE TABLE IF NOT EXISTS hynova_product_catalogue (
+  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  sku TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  unit_of_measure TEXT NOT NULL,
+  description TEXT,
+  published_price_ex_vat_kes INTEGER CHECK (published_price_ex_vat_kes IS NULL OR published_price_ex_vat_kes >= 0),
+  published_vat_kes INTEGER CHECK (published_vat_kes IS NULL OR published_vat_kes >= 0),
+  published_price_incl_vat_kes INTEGER CHECK (published_price_incl_vat_kes IS NULL OR published_price_incl_vat_kes >= 0),
+  published_price_source TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (organization_id, sku)
+);
+CREATE INDEX IF NOT EXISTS idx_hynova_product_catalogue_active
+  ON hynova_product_catalogue(organization_id, is_active, category);
 
 CREATE TABLE IF NOT EXISTS hynova_suppliers (
   supplier_id TEXT PRIMARY KEY,
@@ -20,8 +39,8 @@ CREATE TABLE IF NOT EXISTS hynova_suppliers (
 CREATE INDEX IF NOT EXISTS idx_hynova_suppliers_active
   ON hynova_suppliers(organization_id, is_active, supplier_name);
 
--- The existing hynova_product_cost_catalog remains the canonical product identity
--- catalogue. This table stores each supplier's dated acquisition-cost observation.
+-- Supplier-specific acquisition costs are separate from published customer prices.
+-- Each row is a dated supplier cost observation, not a product identity record.
 CREATE TABLE IF NOT EXISTS hynova_supplier_product_cost_history (
   supplier_cost_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
@@ -39,7 +58,7 @@ CREATE TABLE IF NOT EXISTS hynova_supplier_product_cost_history (
   notes TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (organization_id, sku)
-    REFERENCES hynova_product_cost_catalog(organization_id, sku),
+    REFERENCES hynova_product_catalogue(organization_id, sku),
   FOREIGN KEY (organization_id, supplier_id)
     REFERENCES hynova_suppliers(organization_id, supplier_id)
 );
