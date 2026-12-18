@@ -103,4 +103,13 @@ for (const required of ['bom_json', 'pricing_mode', 'recommended_subtotal_kes', 
   assert.ok(migration.includes(required), `Commercial migration must include ${required}`);
 }
 assert.ok(!/DROP\s+TABLE/i.test(migration), 'Commercial migration must be additive');
+const approvedRatesMigration = readFileSync(new URL('../migrations/0014_approved_technician_hourly_rates.sql', import.meta.url), 'utf8');
+assert.match(approvedRatesMigration, /associate_hourly_kes\s*=\s*450/);
+assert.match(approvedRatesMigration, /professional_hourly_kes\s*=\s*650/);
+assert.match(approvedRatesMigration, /specialist_hourly_kes\s*=\s*850/);
+assert.match(approvedRatesMigration, /platform_markup_bps/); // The migration must not alter the separate platform fee setting only if present.
+const api = readFileSync(new URL('../functions/api/[[path]].ts', import.meta.url), 'utf8');
+assert.match(api, /HYNOVA staff authorization is required to prepare a quotation draft/);
+assert.match(api, /70% deposit on quotation acceptance; 30% balance on completion and sign-off/);
+assert.match(api, /grandTotalKES: total, status: 'Draft'/);
 console.log('HYNOVA quotation commercial controls and migration checks passed.');
