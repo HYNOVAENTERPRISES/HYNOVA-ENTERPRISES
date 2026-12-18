@@ -17,16 +17,17 @@ const ask=(label:string,initial='')=>window.prompt(label,initial)?.trim()||'';
 
 export const ProcurementPanel:React.FC<{workflowId:string;status:string}>=(props)=>{
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- const [requests,setRequests]=useState<ProcurementRequest[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[orders,setOrders]=useState<Record<string,PurchaseOrder[]>>({}),[materials,setMaterials]=useState<Material[]>([]);
+ const [requests,setRequests]=useState<ProcurementRequest[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[orders,setOrders]=useState<Record<string,PurchaseOrder[]>>({}),[materials,setMaterials]=useState<Material[]>([]),[reconciliation,setReconciliation]=useState<any>(null);
  const load=useCallback(async()=>{
   try{
-   const [req,sup,cand,stock]=await Promise.all([
+   const [req,sup,cand,stock,recon]=await Promise.all([
     api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/procurement-requests'),
     api('/api/operations/suppliers'),
     api('/api/operations/supplier-candidates'),
-    api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/material-inventory')
+    api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/material-inventory'),
+    api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/reconcile')
    ]);
-   setRequests(req.requests||[]);setSuppliers(sup.suppliers||[]);setCandidates(cand.candidates||[]);setMaterials(stock.materials||[]);
+   setRequests(req.requests||[]);setSuppliers(sup.suppliers||[]);setCandidates(cand.candidates||[]);setMaterials(stock.materials||[]);setReconciliation(recon.reconciliation||null);
    const poEntries=await Promise.all((req.requests||[]).map(async(r:ProcurementRequest)=>[r.procurement_request_id,(await api('/api/operations/procurement-requests/'+encodeURIComponent(r.procurement_request_id)+'/purchase-orders')).purchaseOrders||[]] as const));
    setOrders(Object.fromEntries(poEntries));
   }catch(e){setError(e instanceof Error?e.message:'Could not load procurement records.');}
@@ -86,6 +87,28 @@ export const ProcurementPanel:React.FC<{workflowId:string;status:string}>=(props
   const notes=ask('Discrepancy notes, if any');const evidence=ask('Delivery photo/document evidence reference, if available');
   await api('/api/operations/purchase-orders/'+encodeURIComponent(po.purchase_order_id)+'/goods-receipts','POST',{receiptRef,lines,discrepancyNotes:notes,evidenceReference:evidence});
  });
+ const acknowledgeDispatch=()=>void run(async()=>{
+  const dispatchId=ask('Dispatch ID to acknowledge');if(!dispatchId)return;
+  const data=await api('/api/operations/material-dispatches/'+encodeURIComponent(dispatchId));
+  const details=data.dispatch,lines=(details.lines||[]).map((l:any)=>({dispatchLineId:l.dispatch_line_id,quantityReceived:0}));
+  const raw=ask('Confirm actual received quantities for '+details.dispatch_ref+'. Enter JSON lines; do not assume all quantities were received.',JSON.stringify(lines));if(!raw)return;
+  let receiptLines:unknown;try{receiptLines=JSON.parse(raw);}catch{throw new Error('Receipt confirmation must be valid JSON.');}
+  const technicianId=ask('Technician ID, if applicable');const evidenceReference=ask('Delivery proof/evidence reference');
+  await api('/api/operations/material-dispatches/'+encodeURIComponent(dispatchId)+'/receive','POST',{lines:receiptLines,technicianId,evidenceReference});
+ });
+ const prepareReconciliation=()=>void run(async()=>{
+  const actualLabourCostKes=Number(ask('Actual labour cost (KES)'));if(!Number.isSafeInteger(actualLabourCostKes)||actualLabourCostKes<0)throw new Error('Enter actual labour as a non-negative integer.');
+  const labourEvidenceReference=ask('Labour cost evidence reference');if(!labourEvidenceReference)return;
+  const actualLogisticsCostKes=Number(ask('Actual logistics cost (KES)'));if(!Number.isSafeInteger(actualLogisticsCostKes)||actualLogisticsCostKes<0)throw new Error('Enter actual logistics as a non-negative integer.');
+  const logisticsEvidenceReference=ask('Logistics cost evidence reference');if(!logisticsEvidenceReference)return;
+  const actualOtherCostKes=Number(ask('Other actual project cost (KES)'));if(!Number.isSafeInteger(actualOtherCostKes)||actualOtherCostKes<0)throw new Error('Enter other actual costs as a non-negative integer.');
+  const otherCostEvidenceReference=ask('Other cost evidence reference');if(!otherCostEvidenceReference)return;
+  await api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/reconcile','POST',{actualLabourCostKes,labourEvidenceReference,actualLogisticsCostKes,logisticsEvidenceReference,actualOtherCostKes,otherCostEvidenceReference});
+ });
+ const approveReconciliation=()=>void run(async()=>{
+  const reason=ask('Management/Finance reconciliation approval reason (minimum 12 characters)');if(!reason)return;
+  await api('/api/operations/project-workflows/'+encodeURIComponent(props.workflowId)+'/reconcile/approve','POST',{reason});
+ });
  const dispatch=()=>void run(async()=>{
   const available=materials.filter(m=>m.quantity_available>0);
   if(!available.length)throw new Error('No accepted, undispatched material is available for this project.');
@@ -110,6 +133,8 @@ export const ProcurementPanel:React.FC<{workflowId:string;status:string}>=(props
     {r.status==='APPROVED'&&<button disabled={busy} onClick={()=>preparePo(r)} className="rounded-lg border px-3 py-2 text-xs font-bold">Prepare supplier PO (management approval still required)</button>}
     {(orders[r.procurement_request_id]||[]).map(po=><div key={po.purchase_order_id} className="rounded border p-2 text-xs space-y-2"><p className="font-bold">{po.po_number} · {po.status} · KSh {Number(po.total_kes).toLocaleString()}</p><p>{po.lines.map(l=>l.quantity_ordered+' '+l.unit_of_measure+' '+l.description+' ('+l.sku+')').join(' · ')}</p>{po.status==='PENDING_APPROVAL'&&<button disabled={busy} onClick={()=>approvePo(po)} className="rounded border px-2 py-1">Management approve PO</button>}{['APPROVED','SENT','ACKNOWLEDGED','PARTIALLY_FULFILLED'].includes(po.status)&&<button disabled={busy} onClick={()=>recordReceipt(po)} className="rounded border px-2 py-1">Record goods receipt</button>}</div>)}
    </article>)}
+   <button disabled={busy} onClick={acknowledgeDispatch} className="rounded-lg border px-3 py-2 text-xs font-bold">Acknowledge technician delivery (enter actual quantities)</button>
+   {props.status==='COMPLETED'&&<div className="rounded border p-2 text-xs"><p className="font-bold">Project cost reconciliation: {reconciliation?.status||'not prepared'}</p>{reconciliation?.status==='READY_FOR_REVIEW'?<button disabled={busy} onClick={approveReconciliation} className="mt-2 rounded border px-2 py-1">Management/Finance approve reconciliation</button>:!reconciliation&&<button disabled={busy} onClick={prepareReconciliation} className="mt-2 rounded border px-2 py-1">Prepare evidence-backed reconciliation</button>}</div>}
    {materials.some(m=>m.quantity_available>0)&&<button disabled={busy} onClick={dispatch} className="rounded-lg border px-3 py-2 text-xs font-bold">Dispatch accepted materials</button>}
   </div>}
  </section>;
