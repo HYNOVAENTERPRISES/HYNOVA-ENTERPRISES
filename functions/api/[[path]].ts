@@ -1047,16 +1047,36 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     } catch (error) {
       return json({success:false,error:error instanceof Error ? error.message : 'Commercial assessment is invalid.'},400);
     }
-    const reasons = [...assessment.approvalReasons];
+    const catalogueIssues: string[] = [];
+    for (const line of Array.isArray(bom.lines) ? bom.lines : []) {
+      if (!line || typeof line.sku !== 'string' || !line.sku.trim()) continue;
+      const product = await env.DB.prepare('SELECT sku,name,category,supplier_name,supplier_base_cost_kes,cost_verified_at,is_active FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=? AND is_active=1').bind(orgId,line.sku.trim()).first<any>();
+      if (!product) {
+        catalogueIssues.push('BOM SKU '+line.sku+' is not present in the active HYNOVA D1 product cost catalogue.');
+        continue;
+      }
+      if (String(product.name).trim().toLowerCase() !== String(line.name || '').trim().toLowerCase()
+        || String(product.category).trim().toLowerCase() !== String(line.category || '').trim().toLowerCase()) {
+        catalogueIssues.push('BOM SKU '+line.sku+' does not match the active catalogue item name/category.');
+      }
+      if (line.costSource === 'approved_catalogue') {
+        if (Number(product.supplier_base_cost_kes) !== Number(line.unitCostKes)
+          || String(product.supplier_name).trim().toLowerCase() !== String(line.supplier || '').trim().toLowerCase()
+          || String(product.cost_verified_at).slice(0,10) !== String(line.costVerifiedAt || '').slice(0,10)) {
+          catalogueIssues.push('BOM SKU '+line.sku+' cost, supplier or verification date does not match the approved D1 catalogue.');
+        }
+      }
+    }
+    const reasons = [...assessment.approvalReasons,...catalogueIssues];
     if (assessment.bomCostKes > directCostKes) reasons.push('BOM material cost exceeds the declared total direct cost. Reconcile the full cost model.');
-    const bomValid = assessment.bomValid && assessment.bomCostKes <= directCostKes;
+    const bomValid = assessment.bomValid && assessment.bomCostKes <= directCostKes && catalogueIssues.length === 0;
     const approvalRequired = reasons.length > 0;
     const now = new Date().toISOString();
-    await env.DB.prepare('UPDATE project_workflows SET bom_json=?, direct_cost_kes=?, pricing_mode=?, recommended_subtotal_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=NULL, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
-      .bind(JSON.stringify(bom),directCostKes,pricingMode,assessment.recommendedSubtotalKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,pricingMode==='cost_plus'?HYNOVA_COST_MARKUP_BPS:0,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,now,now,id).run();
+    await env.DB.prepare('UPDATE project_workflows SET bom_json=?, direct_cost_kes=?, pricing_mode=?, recommended_subtotal_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=?, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
+      .bind(JSON.stringify(bom),directCostKes,pricingMode,assessment.recommendedSubtotalKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,pricingMode==='cost_plus'?HYNOVA_COST_MARKUP_BPS:0,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,approvalRequired?reasons.join('; '):null,now,now,id).run();
     await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_ASSESSED\',?,?,?)')
-      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons}),now).run();
-    return json({success:true,commercial:{bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons}});
+      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons,catalogueIssues}),now).run();
+    return json({success:true,commercial:{bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons,catalogueIssues}});
   }
 
   if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial-approve') {
