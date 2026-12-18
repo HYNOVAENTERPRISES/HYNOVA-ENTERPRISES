@@ -78,7 +78,6 @@ CREATE TABLE IF NOT EXISTS project_quote_bom_lines (
   line_type TEXT NOT NULL CHECK (line_type IN (
     'PRODUCT','INSTALLATION_MATERIAL','LABOUR','LOGISTICS','QUALITY_ASSURANCE','WARRANTY','OTHER'
   )),
-  CHECK (line_type <> 'PRODUCT' OR sku IS NOT NULL),
   sku TEXT,
   supplier_id TEXT,
   supplier_cost_id TEXT REFERENCES hynova_supplier_product_cost_history(supplier_cost_id),
@@ -93,6 +92,7 @@ CREATE TABLE IF NOT EXISTS project_quote_bom_lines (
   cost_source TEXT,
   technical_notes TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CHECK (line_type <> 'PRODUCT' OR sku IS NOT NULL),
   UNIQUE (version_id, line_number),
   FOREIGN KEY (organization_id, sku)
     REFERENCES hynova_product_catalogue(organization_id, sku),
