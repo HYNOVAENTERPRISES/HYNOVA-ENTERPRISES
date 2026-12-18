@@ -114,3 +114,5 @@ Removed a literal escaped newline after the email input which could display as s
 
 - The approved 25% cost-plus markup is distinct from the existing 25% technician-network platform fee (KES 750 minimum) used in technician compensation calculations. They have different bases and must not be stacked twice on the same cost.
 - Every quotation must declare its pricing basis: `cost_plus` applies the 25% markup to verified direct project cost as an internal recommended subtotal; `published_fixed` preserves an approved published package/list price and does not add another markup. Both modes are still checked against the 20% minimum contribution margin.
+
+- The administrator-maintained product cost catalogue is synchronized into HYNOVA D1 before BOM validation. A BOM SKU must exist as an active D1 catalogue item. Approved-catalogue cost, supplier and verification date must match D1; supplier-quote overrides must include a supplier quote reference. Catalogue costs older than 30 days cannot pass approved-catalogue validation.
