@@ -12,6 +12,7 @@ type StatusNotification = {
   last_error: string | null;
   triggered_at: string;
   sent_at: string | null;
+  updated_at: string;
 };
 type Lead = {
   lead_ref: string;
@@ -173,7 +174,8 @@ export const LeadInbox: React.FC = () => {
                   <div className="mt-2 space-y-2">
                     {lead.statusNotifications.map((notification) => {
                       const retryKey = `${lead.lead_ref}:${notification.notification_id}`;
-                      const canRetry = ['failed', 'pending_configuration'].includes(notification.delivery_status);
+                      const canRetry = ['failed', 'pending_configuration'].includes(notification.delivery_status)
+                        || (notification.delivery_status === 'pending' && Date.now() - new Date(notification.updated_at).getTime() >= 10 * 60 * 1000);
                       return (
                         <div key={notification.notification_id} className="flex flex-col gap-2 border-t border-[#eee7e7] pt-2 text-xs sm:flex-row sm:items-start sm:justify-between">
                           <div>
