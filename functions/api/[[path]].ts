@@ -1242,6 +1242,46 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({success:true,reconciliationId:rid,status:'READY_FOR_REVIEW',actualMaterialCostKes:material,customerPaymentsVerifiedKes:paid,finalContributionKes:contribution,managementApprovalRequired:true});
   }
 
+
+  if(method==='GET'&&path==='/api/operations/package-catalog'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','FINANCE'],'HYNOVA package catalogue is restricted to authorized staff.');if(denied)return denied;
+    const rows=await env.DB.prepare('SELECT package_code,package_name,category,description,published_price_kes,price_basis,includes_labour,includes_transport,validity_days,requires_site_survey,source_document FROM hynova_package_catalog WHERE organization_id=? AND is_active=1 ORDER BY category,package_name').bind(env.PLATFORM_ORGANIZATION_ID).all<any>();
+    return json({success:true,packages:rows.results||[]});
+  }
+  const leadSurveyMatch=path.match(/^\/api\/operations\/lead-enquiries\/([^/]+)\/site-surveys$/);
+  if(leadSurveyMatch&&(method==='GET'||method==='POST')){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','EXECUTIVE'],'Site surveys are restricted to HYNOVA management and operations.');if(denied)return denied;
+    const orgId=env.PLATFORM_ORGANIZATION_ID,leadRef=decodeURIComponent(leadSurveyMatch[1]);
+    const lead=await env.DB.prepare('SELECT lead_ref FROM lead_enquiries WHERE organization_id=? AND lead_ref=?').bind(orgId,leadRef).first<any>();
+    if(!lead)return json({success:false,error:'Customer enquiry not found.'},404);
+    if(method==='GET'){
+      const rows=await env.DB.prepare('SELECT survey_id,status,scheduled_for,surveyed_at,site_address,property_type,site_description,measurements_json,site_conditions_json,compatibility_findings_json,materials_to_confirm_json,technical_risks_json,unresolved_questions_json,evidence_json,surveyor_user_id,created_at FROM lead_site_surveys WHERE organization_id=? AND lead_ref=? ORDER BY created_at DESC').bind(orgId,leadRef).all<any>();
+      return json({success:true,siteSurveys:(rows.results||[]).map((r:any)=>({...r,measurements:JSON.parse(r.measurements_json||'{}'),siteConditions:JSON.parse(r.site_conditions_json||'{}'),compatibilityFindings:JSON.parse(r.compatibility_findings_json||'[]'),materialsToConfirm:JSON.parse(r.materials_to_confirm_json||'[]'),technicalRisks:JSON.parse(r.technical_risks_json||'[]'),unresolvedQuestions:JSON.parse(r.unresolved_questions_json||'[]'),evidence:JSON.parse(r.evidence_json||'[]')}))});
+    }
+    const surveyStatus=typeof body.status==='string'?body.status:'';
+    if(!['SCHEDULED','COMPLETED','NEEDS_FOLLOW_UP','CANCELLED'].includes(surveyStatus))return json({success:false,error:'Choose a valid site survey status.'},400);
+    const address=typeof body.siteAddress==='string'?body.siteAddress.trim():'';
+    const scheduledFor=typeof body.scheduledFor==='string'?body.scheduledFor.trim():'';
+    const surveyId='survey_'+randomHex(12),now=new Date().toISOString();
+    if(!address||address.length>500)return json({success:false,error:'A site address is required.'},400);
+    if(surveyStatus==='SCHEDULED'&&(!Number.isFinite(Date.parse(scheduledFor))))return json({success:false,error:'A valid scheduled date is required.'},400);
+    const jsonList=(key:string)=>Array.isArray(body[key])?body[key]:null;
+    const measurements=body.measurements&&typeof body.measurements==='object'&&!Array.isArray(body.measurements)?body.measurements:null;
+    const conditions=body.siteConditions&&typeof body.siteConditions==='object'&&!Array.isArray(body.siteConditions)?body.siteConditions:null;
+    const compat=jsonList('compatibilityFindings'),materials=jsonList('materialsToConfirm'),risks=jsonList('technicalRisks'),unknowns=jsonList('unresolvedQuestions'),evidence=jsonList('evidence');
+    const safeEvidence=(evidence||[]).filter((x:any)=>x&&typeof x.url==='string'&&x.url.length<=1000&&/^https:\/\//i.test(x.url)&&typeof x.description==='string').slice(0,20);
+    if(surveyStatus==='COMPLETED'&&(!typeof body.siteDescription==='string'||String(body.siteDescription).trim().length<20||!measurements||!conditions||!compat||!materials||!risks||!unknowns||safeEvidence.length<1))return json({success:false,error:'A completed survey needs site description, measurements, conditions, compatibility findings, materials to confirm, risk/unknown lists and HTTPS evidence. Use empty lists only when the surveyor explicitly confirms none.'},400);
+    const surveyedAt=surveyStatus==='COMPLETED'?now:null;
+    const row={measurements:measurements||{},conditions:conditions||{},compat:compat||[],materials:materials||[],risks:risks||[],unknowns:unknowns||[],evidence:safeEvidence};
+    try{await env.DB.batch([
+      env.DB.prepare('INSERT INTO lead_site_surveys (survey_id,organization_id,lead_ref,status,scheduled_for,surveyed_at,site_address,property_type,site_description,measurements_json,site_conditions_json,compatibility_findings_json,materials_to_confirm_json,technical_risks_json,unresolved_questions_json,evidence_json,surveyor_user_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(surveyId,orgId,leadRef,surveyStatus,surveyStatus==='SCHEDULED'?new Date(scheduledFor).toISOString():null,surveyedAt,address,typeof body.propertyType==='string'?body.propertyType.slice(0,120):null,typeof body.siteDescription==='string'?body.siteDescription.slice(0,3000):null,JSON.stringify(row.measurements),JSON.stringify(row.conditions),JSON.stringify(row.compat),JSON.stringify(row.materials),JSON.stringify(row.risks),JSON.stringify(row.unknowns),JSON.stringify(row.evidence),auth.user.user_id,now,now),
+      env.DB.prepare('INSERT INTO lead_site_survey_events (event_id,organization_id,survey_id,actor_user_id,event_type,details_json,created_at) VALUES (?,?,?,?,?,?,?)').bind('sve_'+randomHex(12),orgId,surveyId,auth.user.user_id,surveyStatus,JSON.stringify({leadRef,scheduledFor:surveyStatus==='SCHEDULED'?scheduledFor:null,evidenceCount:row.evidence.length}),now)
+    ]);}catch{return json({success:false,error:'Site survey could not be recorded.'},409);}
+    return json({success:true,surveyId,status:surveyStatus,leadRef},201);
+  }
+
   if (method === 'GET' && path === '/api/operations/product-cost-catalog') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -1315,6 +1355,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const leadRef = typeof body.leadRef === 'string' ? body.leadRef.trim() : '';
     const scope = typeof body.projectScope === 'string' ? body.projectScope.trim() : '';
     const hardware = Number(body.hardwareSubtotalKes), labour = Number(body.labourKes);
+    const packageCode = typeof body.packageCode === 'string' ? body.packageCode.trim() : '';
     if (!leadRef || !scope || scope.length > 4000 || !Number.isSafeInteger(hardware) || hardware < 0 || !Number.isSafeInteger(labour) || labour < 0 || hardware + labour <= 0) return json({success:false,error:'Select an enquiry, enter the approved project scope and valid equipment/labour amounts.'},400);
     const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
     const tenantId = auth.tenantId || orgId;
@@ -1322,13 +1363,24 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const lead = await env.DB.prepare('SELECT lead_ref, customer_name, customer_phone, customer_email, requested_service, customer_request, county, town FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?')
       .bind(leadRef,orgId).first<any>();
     if (!lead) return json({success:false,error:'Enquiry not found in the HYNOVA organization.'},404);
+    let selectedPackage:any=null;
+    if(packageCode){
+      selectedPackage=await env.DB.prepare('SELECT package_code,package_name,price_basis,includes_labour,requires_site_survey,published_price_kes FROM hynova_package_catalog WHERE organization_id=? AND package_code=? AND is_active=1').bind(orgId,packageCode).first<any>();
+      if(!selectedPackage)return json({success:false,error:'Selected package is not present in the active HYNOVA package catalogue.'},404);
+      if(packageCode==='GBP-SETUP')return json({success:false,error:'The supplied workbook and package PDF disagree on the Google Business Profile setup price; management must resolve the published price before quotation.'},409);
+      if(selectedPackage.includes_labour&&labour>0)return json({success:false,error:'The selected HYNOVA package already includes installation/labour. Set the additional customer labour line to zero to prevent double charging.'},409);
+      if(selectedPackage.requires_site_survey){
+        const survey=await env.DB.prepare("SELECT survey_id,status FROM lead_site_surveys WHERE organization_id=? AND lead_ref=? AND status='COMPLETED' ORDER BY surveyed_at DESC,created_at DESC LIMIT 1").bind(orgId,leadRef).first<any>();
+        if(!survey)return json({success:false,error:'Complete and evidence the site survey before quoting this package.'},409);
+      }
+    }
     const subtotal = hardware + labour, vat = Math.round(subtotal * 0.16), total = subtotal + vat;
     const workflowId = `wf_${randomHex(16)}`, quoteRef = createRecordId('HYN-Q'), token = randomHex(32), now = new Date().toISOString();
     const tokenExpiry = Date.now() + 14*24*60*60*1000;
-    await env.DB.prepare(`INSERT INTO project_workflows (workflow_id,lead_ref,quote_ref,organization_id,customer_name,customer_phone,customer_email,requested_service,customer_request,county,town,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,quote_token_hash,quote_token_expires_at,created_by,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'QUOTE_DRAFT',?,?,?,?,?)`)
-      .bind(workflowId,leadRef,quoteRef,orgId,lead.customer_name,lead.customer_phone,lead.customer_email,lead.requested_service,lead.customer_request,lead.county,lead.town,scope,hardware,labour,vat,total,await sha256(token),tokenExpiry,auth.user.user_id,now,now).run();
-    const quoteRecord = { quoteRef, purchaserName: lead.customer_name, quoteDate: now.slice(0,10), salesRep: auth.user.display_name || auth.user.email || 'HYNOVA', projectScope: scope, validity: '14 Days', terms: '70% deposit on quotation acceptance; 30% balance on completion and sign-off. Final scope is subject to site conditions and written approval.', hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Draft' };
+    await env.DB.prepare(`INSERT INTO project_workflows (workflow_id,lead_ref,quote_ref,organization_id,customer_name,customer_phone,customer_email,requested_service,customer_request,county,town,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,quote_token_hash,quote_token_expires_at,created_by,created_at,updated_at,selected_package_code)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'QUOTE_DRAFT',?,?,?,?,?,?)`)
+      .bind(workflowId,leadRef,quoteRef,orgId,lead.customer_name,lead.customer_phone,lead.customer_email,lead.requested_service,lead.customer_request,lead.county,lead.town,scope,hardware,labour,vat,total,await sha256(token),tokenExpiry,auth.user.user_id,now,now,packageCode||null).run();
+    const quoteRecord = { quoteRef, purchaserName: lead.customer_name, quoteDate: now.slice(0,10), salesRep: auth.user.display_name || auth.user.email || 'HYNOVA', projectScope: scope, validity: '14 Days', terms: '70% deposit on quotation acceptance; 30% balance on completion and sign-off. Final scope is subject to site conditions and written approval.', hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, selectedPackageCode:packageCode||null, status: 'Draft' };
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO quotes (quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,created_at,raw_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(quoteRef,tenantId,orgId,auth.user.user_id,lead.customer_name,scope,hardware,labour,vat,total,'Draft',now,JSON.stringify(quoteRecord)),
@@ -1398,6 +1450,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     catch { return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql before commercial assessment.'},503); }
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
+    if(workflow.selected_package_code){
+      const packageRow=await env.DB.prepare('SELECT price_basis,includes_labour FROM hynova_package_catalog WHERE organization_id=? AND package_code=? AND is_active=1').bind(orgId,workflow.selected_package_code).first<any>();
+      if(!packageRow)return json({success:false,error:'Selected package was deactivated; refresh the quote and choose an active package.'},409);
+      if(packageRow.includes_labour&&Number(workflow.labour_kes)>0)return json({success:false,error:'This package includes installation/labour. Remove the duplicate customer labour amount before assessment.'},409);
+      if(packageRow.price_basis==='FIXED_PUBLISHED'&&body.pricingMode!=='published_fixed')return json({success:false,error:'A fixed published package price cannot receive a second cost-plus markup.'},409);
+    }
     const currentVersion = Number(workflow.quote_version || 1);
     const hasPriorAssessment = Boolean(workflow.commercial_assessed_at);
     const changeReason = typeof body.changeReason === 'string' ? body.changeReason.trim() : '';
