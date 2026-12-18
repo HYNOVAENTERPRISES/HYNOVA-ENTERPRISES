@@ -107,7 +107,7 @@ const approvedRatesMigration = readFileSync(new URL('../migrations/0014_approved
 assert.match(approvedRatesMigration, /associate_hourly_kes\s*=\s*450/);
 assert.match(approvedRatesMigration, /professional_hourly_kes\s*=\s*650/);
 assert.match(approvedRatesMigration, /specialist_hourly_kes\s*=\s*850/);
-assert.match(approvedRatesMigration, /platform_markup_bps/); // The migration must not alter the separate platform fee setting only if present.
+assert.ok(!approvedRatesMigration.includes('platform_markup_bps'), 'Approved hourly-rate migration must not change the separate technician-network platform fee.');
 const api = readFileSync(new URL('../functions/api/[[path]].ts', import.meta.url), 'utf8');
 assert.match(api, /HYNOVA staff authorization is required to prepare a quotation draft/);
 assert.match(api, /70% deposit on quotation acceptance; 30% balance on completion and sign-off/);
