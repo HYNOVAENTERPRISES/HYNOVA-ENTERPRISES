@@ -1781,8 +1781,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
-      return json({ success: false, error: 'Customer or sales authorization is required to create a quote.' }, 403);
+    if (!auth.tenantId || !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
+      return json({ success: false, error: 'HYNOVA staff authorization is required to prepare a quotation draft. Customer-facing quote issue must use the approved project workflow.' }, 403);
     }
     const projectScope = typeof body.projectScope === 'string' ? body.projectScope.trim().slice(0, 2000) : '';
     const hardware = Number(body.hardwareSubtotalKES);
@@ -1807,8 +1807,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       quoteRef, purchaserName, quoteDate: createdAt.slice(0, 10),
       salesRep: auth.role === 'CUSTOMER' ? 'HYNOVA' : auth.user.display_name || auth.user.email || 'HYNOVA',
       projectScope, validity: '30 Days',
-      terms: typeof body.terms === 'string' ? body.terms.trim().slice(0, 1000) : 'Milestone Escrow: 40% Mobilization, 40% Delivery, 20% Signoff',
-      hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Active Quote'
+      terms: typeof body.terms === 'string' ? body.terms.trim().slice(0, 1000) : '70% deposit on quotation acceptance; 30% balance on completion and sign-off',
+      hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Draft'
     };
     await env.DB.batch([
       env.DB.prepare(`
