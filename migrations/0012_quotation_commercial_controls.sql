@@ -19,3 +19,36 @@ ALTER TABLE project_workflows ADD COLUMN commercial_assessed_at TEXT;
 
 CREATE INDEX idx_project_workflows_commercial_gate
   ON project_workflows(organization_id, management_approval_required, status);
+
+-- D1-backed product cost catalogue used to validate quotation BOM SKUs and approved costs.
+CREATE TABLE hynova_product_cost_catalog (
+  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  sku TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  supplier_name TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  supplier_base_cost_kes INTEGER NOT NULL CHECK (supplier_base_cost_kes >= 0),
+  recommended_retail_kes INTEGER NOT NULL CHECK (recommended_retail_kes >= 0),
+  cost_verified_at TEXT NOT NULL,
+  stock_status TEXT NOT NULL DEFAULT 'Special Order',
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+  updated_at TEXT NOT NULL,
+  updated_by TEXT,
+  PRIMARY KEY (organization_id, sku)
+);
+CREATE INDEX idx_hynova_product_cost_catalog_active
+  ON hynova_product_cost_catalog(organization_id, is_active, category);
+
+CREATE TABLE hynova_product_cost_catalog_events (
+  event_id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  sku TEXT NOT NULL,
+  event_type TEXT NOT NULL CHECK (event_type IN ('UPSERT','DEACTIVATE')),
+  actor_user_id TEXT REFERENCES users(user_id),
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_hynova_product_cost_catalog_events
+  ON hynova_product_cost_catalog_events(organization_id, sku, created_at DESC);
