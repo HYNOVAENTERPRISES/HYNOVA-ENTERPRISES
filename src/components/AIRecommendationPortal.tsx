@@ -59,12 +59,9 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [county, setCounty] = useState<string>(selectedCounty || 'Nairobi County');
   const [propertyType, setPropertyType] = useState<string>('Residential Villa / Compound');
-  const [selectedNeeds, setSelectedNeeds] = useState<string[]>([
-    'AI CCTV & Perimeter Security',
-  ]);
-  const [goals, setGoals] = useState<string>(
-    initialPrompt || 'I want cameras for my property and remote mobile monitoring.'
-  );
+  const [selectedNeeds, setSelectedNeeds] = useState<string[]>([]);
+  const [preliminaryAssessment, setPreliminaryAssessment] = useState<{requestedService:string;customerRequest:string;status:'survey_required';message:string}|null>(null);
+  const [goals, setGoals] = useState<string>(initialPrompt || '');
   const [customerType, setCustomerType] = useState<string>('Property Owner');
 
   // Contact capture for CRM & Quotation Locking
@@ -90,15 +87,16 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   const logistics = GoogleMapsEngineService.calculateDeploymentLogistics(
     county,
     locationRecord?.fullAddress || '',
-    selectedNeeds[0] || 'Solar',
+    selectedNeeds[0] || 'Site survey',
     locationRecord ? { lat: locationRecord.lat, lng: locationRecord.lng } : undefined
   );
 
   const needOptions = [
-    { id: 'security', label: 'AI CCTV & Perimeter Security', icon: ShieldCheck, desc: 'Human & vehicle AI classification, 24/7 ColorVu' },
-    { id: 'solar', label: 'Hybrid Solar Power Backup', icon: Zap, desc: 'Zero downtime pure-sine inverter & lithium storage' },
-    { id: 'networking', label: 'Starlink & Enterprise Wi-Fi 6', icon: Sparkles, desc: 'Seamless high-speed mesh & PoE cabling' },
-    { id: 'access', label: 'Biometric Access & Smart Gates', icon: Wrench, desc: 'Automated facial recognition & electric strike' },
+    { id: 'security', label: 'CCTV installation', icon: ShieldCheck, desc: 'Camera surveillance and recording for the property' },
+    { id: 'solar', label: 'Solar and backup power systems', icon: Zap, desc: 'Solar generation and backup power requirements' },
+    { id: 'networking', label: 'Structured network cabling', icon: Sparkles, desc: 'Structured data cabling and connectivity infrastructure' },
+    { id: 'access', label: 'Biometric access control', icon: Wrench, desc: 'Biometric entry control for doors and restricted areas' },
+    { id: 'gates', label: 'Automatic gate installation', icon: ShieldCheck, desc: 'Automated gate access and control systems' },
   ];
 
   const propertyOptions = [
@@ -129,17 +127,20 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   ];
 
   const toggleNeed = (label: string) => {
-    if (selectedNeeds.includes(label)) {
-      if (selectedNeeds.length > 1) {
-        setSelectedNeeds(selectedNeeds.filter((n) => n !== label));
-      }
-    } else {
-      setSelectedNeeds([...selectedNeeds, label]);
-    }
+    setSelectedNeeds(selectedNeeds.includes(label) ? [] : [label]);
+    setPreliminaryAssessment(null);
   };
 
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (selectedNeeds.length !== 1) {
+      setBudgetError('Select one HYNOVA service to assess. The agent will not add or infer other services.');
+      return;
+    }
+    if (goals.trim().length < 8) {
+      setBudgetError('Describe what you need in at least 8 characters so HYNOVA can assess the request accurately.');
+      return;
+    }
     if (budgetKES < 5000) {
       setBudgetError('The minimum permitted AI project budget is KES 5,000. Please enter a project budget of at least KES 5,000.');
       return;
@@ -148,6 +149,8 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
     setIsGenerating(true);
     setLeadSuccessMsg(false);
     setCreatedQuoteRef(null);
+    setPreliminaryAssessment(null);
+    setRecommendation(null);
 
     try {
       const payload: AIRecommendationRequest = {
@@ -173,28 +176,17 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
         return;
       }
       if (data.success && data.data) {
-        const rec = data.data as AIRecommendationResult;
-        setRecommendation(rec);
-        setSelectedTierId('recommended');
+        const assessment = data.data as {requestedService:string;customerRequest:string;status:'survey_required';message:string};
+        setPreliminaryAssessment(assessment);
         setIsMobileParamsCollapsed(true);
+        if (onLeadCaptured) onLeadCaptured({name:clientName || 'Prospective Customer',phone:clientPhone,county,propertyType,requestedService:assessment.requestedService,customerRequest:assessment.customerRequest,timestamp:new Date().toISOString()});
       }
     } catch (err) {
       console.error('Error generating AI recommendation:', err);
     } finally {
       setIsGenerating(false);
       setHasGeneratedOnce(true);
-      if (onLeadCaptured) {
-        onLeadCaptured({
-          name: clientName || 'Kenyan Client',
-          phone: clientPhone || '+254 7XX XXX XXX',
-          county,
-          budgetKES,
-          propertyType,
-          goals,
-          packageName: recommendation?.packageName || 'Custom Package',
-          timestamp: new Date().toISOString(),
-        });
-      }
+
     }
   };
 
@@ -534,7 +526,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 <div className="pt-1">
                   <GoogleMapsLocationPicker
                     initialCounty={county}
-                    requiredSpecialty={selectedNeeds[0] || 'Solar'}
+                    requiredSpecialty={selectedNeeds[0] || 'Site survey'}
                     showRecipientToggle={false}
                     title="Installation location"
                     subtitle="Tell us where you need the installation, or share your location with us on WhatsApp so we can understand your project requirements."
@@ -621,6 +613,15 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
             )}
 
             {/* STATE 3: Generated Results View */}
+            {preliminaryAssessment && !isGenerating && (
+              <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
+                <div className="flex items-center gap-2 text-amber-900 font-extrabold"><ShieldCheck className="w-5 h-5"/> Preliminary assessment complete</div>
+                <p className="mt-3 text-sm font-bold text-gray-900">{preliminaryAssessment.requestedService}</p>
+                <p className="mt-2 text-sm text-gray-700">{preliminaryAssessment.message}</p>
+                <p className="mt-3 text-xs text-gray-600">Your request has not been converted into a bill of materials, final price, booking or approved quotation. HYNOVA must confirm the measurements, quantities, product costs and site conditions first.</p>
+                <button type="button" onClick={()=>setIsSurveyModalOpen(true)} className="mt-4 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-bold text-white">Request a site survey</button>
+              </div>
+            )}
             {recommendation && !isGenerating && activeSolution && (
               <div className="bg-white p-6 sm:p-8 rounded-3xl border border-[#EEECEC] shadow-sm space-y-6">
                 
