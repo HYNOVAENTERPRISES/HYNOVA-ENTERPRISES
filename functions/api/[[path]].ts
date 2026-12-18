@@ -914,6 +914,44 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   const workflowIdMatch = path.match(new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf|commercial|commercial-approve))?$"));
+  if (method === 'GET' && path === '/api/operations/product-cost-catalog') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Product supplier costs are restricted to HYNOVA management and Finance.'},403);
+    const rows = await env.DB.prepare('SELECT sku, product_id, name, category, supplier_name, unit, supplier_base_cost_kes, recommended_retail_kes, cost_verified_at, stock_status, is_active, updated_at FROM hynova_product_cost_catalog WHERE organization_id = ? AND is_active = 1 ORDER BY category, name').bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
+    return json({success:true,products:rows.results || []});
+  }
+
+  if (method === 'POST' && path === '/api/operations/product-cost-catalog/sync') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management and Finance may sync supplier cost data.'},403);
+    const products = Array.isArray(body.products) ? body.products : [];
+    if (!products.length || products.length > 500) return json({success:false,error:'Provide between 1 and 500 product catalogue records.'},400);
+    const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, now = new Date().toISOString();
+    const seen = new Set<string>();
+    for (const item of products) {
+      const sku = typeof item?.sku === 'string' ? item.sku.trim() : '';
+      const productId = typeof item?.id === 'string' ? item.id.trim() : '';
+      const name = typeof item?.name === 'string' ? item.name.trim() : '';
+      const category = typeof item?.category === 'string' ? item.category.trim() : '';
+      const supplier = typeof item?.supplierName === 'string' ? item.supplierName.trim() : '';
+      const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
+      const cost = Number(item?.supplierBaseCostKES), retail = Number(item?.recommendedRetailKES);
+      const verifiedAt = typeof item?.updatedAt === 'string' ? item.updatedAt.trim() : '';
+      if (!sku || !productId || !name || !category || !supplier || !unit || !Number.isSafeInteger(cost) || cost < 0 || !Number.isSafeInteger(retail) || retail < 0 || !Number.isFinite(Date.parse(verifiedAt))) return json({success:false,error:'Every catalogue item must include SKU, ID, name, category, supplier, unit, valid integer costs and a valid updatedAt date.'},400);
+      if (seen.has(sku)) return json({success:false,error:'Duplicate SKU in catalogue sync: '+sku},400);
+      seen.add(sku);
+      const stockStatus = typeof item.stockStatus === 'string' ? item.stockStatus.trim().slice(0,80) : 'Special Order';
+      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog (organization_id,sku,product_id,name,category,supplier_name,unit,supplier_base_cost_kes,recommended_retail_kes,cost_verified_at,stock_status,is_active,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(organization_id,sku) DO UPDATE SET product_id=excluded.product_id,name=excluded.name,category=excluded.category,supplier_name=excluded.supplier_name,unit=excluded.unit,supplier_base_cost_kes=excluded.supplier_base_cost_kes,recommended_retail_kes=excluded.recommended_retail_kes,cost_verified_at=excluded.cost_verified_at,stock_status=excluded.stock_status,is_active=1,updated_at=excluded.updated_at,updated_by=excluded.updated_by')
+        .bind(orgId,sku,productId,name,category,supplier,unit,cost,retail,verifiedAt,stockStatus,now,auth.user.user_id).run();
+      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog_events (event_id,organization_id,sku,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,\'UPSERT\',?,?,?)')
+        .bind('cat_'+randomHex(16),orgId,sku,auth.user.user_id,JSON.stringify({name,category,supplier,unit,cost,retail,verifiedAt}),now).run();
+    }
+    return json({success:true,synced:products.length,message:'Product costs synced to HYNOVA D1. Entries older than 30 days remain stale and cannot pass approved-catalogue BOM validation.'});
+  }
   if (method === 'GET' && path === '/api/operations/project-workflows') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
