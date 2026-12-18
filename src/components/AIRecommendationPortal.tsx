@@ -198,15 +198,16 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   const handleSaveToCRM = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSolution || !recommendation) return;
+    if (!clientName.trim() || !clientPhone.trim()) { setLeadSaveError('Enter a customer name and valid contact number before saving a quote.'); return; }
 
     setLeadSaveError(null);
     setIsSavingLead(true);
     try {
       await googleSheetsOps.addCustomer({
-        purchaserName: clientName || 'Prospective Client',
-        purchaserPhone: clientPhone || '+254 7XX XXX XXX',
+        purchaserName: clientName.trim(),
+        purchaserPhone: clientPhone.trim(),
         purchaserEmail: '',
-        installationRecipient: `${clientName || 'Client'} (Self)`,
+        installationRecipient: `${clientName.trim()} (Self)`,
         installationLocation: county || 'Nairobi County',
         propertyType: propertyType,
       });
