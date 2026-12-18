@@ -84,6 +84,13 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   }
  };
 
+ const reassessQuote=async(w:Workflow)=>{
+  let bom:unknown;
+  try{bom=JSON.parse(bomJson);}catch{setError('BOM must be valid JSON.');return;}
+  if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and upfront cash requirement before reassessing.');return;}
+  const result=await act(w.workflow_id,'/api/operations/project-workflows/'+encodeURIComponent(w.workflow_id)+'/commercial',{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost)});
+  if(result?.commercial?.bomValid){setBomJson('');setDirectCost('');setUpfrontCost('');}
+ };
  const viewProfitability=async(w:Workflow)=>{
   setBusy('profitability-'+w.workflow_id);setError('');
   try{
@@ -139,6 +146,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    <div className="rounded-xl bg-[#faf8f8] p-3 text-sm"><p>{w.project_scope}</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>Package / equipment: {money(w.hardware_subtotal_kes)}</span><span>Labour: {money(w.labour_kes)}</span><span>VAT: {money(w.vat_kes)}</span><strong>Total: {money(w.grand_total_kes)}</strong></div></div>
    <div className="flex flex-wrap gap-2">
     <button disabled={!!busy} onClick={()=>void viewProfitability(w)} className="rounded-lg border px-3 py-2 text-xs font-bold">View internal profitability</button>
+    {w.status==='QUOTE_DRAFT'&&w.bom_valid!==1&&<button disabled={!!busy||!bomJson.trim()||!directCost.trim()||!upfrontCost.trim()} onClick={()=>void reassessQuote(w)} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50">Revalidate BOM and commercial costs</button>}
     {w.status==='QUOTE_DRAFT'&&w.management_approval_required===1&&!w.management_approved_by&&<button disabled={!!busy||!w.bom_valid} onClick={()=>{const reason=window.prompt('Management approval reason (required):');if(reason)void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/commercial-approve`,{reason});}} className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">Approve commercial exception (management)</button>}
     {w.status==='QUOTE_DRAFT'&&w.commercial_assessed_at&&w.bom_valid===1&&(!w.management_approval_required||!!w.management_approved_by)&&<button disabled={!!busy} onClick={()=>void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/approve`,{})} className="rounded-lg bg-[#C01E25] px-4 py-2 text-xs font-bold text-white">Approve & issue quote</button>}
     {['QUOTE_DRAFT','QUOTE_APPROVED','CUSTOMER_ACCEPTED'].includes(w.status)&&<button disabled={!!busy} onClick={()=>void downloadPdf(w)} className="rounded-lg border px-4 py-2 text-xs font-bold">Generate quote PDF</button>}
