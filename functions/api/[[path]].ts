@@ -990,6 +990,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'];
     if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'You are not authorized to assess quotation costs.'},403);
     const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    try { await env.DB.prepare('SELECT bom_json, pricing_mode, recommended_subtotal_kes, management_approval_required FROM project_workflows LIMIT 1').first<any>(); }
+    catch { return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql before commercial assessment.'},503); }
     const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
     if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
     const directCostKes = Number(body.directCostKes), upfrontCostKes = Number(body.upfrontCostKes);
