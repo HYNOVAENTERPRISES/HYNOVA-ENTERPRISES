@@ -412,6 +412,138 @@ const sendTechnicianStatusEmail = async (env: Env, application: TechnicianStatus
 const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[character] || character));
+type LeadFollowUpStatus = 'New' | 'Contacted' | 'Survey Requested' | 'Survey Booked' | 'Survey Completed' | 'Quote Prepared' | 'Converted' | 'Closed';
+type LeadStatusRow = {
+  lead_ref: string; customer_name: string; customer_phone: string; customer_email: string | null;
+  requested_service: string; customer_request: string; county: string; town: string;
+  follow_up_status: LeadFollowUpStatus;
+};
+type LeadStatusNotificationRow = {
+  notification_id: string; lead_ref: string; previous_status: LeadFollowUpStatus; new_status: LeadFollowUpStatus;
+  idempotency_key: string | null; recipient_email: string; subject: string; delivery_status: string;
+  attempts: number; last_error: string | null; triggered_at: string; sent_at: string | null;
+};
+const LEAD_FOLLOW_UP_STATUSES: LeadFollowUpStatus[] = [
+  'New', 'Contacted', 'Survey Requested', 'Survey Booked', 'Survey Completed', 'Quote Prepared', 'Converted', 'Closed'
+];
+const LEAD_STATUS_MESSAGES: Record<LeadFollowUpStatus, { subject: string; heading: string; message: string; nextStep: string }> = {
+  'New': { subject: 'Your HYNOVA enquiry is now open', heading: 'Your enquiry is open', message: 'Your enquiry has been marked as new or reopened for our team to review.', nextStep: 'A HYNOVA team member will review your request and contact you about the appropriate next step.' },
+  'Contacted': { subject: 'HYNOVA has started handling your enquiry', heading: 'Your enquiry is being handled', message: 'A member of the HYNOVA team has marked your enquiry as contacted and is following it up.', nextStep: 'If we need any additional information, our team will contact you using the details you provided.' },
+  'Survey Requested': { subject: 'Your HYNOVA site survey has been requested', heading: 'Site survey requested', message: 'We have recorded your request for a site survey.', nextStep: 'Our team will coordinate with you to confirm a suitable appointment. This update is a request acknowledgement, not a confirmed booking.' },
+  'Survey Booked': { subject: 'Your HYNOVA site survey is booked', heading: 'Your site survey is booked', message: 'Our team has updated your enquiry to confirm that a site survey has been booked.', nextStep: 'Please refer to the appointment details agreed with our team. If you have not yet received the date or time, contact us and we will confirm the arrangements.' },
+  'Survey Completed': { subject: 'Your HYNOVA site survey is complete', heading: 'Site survey completed', message: 'The site assessment associated with your enquiry has been marked as complete.', nextStep: 'Our team will review the assessment and advise you of the next steps, including any quotation or clarification required.' },
+  'Quote Prepared': { subject: 'Your HYNOVA quotation has been prepared', heading: 'Your quotation has been prepared', message: 'Our team has prepared the quotation for your requested service.', nextStep: 'A HYNOVA representative will share or follow up on the quotation through the agreed communication channel. Please contact us if you need another copy.' },
+  'Converted': { subject: 'Thank you for proceeding with HYNOVA', heading: 'Thank you for choosing HYNOVA', message: 'Your enquiry has been marked as converted, indicating that you have agreed to proceed with the proposed service.', nextStep: 'Our team will coordinate the next project steps with you. Any schedule, scope and delivery arrangements will be confirmed separately.' },
+  'Closed': { subject: 'Your HYNOVA enquiry has been closed', heading: 'Your enquiry is now closed', message: 'Our team has marked this enquiry as closed.', nextStep: 'If you still need assistance or would like to continue the discussion, contact HYNOVA and quote your enquiry reference.' }
+};
+const buildLeadStatusSubject = (leadRef: string, status: LeadFollowUpStatus): string =>
+  `HYNOVA enquiry update: ${LEAD_STATUS_MESSAGES[status].subject} — ${leadRef}`;
+const sendLeadStatusEmail = async (
+  env: Env, lead: LeadStatusRow,
+  notification: { notification_id: string; previous_status: LeadFollowUpStatus; new_status: LeadFollowUpStatus; recipient_email: string; subject: string; triggered_at: string }
+): Promise<{ status: 'sent' | 'failed' | 'pending_configuration'; error: string | null }> => {
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return { status: 'pending_configuration', error: 'Resend email configuration is incomplete.' };
+  if (!notification.recipient_email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(notification.recipient_email)) {
+    return { status: 'failed', error: 'The customer email address is missing or invalid.' };
+  }
+  const copy = LEAD_STATUS_MESSAGES[notification.new_status];
+  const updatedAt = new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Nairobi' }).format(new Date(notification.triggered_at));
+  const textBody = [
+    `Hello ${lead.customer_name},`, '', copy.message, '', copy.nextStep, '',
+    `Enquiry reference: ${lead.lead_ref}`, `Service requested: ${lead.requested_service}`,
+    `Previous status: ${notification.previous_status}`, `Current status: ${notification.new_status}`,
+    `Update date and time: ${updatedAt} (East Africa Time)`, `Location: ${lead.town}, ${lead.county}`,
+    '', 'For assistance, contact HYNOVA Enterprises:', 'Phone: 0727 547 310',
+    'Email: info@hynovaenterprises.com', 'Website: https://hynovaenterprises.com/',
+    '', 'LIMITLESS ACCESS', 'HYNOVA ENTERPRISES'
+  ].join('\\n');
+  const htmlBody = `<div style="margin:0;padding:28px 12px;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#2D2D2D"><div style="max-width:620px;margin:0 auto;background:#FFFFFF;border:1px solid #e5e5e5;border-radius:12px;overflow:hidden"><div style="padding:22px 28px;background:#2D2D2D;color:#FFFFFF"><div style="font-size:22px;font-weight:800;letter-spacing:1px">HYNOVA ENTERPRISES</div><div style="margin-top:5px;color:#F1CFD0;font-size:11px;letter-spacing:2px">LIMITLESS ACCESS</div></div><div style="padding:28px"><p>Hello ${escapeHtml(lead.customer_name)},</p><h1 style="margin:0 0 14px;color:#BB0D15;font-size:22px">${escapeHtml(copy.heading)}</h1><p style="line-height:1.65">${escapeHtml(copy.message)}</p><p style="line-height:1.65">${escapeHtml(copy.nextStep)}</p><div style="margin:22px 0;padding:16px;border:1px solid #e5e5e5;border-left:4px solid #BB0D15;border-radius:8px"><div style="font-size:12px;color:#777">ENQUIRY REFERENCE</div><div style="font-weight:800;margin:4px 0 14px">${escapeHtml(lead.lead_ref)}</div><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><td style="padding:7px 0;color:#666">Service requested</td><td style="padding:7px 0;font-weight:600">${escapeHtml(lead.requested_service)}</td></tr><tr><td style="padding:7px 0;color:#666">Previous status</td><td style="padding:7px 0">${escapeHtml(notification.previous_status)}</td></tr><tr><td style="padding:7px 0;color:#666">Current status</td><td style="padding:7px 0;font-weight:700;color:#BB0D15">${escapeHtml(notification.new_status)}</td></tr><tr><td style="padding:7px 0;color:#666">Updated</td><td style="padding:7px 0">${escapeHtml(updatedAt)} EAT</td></tr></table></div><p style="line-height:1.6">For assistance, contact us on <strong>0727 547 310</strong> or <a href="mailto:info@hynovaenterprises.com" style="color:#BB0D15">info@hynovaenterprises.com</a>.</p></div><div style="padding:16px 28px;background:#2D2D2D;color:#FFFFFF;font-size:12px">HYNOVA ENTERPRISES · <a href="https://hynovaenterprises.com/" style="color:#FFFFFF">hynovaenterprises.com</a></div></div></div>`;
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `hynova-enquiry-status-${notification.notification_id}` },
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [notification.recipient_email], subject: notification.subject, text: textBody, html: htmlBody })
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 160);
+      throw new Error(`Resend returned HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
+    }
+    return { status: 'sent', error: null };
+  } catch (error) {
+    return { status: 'failed', error: error instanceof Error ? error.message.slice(0, 240) : 'Customer status email failed.' };
+  }
+};
+type LeadStatusTransitionOutcome = {
+  outcome: 'changed' | 'unchanged' | 'duplicate' | 'not_found' | 'conflict';
+  previousStatus?: LeadFollowUpStatus; newStatus?: LeadFollowUpStatus;
+  notification?: LeadStatusNotificationRow | null; error?: string;
+};
+const transitionLeadStatus = async (
+  env: Env,
+  input: { leadRef: string; organizationId: string; newStatus: LeadFollowUpStatus; idempotencyKey?: string | null }
+): Promise<LeadStatusTransitionOutcome> => {
+  const key = input.idempotencyKey?.trim() || null;
+  if (key) {
+    const existing = await env.DB.prepare('SELECT * FROM website_enquiry_status_notifications WHERE idempotency_key = ?')
+      .bind(key).first<LeadStatusNotificationRow>();
+    if (existing) {
+      if (existing.lead_ref !== input.leadRef || existing.new_status !== input.newStatus) return { outcome: 'conflict', error: 'This idempotency key was already used for a different enquiry update.' };
+      return { outcome: 'duplicate', previousStatus: existing.previous_status, newStatus: existing.new_status, notification: existing };
+    }
+  }
+  const lead = await env.DB.prepare(`SELECT lead_ref, customer_name, customer_phone, customer_email, requested_service,
+      customer_request, county, town, follow_up_status
+    FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?`)
+    .bind(input.leadRef, input.organizationId).first<LeadStatusRow>();
+  if (!lead) return { outcome: 'not_found' };
+  if (lead.follow_up_status === input.newStatus) return { outcome: 'unchanged', previousStatus: lead.follow_up_status, newStatus: input.newStatus };
+  const notificationId = `wen_${randomHex(12)}`;
+  const now = new Date().toISOString();
+  const recipient = (lead.customer_email || '').trim().toLowerCase();
+  const subject = buildLeadStatusSubject(lead.lead_ref, input.newStatus);
+  try {
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE lead_enquiries SET follow_up_status = ?, updated_at = ?
+        WHERE lead_ref = ? AND organization_id = ? AND follow_up_status = ? AND follow_up_status <> ?`)
+        .bind(input.newStatus, now, input.leadRef, input.organizationId, lead.follow_up_status, input.newStatus),
+      env.DB.prepare(`INSERT INTO website_enquiry_status_notifications
+        (notification_id, lead_ref, previous_status, new_status, idempotency_key, recipient_email, subject,
+         delivery_status, attempts, last_error, triggered_at, sent_at, created_at, updated_at)
+        SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, ?, NULL, ?, ?
+        WHERE changes() = 1`)
+        .bind(notificationId, input.leadRef, lead.follow_up_status, input.newStatus, key, recipient, subject, now, now, now)
+    ]);
+    if ((results[0]?.meta?.changes || 0) !== 1 || (results[1]?.meta?.changes || 0) !== 1) {
+      const latest = await env.DB.prepare('SELECT follow_up_status FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?')
+        .bind(input.leadRef, input.organizationId).first<{ follow_up_status: LeadFollowUpStatus }>();
+      return latest?.follow_up_status === input.newStatus
+        ? { outcome: 'unchanged', previousStatus: lead.follow_up_status, newStatus: input.newStatus }
+        : { outcome: 'conflict', error: 'The enquiry status changed concurrently. Refresh the enquiry and try again.' };
+    }
+  } catch (error) {
+    if (key) {
+      const existing = await env.DB.prepare('SELECT * FROM website_enquiry_status_notifications WHERE idempotency_key = ?')
+        .bind(key).first<LeadStatusNotificationRow>();
+      if (existing && existing.lead_ref === input.leadRef && existing.new_status === input.newStatus) return { outcome: 'duplicate', previousStatus: existing.previous_status, newStatus: existing.new_status, notification: existing };
+      if (existing) return { outcome: 'conflict', error: 'This idempotency key was already used for a different enquiry update.' };
+    }
+    throw error;
+  }
+  const delivery = await sendLeadStatusEmail(env, lead, {
+    notification_id: notificationId, previous_status: lead.follow_up_status, new_status: input.newStatus,
+    recipient_email: recipient, subject, triggered_at: now
+  });
+  const sentAt = delivery.status === 'sent' ? new Date().toISOString() : null;
+  await env.DB.prepare(`UPDATE website_enquiry_status_notifications
+    SET delivery_status = ?, attempts = CASE WHEN ? = 'pending_configuration' THEN attempts ELSE attempts + 1 END,
+        last_error = ?, sent_at = ?, updated_at = ?
+    WHERE notification_id = ?`)
+    .bind(delivery.status, delivery.status, delivery.error, sentAt, new Date().toISOString(), notificationId).run();
+  const notification = await env.DB.prepare('SELECT * FROM website_enquiry_status_notifications WHERE notification_id = ?')
+    .bind(notificationId).first<LeadStatusNotificationRow>();
+  return { outcome: 'changed', previousStatus: lead.follow_up_status, newStatus: input.newStatus, notification };
+};
+
 const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): ArrayBuffer => {
   const clean = (value: unknown) => String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7E]/g, '?').replace(/[\\()]/g, (c) => `\\${c}`);
   const lines = [
@@ -953,8 +1085,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     ]);
     await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_DRAFTED',?,?,?)")
       .bind(`evt_${randomHex(16)}`,workflowId,auth.user.user_id,JSON.stringify({quoteRef,leadRef,hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,totalKes:total}),now).run();
-    await env.DB.prepare("UPDATE lead_enquiries SET follow_up_status = 'Quote Prepared', updated_at = ? WHERE lead_ref = ? AND organization_id = ?")
-      .bind(now,leadRef,orgId).run();
+    const quoteStatusTransition = await transitionLeadStatus(env, {
+      leadRef, organizationId: orgId, newStatus: 'Quote Prepared',
+      idempotencyKey: `quote-prepared-${workflowId}`
+    });
+    if (quoteStatusTransition.outcome === 'conflict') console.error('Quote was created but lead status transition conflicted:', quoteStatusTransition.error);
     return json({success:true,workflow:{workflowId,leadRef,quoteRef,status:'QUOTE_DRAFT',hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,grandTotalKes:total}},201);
   }
   if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
@@ -1396,16 +1531,29 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     )) {
       return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
     }
-    const status = typeof body.followUpStatus === 'string' ? body.followUpStatus : '';
-    const allowedStatuses = ['New', 'Contacted', 'Survey Requested', 'Survey Booked', 'Survey Completed', 'Quote Prepared', 'Converted', 'Closed'];
-    if (!allowedStatuses.includes(status)) return json({ success: false, error: 'Unsupported follow-up status.' }, 400);
+    const status = typeof body.followUpStatus === 'string' ? body.followUpStatus as LeadFollowUpStatus : '';
+    if (!LEAD_FOLLOW_UP_STATUSES.includes(status)) return json({ success: false, error: 'Unsupported follow-up status.' }, 400);
     const leadRef = decodeURIComponent(leadStatusMatch[1]);
-    const updated = await env.DB.prepare(`
-      UPDATE lead_enquiries SET follow_up_status = ?, updated_at = ?
-      WHERE lead_ref = ? AND organization_id = ?
-    `).bind(status, new Date().toISOString(), leadRef, env.PLATFORM_ORGANIZATION_ID || null).run();
-    if (!updated.meta.changes) return json({ success: false, error: 'Enquiry not found.' }, 404);
-    return json({ success: true, leadRef, followUpStatus: status });
+    const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+    if (idempotencyKey.length > 128) return json({ success: false, error: 'The update idempotency key is too long.' }, 400);
+    const transition = await transitionLeadStatus(env, {
+      leadRef, organizationId: env.PLATFORM_ORGANIZATION_ID || auth.tenantId || '',
+      newStatus: status, idempotencyKey: idempotencyKey || null
+    });
+    if (transition.outcome === 'not_found') return json({ success: false, error: 'Enquiry not found.' }, 404);
+    if (transition.outcome === 'conflict') return json({ success: false, error: transition.error || 'The enquiry status could not be updated.' }, 409);
+    return json({
+      success: true, leadRef, followUpStatus: status,
+      previousStatus: transition.previousStatus || null,
+      statusChanged: transition.outcome === 'changed',
+      duplicateRequest: transition.outcome === 'duplicate',
+      notification: transition.notification ? {
+        notificationId: transition.notification.notification_id,
+        deliveryStatus: transition.notification.delivery_status,
+        attempts: transition.notification.attempts,
+        error: transition.notification.last_error
+      } : null
+    });
   }
   const leadNotifyMatch = path.match(/^\/api\/operations\/leads\/([^/]+)\/notify$/);
   if (method === 'POST' && leadNotifyMatch) {
@@ -1449,16 +1597,29 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     )) {
       return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
     }
+    const organizationId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId || null;
     const result = await env.DB.prepare(`
       SELECT lead_ref, customer_name, customer_phone, customer_email,
         requested_service, customer_request, county, town, source,
         follow_up_status, email_notification_status, email_notification_error, created_at
-      FROM lead_enquiries
-      WHERE organization_id = ?
-      ORDER BY created_at DESC
-      LIMIT 100
-    `).bind(env.PLATFORM_ORGANIZATION_ID || null).all();
-    return json({ success: true, leads: result.results || [] });
+      FROM lead_enquiries WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100
+    `).bind(organizationId).all();
+    const notifications = await env.DB.prepare(`
+      SELECT n.notification_id, n.lead_ref, n.previous_status, n.new_status, n.recipient_email,
+        n.subject, n.delivery_status, n.attempts, n.last_error, n.triggered_at, n.sent_at
+      FROM website_enquiry_status_notifications n
+      JOIN lead_enquiries l ON l.lead_ref = n.lead_ref
+      WHERE l.organization_id = ? ORDER BY n.triggered_at DESC LIMIT 500
+    `).bind(organizationId).all();
+    const byLead = new Map<string, unknown[]>();
+    for (const notification of (notifications.results || []) as Array<Record<string, unknown>>) {
+      const list = byLead.get(String(notification.lead_ref)) || [];
+      list.push(notification);
+      byLead.set(String(notification.lead_ref), list);
+    }
+    return json({ success: true, leads: (result.results || []).map((lead: any) => ({
+      ...lead, statusNotifications: byLead.get(String(lead.lead_ref)) || []
+    })) });
   }
   if (method === 'POST' && path === '/api/recommend') {
     const requestedService = typeof body.requestedService === 'string'
