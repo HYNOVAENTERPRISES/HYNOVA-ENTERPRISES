@@ -2,6 +2,16 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, ClipboardList, Phone, Mail, MapPin } from 'lucide-react';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 
+type StatusNotification = {
+  notification_id: string;
+  previous_status: string;
+  new_status: string;
+  delivery_status: string;
+  attempts: number;
+  last_error: string | null;
+  triggered_at: string;
+  sent_at: string | null;
+};
 type Lead = {
   lead_ref: string;
   customer_name: string;
@@ -15,6 +25,7 @@ type Lead = {
   email_notification_status: string;
   email_notification_error: string | null;
   created_at: string;
+  statusNotifications?: StatusNotification[];
 };
 
 export const LeadInbox: React.FC = () => {
@@ -22,6 +33,7 @@ export const LeadInbox: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryingLead, setRetryingLead] = useState<string | null>(null);
+  const [retryingNotification, setRetryingNotification] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -50,11 +62,16 @@ export const LeadInbox: React.FC = () => {
         method: 'PATCH',
         credentials: 'include',
         headers: { ...(await getAuthHeaders()), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ followUpStatus })
+        body: JSON.stringify({
+          followUpStatus,
+          idempotencyKey: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? crypto.randomUUID()
+            : `lead-status-${leadRef}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+        })
       });
       const result = await response.json() as { success?: boolean; error?: string };
       if (!response.ok || !result.success) throw new Error(result.error || 'Could not update enquiry status.');
-      setLeads((current) => current.map((lead) => lead.lead_ref === leadRef ? { ...lead, follow_up_status: followUpStatus } : lead));
+      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update enquiry status.');
     }
@@ -76,6 +93,26 @@ export const LeadInbox: React.FC = () => {
       setError(err instanceof Error ? err.message : 'Email notification could not be sent.');
     } finally {
       setRetryingLead(null);
+    }
+  };
+
+  const retryStatusNotification = async (leadRef: string, notificationId: string) => {
+    const key = `${leadRef}:${notificationId}`;
+    setRetryingNotification(key);
+    setError('');
+    try {
+      const response = await fetch(getApiUrl(`/api/operations/leads/${encodeURIComponent(leadRef)}/status-notifications/${encodeURIComponent(notificationId)}/retry`), {
+        method: 'POST',
+        credentials: 'include',
+        headers: await getAuthHeaders()
+      });
+      const result = await response.json() as { success?: boolean; status?: string; error?: string };
+      if (!response.ok || !result.success) throw new Error(result.error || 'Status email could not be retried.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Status email could not be retried.');
+    } finally {
+      setRetryingNotification(null);
     }
   };
 
@@ -129,6 +166,33 @@ export const LeadInbox: React.FC = () => {
                 </div>
               </div>
               <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[#554b4c]">{lead.customer_request}</p>
+              {!!lead.statusNotifications?.length && (
+                <div className="mt-4 rounded-xl border border-[#eee7e7] bg-[#fcfbfb] p-3">
+                  <h4 className="text-xs font-extrabold uppercase tracking-wide text-[#554b4c]">Status email history</h4>
+                  <div className="mt-2 space-y-2">
+                    {lead.statusNotifications.map((notification) => {
+                      const retryKey = `${lead.lead_ref}:${notification.notification_id}`;
+                      const canRetry = ['failed', 'pending_configuration'].includes(notification.delivery_status);
+                      return (
+                        <div key={notification.notification_id} className="flex flex-col gap-2 border-t border-[#eee7e7] pt-2 text-xs sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <p className="font-semibold text-[#332d2e]">{notification.previous_status} → {notification.new_status}</p>
+                            <p className="mt-0.5 text-[#6c6263]">{new Date(notification.triggered_at).toLocaleString()} · {notification.delivery_status.replaceAll('_', ' ')} · {notification.attempts} attempt(s)</p>
+                            {notification.last_error && <p className="mt-1 text-amber-800">{notification.last_error}</p>}
+                          </div>
+                          {canRetry && (
+                            <button type="button" disabled={retryingNotification === retryKey}
+                              onClick={() => void retryStatusNotification(lead.lead_ref, notification.notification_id)}
+                              className="self-start rounded-full border border-[#e8e2e2] px-3 py-1 font-semibold text-[#554b4c] disabled:opacity-50">
+                              {retryingNotification === retryKey ? 'Retrying…' : 'Retry status email'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-[#f0ebeb] pt-3 text-xs text-[#6c6263]">
                 <a className="inline-flex items-center gap-1.5 font-semibold hover:text-[#C01E25]" href={`tel:${lead.customer_phone}`}><Phone className="h-3.5 w-3.5" />{lead.customer_phone}</a>
                 {lead.customer_email && <a className="inline-flex items-center gap-1.5 hover:text-[#C01E25]" href={`mailto:${lead.customer_email}`}><Mail className="h-3.5 w-3.5" />{lead.customer_email}</a>}
