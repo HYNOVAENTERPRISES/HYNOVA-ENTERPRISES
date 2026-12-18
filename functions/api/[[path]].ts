@@ -1056,10 +1056,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     const idType = body.idType === 'PASSPORT' ? 'PASSPORT' : body.idType === 'NATIONAL_ID' ? 'NATIONAL_ID' : '';
     const idCountry = typeof body.idCountry === 'string' ? body.idCountry.trim().toUpperCase() : '';
-    const rawIdentity = typeof body.identityNumber === 'string' ? body.identityNumber.trim().toUpperCase().replace(/[\\s-]/g, '') : '';
+    const rawIdentity = typeof body.identityNumber === 'string' ? body.identityNumber.trim().toUpperCase().replace(/[\s-]/g, '') : '';
     if (!env.IDENTITY_HASH_KEY || !idType || !idCountry || idCountry.length !== 2
       || (idCountry === 'KE' && idType !== 'NATIONAL_ID') || (idCountry !== 'KE' && idType !== 'PASSPORT')
-      || (idType === 'NATIONAL_ID' && !/^\\d{7,9}$/.test(rawIdentity))
+      || (idType === 'NATIONAL_ID' && !/^\d{7,9}$/.test(rawIdentity))
       || (idType === 'PASSPORT' && !/^[A-Z0-9]{6,12}$/.test(rawIdentity))) {
       return json({ success: false, error: 'Enter a valid identity document type, issuing country and document number.' }, 400);
     }
