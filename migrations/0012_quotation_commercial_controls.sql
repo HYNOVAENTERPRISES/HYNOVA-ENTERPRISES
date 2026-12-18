@@ -1,5 +1,6 @@
 -- Additive commercial controls for HYNOVA quotations. Preview first; never apply to Production without approval.
 ALTER TABLE project_workflows ADD COLUMN bom_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE project_workflows ADD COLUMN quote_version INTEGER NOT NULL DEFAULT 1 CHECK (quote_version >= 1);
 ALTER TABLE project_workflows ADD COLUMN direct_cost_kes INTEGER NOT NULL DEFAULT 0 CHECK (direct_cost_kes >= 0);
 ALTER TABLE project_workflows ADD COLUMN pricing_mode TEXT NOT NULL DEFAULT 'cost_plus' CHECK (pricing_mode IN ('cost_plus','published_fixed'));
 ALTER TABLE project_workflows ADD COLUMN recommended_subtotal_kes INTEGER NOT NULL DEFAULT 0 CHECK (recommended_subtotal_kes >= 0);
@@ -52,3 +53,17 @@ CREATE TABLE hynova_product_cost_catalog_events (
 );
 CREATE INDEX idx_hynova_product_cost_catalog_events
   ON hynova_product_cost_catalog_events(organization_id, sku, created_at DESC);
+
+CREATE TABLE project_quote_versions (
+  version_id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  workflow_id TEXT NOT NULL REFERENCES project_workflows(workflow_id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL CHECK (version_number >= 1),
+  snapshot_json TEXT NOT NULL,
+  change_reason TEXT NOT NULL,
+  created_by TEXT REFERENCES users(user_id),
+  created_at TEXT NOT NULL,
+  UNIQUE (organization_id, workflow_id, version_number)
+);
+CREATE INDEX idx_project_quote_versions_workflow
+  ON project_quote_versions(organization_id, workflow_id, version_number DESC);
