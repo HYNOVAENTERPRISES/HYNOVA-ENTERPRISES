@@ -17,3 +17,8 @@ PRODUCTION_SMOKE_SESSION_TOKEN=fake-session-token
 PRODUCTION_SMOKE_EXPECTED_TENANT_ID=replace-with-smoke-account-tenant-id
 # D1 is a Wrangler binding, not a .dev.vars value:
 # DB=FAKE_ONLY_CONFIGURE_THE_D1_BINDING_IN_WRANGLER
+
+# Optional server-side lead notification provider (never expose as VITE_ variables).
+RESEND_API_KEY=replace-with-resend-api-key
+BUSINESS_NOTIFICATION_EMAIL=info@hynovaenterprises.com
+RESEND_FROM_EMAIL="HYNOVA Website <notifications@hynovaenterprises.com>"

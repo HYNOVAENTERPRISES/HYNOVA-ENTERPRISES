@@ -4,6 +4,11 @@ import {
   inMemoryPersistence,
   browserPopupRedirectResolver,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+  updateProfile,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
@@ -12,7 +17,16 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 
 // Reuse existing Firebase app instance if already initialized.
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+const configuredFirebase = {
+  ...firebaseConfig,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId
+};
+const app = getApps().length === 0 ? initializeApp(configuredFirebase) : getApp();
 export const auth = initializeAuth(app, {
   persistence: inMemoryPersistence,
   popupRedirectResolver: browserPopupRedirectResolver
@@ -70,6 +84,43 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string;
   } finally {
     isSigningIn = false;
   }
+};
+
+
+export const signInWithCustomerEmail = async (email: string, password: string) => {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return result.user;
+};
+
+const accountActionSettings = (route: '/login' | '/register') => ({
+  url: new URL(route, window.location.origin).toString(),
+  handleCodeInApp: false
+});
+
+export const createCustomerEmailAccount = async (
+  email: string,
+  password: string,
+  displayName: string
+) => {
+  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  await updateProfile(result.user, { displayName: displayName.trim() });
+  await sendEmailVerification(result.user, accountActionSettings('/register'));
+  return result.user;
+};
+
+export const sendCustomerPasswordReset = async (email: string) => {
+  await sendPasswordResetEmail(auth, email.trim(), accountActionSettings('/login'));
+};
+
+export const resendCustomerVerificationEmail = async (user: User) => {
+  await sendEmailVerification(user, accountActionSettings('/register'));
+};
+
+export const refreshCurrentFirebaseUser = async () => {
+  const user = auth.currentUser;
+  if (!user) return null;
+  await user.reload();
+  return auth.currentUser;
 };
 
 export const getAccessToken = async (): Promise<string | null> => {

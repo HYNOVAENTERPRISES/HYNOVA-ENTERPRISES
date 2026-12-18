@@ -1,24 +1,23 @@
-import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
+import { buildPreliminaryAssessment } from '../shared/recommendation-policy';
+import { calculateTechnicianProjectPricing } from '../shared/hynova-technician-pricing';
+import { isAllowedProjectWorkflowTransition } from '../shared/project-workflow';
+import { assessQuotationCommercials, HYNOVA_COST_MARKUP_BPS, HYNOVA_DEPOSIT_PERCENT } from '../shared/quotation-commercial-controls';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
-
 interface D1Result<T = unknown> {
   results: T[];
   success: boolean;
   meta: { changes: number };
 }
-
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
   run(): Promise<D1Result>;
 }
-
 interface D1Database {
   prepare(query: string): D1Statement;
   batch(statements: D1Statement[]): Promise<D1Result[]>;
 }
-
 interface Env {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
@@ -28,8 +27,14 @@ interface Env {
   GEMINI_MODEL?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
+  RESEND_API_KEY?: string;
+  BUSINESS_NOTIFICATION_EMAIL?: string;
+  RESEND_FROM_EMAIL?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  IDENTITY_HASH_KEY?: string;
+  TECHNICIAN_APPLICATION_GLOBAL_DAILY_LIMIT?: string;
 }
-
 interface UserRow {
   user_id: string;
   firebase_uid: string | null;
@@ -43,18 +48,14 @@ const missingRuntimeConfiguration = (env: Env): string[] => {
   if (!env.FIREBASE_PROJECT_ID?.trim()) missing.push('FIREBASE_PROJECT_ID');
   if (!env.PLATFORM_ADMIN_UIDS?.split(',').some((uid) => uid.trim())) missing.push('PLATFORM_ADMIN_UIDS');
   if (!env.PLATFORM_ORGANIZATION_ID?.trim()) missing.push('PLATFORM_ORGANIZATION_ID');
-
   return missing;
 };
-
-
 interface AuthContext {
   user: UserRow;
   tenantId: string | null;
   role: string | null;
   platformAdmin: boolean;
 }
-
 interface FirebaseClaims {
   sub: string;
   aud: string;
@@ -66,19 +67,16 @@ interface FirebaseClaims {
   email_verified?: boolean;
   name?: string;
 }
-
 const FIREBASE_JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 let cachedJwks: JsonWebKey[] | null = null;
 let jwksExpiresAt = 0;
-
 const json = (body: unknown, status = 200, headers?: HeadersInit): Response => {
   const responseHeaders = new Headers(headers);
   responseHeaders.set('Content-Type', 'application/json; charset=utf-8');
   responseHeaders.set('Cache-Control', 'no-store');
   return new Response(JSON.stringify(body), { status, headers: responseHeaders });
 };
-
 const base64UrlDecode = (value: string): ArrayBuffer => {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
   const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
@@ -88,24 +86,20 @@ const base64UrlDecode = (value: string): ArrayBuffer => {
   new Uint8Array(output).set(decoded);
   return output;
 };
-
 const base64UrlEncode = (value: Uint8Array): string => {
   let binary = '';
   for (const byte of value) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 };
-
 const randomHex = (bytes = 24): string => {
   const value = new Uint8Array(bytes);
   crypto.getRandomValues(value);
   return Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
-
 const sha256 = async (value: string): Promise<string> => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
-
 const timingSafeEqual = (left: string, right: string): boolean => {
   if (left.length !== right.length) return false;
   let difference = 0;
@@ -115,6 +109,33 @@ const timingSafeEqual = (left: string, right: string): boolean => {
   return difference === 0;
 };
 
+const hmacSha256 = async (secret: string, value: string): Promise<string> => {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+const verifyTurnstile = async (token: string, secret: string, ip: string): Promise<boolean> => {
+  if (!token || !secret) return false;
+  try {
+    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret, response: token, remoteip: ip }),
+    });
+    const result = await response.json() as { success?: boolean; action?: string };
+    return response.ok && result.success === true;
+  } catch { return false; }
+};
+const incrementApplicationLimit = async (env: Env, bucket: string, nowMs: number, windowMs: number): Promise<number> => {
+  await env.DB.prepare(`INSERT INTO technician_application_rate_limits (bucket_key, window_started_at, request_count, updated_at)
+    VALUES (?, ?, 1, ?) ON CONFLICT(bucket_key) DO UPDATE SET
+    request_count = CASE WHEN window_started_at <= ? THEN 1 ELSE request_count + 1 END,
+    window_started_at = CASE WHEN window_started_at <= ? THEN excluded.window_started_at ELSE window_started_at END,
+    updated_at = excluded.updated_at`)
+    .bind(bucket, nowMs, nowMs, nowMs - windowMs, nowMs - windowMs).run();
+  const row = await env.DB.prepare('SELECT request_count FROM technician_application_rate_limits WHERE bucket_key = ?')
+    .bind(bucket).first<{ request_count: number }>();
+  return row?.request_count || 0;
+};
 const parseBody = async (request: Request): Promise<Record<string, unknown>> => {
   try {
     const body: unknown = await request.json();
@@ -125,45 +146,35 @@ const parseBody = async (request: Request): Promise<Record<string, unknown>> => 
     return {};
   }
 };
-
 const getBearerToken = (request: Request): string | null => {
   const header = request.headers.get('Authorization');
   return header?.startsWith('Bearer ') ? header.slice(7).trim() || null : null;
 };
-
 const getCookieToken = (request: Request): string | null => {
   const cookie = request.headers.get('Cookie') || '';
   const match = cookie.match(/(?:^|;\s*)hynova_session=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : null;
 };
-
 const getPlatformAdminUids = (env: Env): Set<string> =>
   new Set((env.PLATFORM_ADMIN_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean));
-
 const fetchFirebaseJwks = async (): Promise<JsonWebKey[]> => {
   if (cachedJwks && Date.now() < jwksExpiresAt) return cachedJwks;
-
   const response = await fetch(FIREBASE_JWKS_URL);
   if (!response.ok) throw new Error(`Firebase key service returned HTTP ${response.status}`);
   const data = await response.json() as { keys?: JsonWebKey[] };
   if (!Array.isArray(data.keys)) throw new Error('Firebase key service returned an invalid response');
-
   const maxAge = Number(response.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] || 3600);
   cachedJwks = data.keys;
   jwksExpiresAt = Date.now() + Math.min(maxAge, 3600) * 1000;
   return cachedJwks;
 };
-
 const verifyFirebaseIdToken = async (token: string, env: Env): Promise<FirebaseClaims> => {
   if (!env.FIREBASE_PROJECT_ID) throw new Error('FIREBASE_PROJECT_ID is not configured');
-
   const parts = token.split('.');
   if (parts.length !== 3) throw new Error('Malformed Firebase ID token');
-
   const header = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[0]))) as { alg?: string; kid?: string };
   const claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[1]))) as FirebaseClaims;
   if (header.alg !== 'RS256' || !header.kid) throw new Error('Unsupported Firebase ID token signing algorithm');
-
   const jwk = (await fetchFirebaseJwks()).find((key) => (key as JsonWebKey & { kid?: string }).kid === header.kid);
   if (!jwk) throw new Error('Firebase ID token signing key was not found');
   const publicKey = await crypto.subtle.importKey(
@@ -196,7 +207,6 @@ const verifyFirebaseIdToken = async (token: string, env: Env): Promise<FirebaseC
   }
   return claims;
 };
-
 const getFirebaseClaims = async (request: Request, env: Env): Promise<FirebaseClaims | null> => {
   const token = getBearerToken(request);
   if (!token || token.split('.').length !== 3) return null;
@@ -206,12 +216,10 @@ const getFirebaseClaims = async (request: Request, env: Env): Promise<FirebaseCl
     return null;
   }
 };
-
 const getSessionAuth = async (request: Request, env: Env): Promise<AuthContext | null> => {
   const claims = await getFirebaseClaims(request, env);
   const token = request.headers.get('x-session-token') || getCookieToken(request);
   if (!claims || !token || token.split('.').length === 3) return null;
-
   const tokenHash = await sha256(token);
   const row = await env.DB.prepare(`
     SELECT u.user_id, u.firebase_uid, u.phone, u.email, u.display_name,
@@ -230,12 +238,10 @@ const getSessionAuth = async (request: Request, env: Env): Promise<AuthContext |
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
     return null;
   }
-
   const platformAdmin = Boolean(row.firebase_uid && getPlatformAdminUids(env).has(row.firebase_uid));
   if (!platformAdmin && !row.role) return null;
   return { user: row, tenantId: row.tenant_id, role: row.role || (platformAdmin ? 'ADMIN' : null), platformAdmin };
 };
-
 const createSession = async (
   env: Env,
   userId: string,
@@ -249,7 +255,6 @@ const createSession = async (
   `).bind(`ses_${randomHex(16)}`, await sha256(sessionToken), userId, tenantId, expiresAt, new Date().toISOString()).run();
   return { sessionToken, expiresAt };
 };
-
 const getMemberships = async (env: Env, userId: string) =>
   (await env.DB.prepare(`
     SELECT t.tenant_id, t.name, t.tenant_type, tm.role
@@ -258,14 +263,11 @@ const getMemberships = async (env: Env, userId: string) =>
     WHERE tm.user_id = ? AND tm.status = 'active' AND t.status = 'active'
     ORDER BY t.tenant_type, t.name
   `).bind(userId).all()).results as Array<{ tenant_id: string; name: string; tenant_type: string; role: string }>;
-
 const requireAuth = async (request: Request, env: Env): Promise<AuthContext | Response> => {
   const auth = await getSessionAuth(request, env);
   return auth || json({ success: false, error: 'Authentication required.' }, 401);
 };
-
 const isResponse = (value: AuthContext | Response): value is Response => value instanceof Response;
-
 const getOriginHeaders = (request: Request): Headers => {
   const headers = new Headers();
   const origin = request.headers.get('Origin');
@@ -284,7 +286,6 @@ const getOriginHeaders = (request: Request): Headers => {
   headers.set('X-Content-Type-Options', 'nosniff');
   return headers;
 };
-
 const findUserByFirebaseUid = async (env: Env, claims: FirebaseClaims): Promise<UserRow> => {
   const current = await env.DB.prepare('SELECT * FROM users WHERE firebase_uid = ?').bind(claims.sub).first<UserRow>();
   if (current) {
@@ -303,9 +304,7 @@ const findUserByFirebaseUid = async (env: Env, claims: FirebaseClaims): Promise<
   if (!user) throw new Error('Could not create or load Firebase identity');
   return user;
 };
-
 const createRecordId = (prefix: string): string => `${prefix}-${randomHex(8).toUpperCase()}`;
-
 const saveTenantRecord = async (
   env: Env,
   tenantId: string,
@@ -323,7 +322,6 @@ const saveTenantRecord = async (
   `).bind(tenantId, organizationId, collection, recordId, JSON.stringify(data), now, now).run();
   if (!result.meta.changes) throw new Error('Record ID already exists.');
 };
-
 const readTenantRecords = async (
   env: Env,
   tenantId: string,
@@ -337,7 +335,6 @@ const readTenantRecords = async (
   `).bind(collection, tenantId, organizationId, organizationId).all<{ data_json: string }>();
   return result.results.map((row) => JSON.parse(row.data_json) as unknown);
 };
-
 const getPlatformOrganization = async (env: Env): Promise<string | null> => {
   const organizationId = env.PLATFORM_ORGANIZATION_ID?.trim();
   if (!organizationId) return null;
@@ -347,7 +344,6 @@ const getPlatformOrganization = async (env: Env): Promise<string | null> => {
   `).bind(organizationId).first<{ tenant_id: string }>();
   return row?.tenant_id || null;
 };
-
 const recordVerifiedPaystackSuccess = async (
   env: Env,
   reference: string,
@@ -364,7 +360,123 @@ const recordVerifiedPaystackSuccess = async (
       .bind(invoiceId, invoiceId)
   ]);
 };
-
+type LeadEmailPayload = {
+  lead_ref: string; customer_name: string; customer_phone: string; customer_email: string;
+  requested_service: string; customer_request: string; county: string; town: string;
+};
+const sendLeadEmails = async (env: Env, lead: LeadEmailPayload): Promise<{ status: 'sent' | 'partial' | 'failed'; error: string | null }> => {
+  if (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) return { status: 'failed', error: 'Email notification provider is not configured.' };
+  if (!lead.customer_email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.customer_email)) return { status: 'failed', error: 'A valid customer email is required for both enquiry copies.' };
+  const common = [
+    `Enquiry reference: ${lead.lead_ref}`, `Name: ${lead.customer_name}`, `Phone: ${lead.customer_phone}`,
+    `Email: ${lead.customer_email}`, `Service requested: ${lead.requested_service}`,
+    `Customer request: ${lead.customer_request}`, `Location: ${lead.town}, ${lead.county}`
+  ];
+  const messages = [
+    { recipient: env.BUSINESS_NOTIFICATION_EMAIL, suffix: 'business', subject: `New HYNOVA website enquiry: ${lead.lead_ref}`, text: [...common, 'Follow-up status: New'].join('\n') },
+    { recipient: lead.customer_email, suffix: 'customer', subject: `We received your HYNOVA enquiry: ${lead.lead_ref}`, text: [`Jambo ${lead.customer_name},`, '', 'Thank you for contacting HYNOVA Enterprises. Here is a copy of your enquiry for your records:', '', ...common, '', 'Our team will review your request and contact you to agree on the next step. This acknowledgement is not a confirmed survey booking or final quotation.', '', 'HYNOVA Enterprises'].join('\n') }
+  ];
+  const results = await Promise.allSettled(messages.map(async (message) => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `hynova-lead-${lead.lead_ref}-${message.suffix}` },
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [message.recipient], subject: message.subject, text: message.text })
+    });
+    if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status} for ${message.suffix} copy`);
+  }));
+  const sent = results.filter((result) => result.status === 'fulfilled').length;
+  const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    .map((result) => result.reason instanceof Error ? result.reason.message : 'Email delivery failed');
+  return { status: sent === 2 ? 'sent' : sent === 1 ? 'partial' : 'failed', error: errors.length ? errors.join('; ').slice(0, 240) : null };
+};
+type TechnicianStatusEmail = { applicationRef: string; fullName: string; email: string; status: 'UNDER VERIFICATION' | 'APPROVED' | 'REJECTED' };
+const sendTechnicianStatusEmail = async (env: Env, application: TechnicianStatusEmail): Promise<{ status: 'sent' | 'failed' | 'pending_configuration'; error: string | null }> => {
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return { status: 'pending_configuration', error: 'Resend notification configuration is incomplete.' };
+  if (!application.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(application.email)) return { status: 'failed', error: 'Applicant email address is invalid.' };
+  const messages: Record<TechnicianStatusEmail['status'], { subject: string; body: string }> = {
+    'UNDER VERIFICATION': { subject: `HYNOVA application update: verification in progress — ${application.applicationRef}`, body: `Hello ${application.fullName},\n\nYour HYNOVA technician application (${application.applicationRef}) has moved to UNDER VERIFICATION. Our operations team is carrying out additional checks. We will contact you if any further information is required.\n\nThis is not yet an approval or an offer of work. Please keep your application reference for future communication.\n\nKind regards,\nHYNOVA Enterprises` },
+    APPROVED: { subject: `Your HYNOVA technician application has been approved — ${application.applicationRef}`, body: `Hello ${application.fullName},\n\nGood news. Your application to join the HYNOVA technician network (${application.applicationRef}) has been APPROVED.\n\nOur operations team will contact you with the next onboarding steps, including any outstanding profile, compliance or orientation requirements. Approval does not guarantee an immediate project assignment; assignments depend on customer demand, location, skills and availability.\n\nPlease keep your application reference for future communication.\n\nWelcome to the HYNOVA network.\n\nKind regards,\nHYNOVA Enterprises` },
+    REJECTED: { subject: `HYNOVA technician application update — ${application.applicationRef}`, body: `Hello ${application.fullName},\n\nThank you for your interest in joining the HYNOVA technician network and for the time you invested in your application (${application.applicationRef}). After review, we are unable to approve your application at this time.\n\nIf you have questions about the process or believe additional information should be considered, please contact HYNOVA Enterprises and quote your application reference.\n\nWe appreciate your interest and wish you well.\n\nKind regards,\nHYNOVA Enterprises` }
+  };
+  try {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `hynova-technician-status-${application.applicationRef}-${application.status.toLowerCase().replace(/[^a-z]+/g, '-')}` },
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [application.email], subject: messages[application.status].subject, text: messages[application.status].body })
+    });
+    if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status}.`);
+    return { status: 'sent', error: null };
+  } catch (error) {
+    return { status: 'failed', error: error instanceof Error ? error.message.slice(0, 240) : 'Applicant status email failed.' };
+  }
+};
+const escapeHtml = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[character] || character));
+const buildWorkflowQuotePdf = (workflow: Record<string, unknown>): ArrayBuffer => {
+  const clean = (value: unknown) => String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7E]/g, '?').replace(/[\\()]/g, (c) => `\\${c}`);
+  const lines = [
+    'HYNOVA ENTERPRISES',
+    'PROJECT QUOTATION',
+    `Quote reference: ${workflow.quote_ref}`,
+    `Enquiry reference: ${workflow.lead_ref}`,
+    `Customer: ${workflow.customer_name}`,
+    `Email: ${workflow.customer_email || 'Not supplied'}`,
+    `Phone: ${workflow.customer_phone}`,
+    `Location: ${workflow.town}, ${workflow.county}`,
+    '',
+    'REQUESTED SERVICE',
+    String(workflow.requested_service || ''),
+    '',
+    'APPROVED SCOPE',
+    ...String(workflow.project_scope || '').match(/.{1,88}(?:\s|$)/g) || [String(workflow.project_scope || '')],
+    '',
+    `Published package / equipment and materials: KES ${Number(workflow.hardware_subtotal_kes || 0).toLocaleString('en-KE')}`,
+    `Labour and installation: KES ${Number(workflow.labour_kes || 0).toLocaleString('en-KE')}`,
+    `Subtotal: KES ${(Number(workflow.hardware_subtotal_kes || 0) + Number(workflow.labour_kes || 0)).toLocaleString('en-KE')}`,
+    `VAT (16%): KES ${Number(workflow.vat_kes || 0).toLocaleString('en-KE')}`,
+    `TOTAL INCLUDING VAT: KES ${Number(workflow.grand_total_kes || 0).toLocaleString('en-KE')}`,
+    '',
+    `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
+    `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
+    `Quotation version: v${Number(workflow.quote_version || 1)}`,
+    'Payment terms: 70% deposit on quotation acceptance; 30% balance on completion and sign-off.',
+    `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
+    `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
+    'Payment terms: 70% deposit on quotation acceptance; 30% balance on completion and sign-off.',
+    `Deposit (70%): KES ${Number(workflow.deposit_required_kes || Math.round(Number(workflow.grand_total_kes || 0) * 0.70)).toLocaleString('en-KE')}`,
+    `Balance (30%): KES ${Number(workflow.balance_due_kes || (Number(workflow.grand_total_kes || 0) - Math.round(Number(workflow.grand_total_kes || 0) * 0.70))).toLocaleString('en-KE')}`,
+    'Payment terms: 70% deposit on quotation acceptance; 30% balance on completion and sign-off.',
+    'Validity: 14 days from approval.',
+    'Final site conditions and any exclusions are subject to the approved written scope.',
+    'This quotation is issued by HYNOVA Enterprises.'
+  ];
+  const commands = ['BT', '/F1 10 Tf', '50 790 Td', '14 TL'];
+  lines.slice(0, 52).forEach((line, index) => {
+    if (index) commands.push('T*');
+    commands.push(`(${clean(line)}) Tj`);
+  });
+  commands.push('ET');
+  const stream = commands.join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${new TextEncoder().encode(stream).length} >>\nstream\n${stream}\nendstream`
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((object, index) => {
+    offsets.push(new TextEncoder().encode(pdf).length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xrefOffset = new TextEncoder().encode(pdf).length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.slice(1).forEach((offset) => { pdf += `${String(offset).padStart(10, '0')} 00000 n \n`; });
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return new TextEncoder().encode(pdf).buffer as ArrayBuffer;
+};
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
   for (const header of sanitizedHeaders.keys()) {
@@ -373,14 +485,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
   }
   request = new Request(request, { headers: sanitizedHeaders });
-
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
   if (!env.DB) return json({ success: false, error: 'Cloudflare D1 binding DB is not configured.' }, 503);
-
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
-
   if (method === 'POST' && path === '/api/payments/webhook') {
     const apiSecret = env.PAYSTACK_SECRET_KEY || '';
     const webhookSecret = env.PAYSTACK_WEBHOOK_SECRET || '';
@@ -420,13 +529,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await recordVerifiedPaystackSuccess(env, reference, paymentInvoice.invoice_id, verified.data.id);
     return json({ success: true, received: true });
   }
-
   const body = method === 'POST' || method === 'PATCH' ? await parseBody(request) : {};
-
   if (method === 'GET' && path === '/api/health') {
     return json({ success: true, service: 'HYNOVA Cloudflare API', timestamp: new Date().toISOString() });
   }
-
   if (method === 'POST' && path === '/api/auth/google/session') {
     const token = getBearerToken(request);
     if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
@@ -437,14 +543,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'Google sign-in could not be verified.' }, 401);
     }
     if (!claims.email || claims.email_verified !== true) return json({ success: false, error: 'A verified Google email is required.' }, 403);
-
     const user = await findUserByFirebaseUid(env, claims);
     const memberships = await getMemberships(env, user.user_id);
     const platformAdmin = getPlatformAdminUids(env).has(claims.sub);
     if (!memberships.length && !platformAdmin) {
       return json({ success: false, error: 'This Google account has no organization access. Ask an organization administrator for an invitation.' }, 403);
     }
-
     const requestedTenant = typeof body.tenantId === 'string' ? body.tenantId : null;
     if (memberships.length > 1 && !requestedTenant) {
       return json({ success: false, code: 'TENANT_SELECTION_REQUIRED', memberships, platformAdmin }, 409);
@@ -464,7 +568,85 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       platformAdmin
     });
   }
+  if (method === 'POST' && path === '/api/auth/customer/register') {
+    const token = getBearerToken(request);
+    if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
+    let claims: FirebaseClaims;
+    try {
+      claims = await verifyFirebaseIdToken(token, env);
+    } catch {
+      return json({ success: false, error: 'Your sign-in could not be verified. Please sign in again.' }, 401);
+    }
+    if (!claims.email || claims.email_verified !== true) {
+      return json({ success: false, error: 'Verify your email address before creating a HYNOVA customer account.' }, 403);
+    }
 
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.replace(/[\s()-]/g, '') : '';
+    if (fullName.length < 2 || fullName.length > 120) {
+      return json({ success: false, error: 'Enter your full name (2–120 characters).' }, 400);
+    }
+    if (!/^\+?\d{8,15}$/.test(phone)) {
+      return json({ success: false, error: 'Enter a valid phone number including the country code where applicable.' }, 400);
+    }
+
+    const user = await findUserByFirebaseUid(env, { ...claims, name: fullName });
+    const phoneOwner = await env.DB.prepare(
+      'SELECT user_id FROM users WHERE phone = ? AND user_id <> ?'
+    ).bind(phone, user.user_id).first<{ user_id: string }>();
+    if (phoneOwner) return json({ success: false, error: 'That phone number is already linked to another account.' }, 409);
+
+    const existingCustomer = await env.DB.prepare(
+      `SELECT tm.tenant_id, tm.status, t.status AS tenant_status
+       FROM tenant_memberships tm
+       JOIN tenants t ON t.tenant_id = tm.tenant_id
+       WHERE tm.user_id = ? AND tm.role = 'CUSTOMER'`
+    ).bind(user.user_id).first<{ tenant_id: string; status: string; tenant_status: string }>();
+    if (existingCustomer?.status === 'suspended' || existingCustomer?.tenant_status === 'suspended') {
+      return json({ success: false, error: 'This customer account is suspended. Please contact HYNOVA support.' }, 403);
+    }
+
+    const tenantId = existingCustomer?.tenant_id || `customer_${user.user_id}`;
+    if (!existingCustomer) {
+      const now = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO tenants (tenant_id, tenant_type, name, status, created_at) VALUES (?, 'customer', ?, 'active', ?)"
+        ).bind(tenantId, `${fullName} — HYNOVA Customer`, now),
+        env.DB.prepare(`
+          INSERT INTO tenant_memberships (tenant_id, user_id, role, status, created_at)
+          VALUES (?, ?, 'CUSTOMER', 'active', ?)
+          ON CONFLICT(tenant_id, user_id) DO NOTHING
+        `).bind(tenantId, user.user_id, now)
+      ]);
+    }
+
+    await env.DB.prepare('UPDATE users SET email = ?, display_name = ?, phone = ? WHERE user_id = ?')
+      .bind(claims.email.toLowerCase(), fullName, phone, user.user_id).run();
+
+    const membership = await env.DB.prepare(`
+      SELECT tm.tenant_id, tm.role, t.name, t.tenant_type
+      FROM tenant_memberships tm
+      JOIN tenants t ON t.tenant_id = tm.tenant_id
+      WHERE tm.user_id = ? AND tm.role = 'CUSTOMER'
+        AND tm.status = 'active' AND t.status = 'active'
+    `).bind(user.user_id).first<{ tenant_id: string; role: string; name: string; tenant_type: string }>();
+    if (!membership) {
+      return json({ success: false, error: 'Your customer account could not be activated. Please contact HYNOVA support.' }, 409);
+    }
+
+    const session = await createSession(env, user.user_id, membership.tenant_id);
+    return json({
+      success: true,
+      registered: true,
+      sessionToken: session.sessionToken,
+      expiresAt: session.expiresAt,
+      user: { userId: user.user_id, email: claims.email.toLowerCase(), displayName: fullName },
+      tenant: { tenant_id: membership.tenant_id, name: membership.name, tenant_type: membership.tenant_type, role: membership.role },
+      memberships: await getMemberships(env, user.user_id),
+      platformAdmin: getPlatformAdminUids(env).has(claims.sub)
+    }, 201);
+  }
   if (method === 'GET' && path === '/api/auth/me') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -480,7 +662,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       memberships: await getMemberships(env, auth.user.user_id)
     });
   }
-
   if (method === 'POST' && path === '/api/auth/tenant/select') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -496,7 +677,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const session = await createSession(env, auth.user.user_id, tenantId);
     return json({ success: true, sessionToken: session.sessionToken, expiresAt: session.expiresAt, tenantId, role: membership.role });
   }
-
   if (method === 'POST' && path === '/api/auth/logout') {
     const tokens = new Set<string>();
     for (const token of [request.headers.get('x-session-token'), getCookieToken(request)]) {
@@ -509,7 +689,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       'Set-Cookie': 'hynova_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
     });
   }
-
   if (method === 'POST' && path === '/api/admin/organizations') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -525,7 +704,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const session = await createSession(env, auth.user.user_id, tenantId);
     return json({ success: true, organization: { tenantId, name, role: 'OWNER' }, sessionToken: session.sessionToken });
   }
-
   const inviteMatch = path.match(/^\/api\/organizations\/([^/]+)\/invites$/);
   if (method === 'POST' && inviteMatch) {
     const auth = await requireAuth(request, env);
@@ -554,7 +732,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     `).bind(inviteId, tenantId, email, role, await sha256(inviteToken), auth.user.user_id, expiresAt, new Date().toISOString()).run();
     return json({ success: true, inviteId, inviteToken, expiresAt });
   }
-
   if (method === 'POST' && path === '/api/organization-invites/accept') {
     const token = getBearerToken(request);
     if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
@@ -576,6 +753,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!invite || invite.accepted_at || invite.expires_at <= Date.now() || invite.email !== claims.email.toLowerCase()) {
       return json({ success: false, error: 'Invitation is invalid, expired, already used, or belongs to another email.' }, 403);
     }
+    if (invite.role === 'TECHNICIAN') {
+      const approvedApplication = await env.DB.prepare(
+        "SELECT application_ref FROM technician_applications WHERE lower(email) = ? AND status = 'APPROVED' ORDER BY updated_at DESC LIMIT 1"
+      ).bind(claims.email.toLowerCase()).first<{ application_ref: string }>();
+      if (!approvedApplication) {
+        return json({ success: false, error: 'Technician access requires an approved HYNOVA technician application.' }, 403);
+      }
+    }
     const user = await findUserByFirebaseUid(env, claims);
     await env.DB.batch([
       env.DB.prepare(`
@@ -588,86 +773,906 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     ]);
     return json({ success: true, tenantId: invite.tenant_id, role: invite.role });
   }
-
-  if (method === 'POST' && path === '/api/recommend') {
-    const budget = Number(body.budget);
-    if (!Number.isFinite(budget) || budget < 5000) {
-      return json({
-        success: false,
-        error: 'The minimum permitted AI project budget is KES 5,000.',
-        minBudgetKES: 5000
-      }, 400);
+  const pricingSettingsPath = path === '/api/operations/technician-pricing-settings';
+  if ((method === 'GET' || method === 'PUT') && pricingSettingsPath) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Pricing configuration is restricted to authorized HYNOVA administrators.' }, 403);
     }
-    const location = typeof body.location === 'string' ? body.location : 'Nairobi County';
-    const propertyType = typeof body.propertyType === 'string' ? body.propertyType : 'Residential Villa / Compound';
-    const needs = Array.isArray(body.needs)
-      ? body.needs.filter((item): item is string => typeof item === 'string')
-      : [typeof body.needs === 'string' ? body.needs : 'Solar & CCTV'];
-    const recommendation = HynovaAdvisorEngine.generateThreeTierRecommendation({
-      categoryText: needs.join(' '),
-      selectedBudgetKES: budget,
-      location,
-      propertyType,
-      goalsText: typeof body.goals === 'string' ? body.goals : ''
+    if (method === 'GET') {
+      const settings = await env.DB.prepare('SELECT associate_hourly_kes, professional_hourly_kes, specialist_hourly_kes, platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first();
+      return settings ? json({ success: true, settings }) : json({ success: false, error: 'Compensation settings are not initialized. Apply migration 0005.' }, 503);
+    }
+    const values = [body.associateHourlyKes, body.professionalHourlyKes, body.specialistHourlyKes, body.platformMarkupBps, body.minimumPlatformFeeKes];
+    if (values.some(v => !Number.isInteger(v) || Number(v) < 0) || Number(body.platformMarkupBps) > 10000
+      || Number(body.associateHourlyKes) > 100000 || Number(body.professionalHourlyKes) > 100000 || Number(body.specialistHourlyKes) > 100000
+      || Number(body.minimumPlatformFeeKes) > 1000000) return json({ success: false, error: 'Enter valid non-negative whole-number pricing settings.' }, 400);
+    await env.DB.prepare(`UPDATE technician_compensation_settings SET associate_hourly_kes = ?, professional_hourly_kes = ?, specialist_hourly_kes = ?, platform_markup_bps = ?, minimum_platform_fee_kes = ?, updated_at = ?, updated_by = ? WHERE settings_id = 1`)
+      .bind(...values, new Date().toISOString(), auth.user.user_id).run();
+    return json({ success: true });
+  }
+  if (method === 'POST' && path === '/api/operations/technician-calculations') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Technician pricing is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const projectRef = typeof body.projectRef === 'string' ? body.projectRef.trim() : '';
+    const customerRef = typeof body.customerRef === 'string' ? body.customerRef.trim() : '';
+    const service = typeof body.serviceCategory === 'string' ? body.serviceCategory.trim() : '';
+    const description = typeof body.projectDescription === 'string' ? body.projectDescription.trim() : '';
+    const technician = typeof body.technicianName === 'string' ? body.technicianName.trim() : '';
+    const level = typeof body.technicianLevel === 'string' ? body.technicianLevel : '';
+    const settings = await env.DB.prepare('SELECT associate_hourly_kes, professional_hourly_kes, specialist_hourly_kes, platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first<any>();
+    if (!settings) return json({ success: false, error: 'Apply migration 0005 before saving calculations.' }, 503);
+    const rateByLevel: Record<string,number> = {ASSOCIATE:settings.associate_hourly_kes,PROFESSIONAL:settings.professional_hourly_kes,SPECIALIST:settings.specialist_hourly_kes};
+    const rate = body.hourlyRateOverride === undefined ? rateByLevel[level] : Number(body.hourlyRateOverride);
+    const hours = Number(body.approvedHours), extra = Number(body.additionalApprovedHours || 0);
+    const extraReason = typeof body.additionalHoursReason === 'string' ? body.additionalHoursReason.trim() : '';
+    const overrideReason = typeof body.overrideReason === 'string' ? body.overrideReason.trim() : '';
+    const variationApproved = body.customerVariationApproved === true;
+    const transport = Number(body.transportKes || 0), materials = Number(body.materialsKes || 0), equipment = Number(body.equipmentKes || 0);
+    const other = Number(body.otherExpensesKes || 0), tax = Number(body.taxAmountKes || 0);
+    if (!projectRef || projectRef.length > 100 || !service || service.length > 120 || !description || description.length > 2000
+      || !technician || technician.length > 160 || !Object.prototype.hasOwnProperty.call(rateByLevel, level) || !Number.isFinite(rate) || rate < 0 || rate > 100000
+      || !Number.isFinite(hours) || hours <= 0 || hours > 1000 || !Number.isFinite(extra) || extra < 0 || extra > 1000
+      || [transport,materials,equipment,other,tax].some(v => !Number.isFinite(v) || v < 0 || v > 100000000)
+      || (body.hourlyRateOverride !== undefined && overrideReason.length < 5)
+      || (extra > 0 && (!variationApproved || extraReason.length < 5))) {
+      return json({ success: false, error: 'Check project details, approved hours, compensation level and expense amounts. Rate overrides require a reason.' }, 400);
+    }
+    const labour = Math.round(rate * (hours + extra));
+    const fee = Math.max(Math.round(labour * settings.platform_markup_bps / 10000), settings.minimum_platform_fee_kes);
+    const customerTotal = labour + fee + transport + materials + equipment + other + tax;
+    const id = `tcalc_${randomHex(16)}`, now = new Date().toISOString();
+    await env.DB.prepare(`INSERT INTO technician_project_calculations
+      (calculation_id, project_ref, customer_ref, service_category, project_description, technician_name, technician_level, hourly_rate_kes, approved_hours, additional_approved_hours, technician_labour_kes, platform_fee_kes, transport_kes, materials_kes, equipment_kes, other_expenses_kes, tax_amount_kes, customer_total_kes, technician_payout_kes, platform_revenue_kes, created_by, created_at, rate_override_reason, additional_hours_reason, customer_variation_approved)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, projectRef, customerRef || null, service, description, technician, level, rate, hours, extra, labour, fee, transport, materials, equipment, other, tax, customerTotal, labour, fee, auth.user.user_id, now,
+        body.hourlyRateOverride !== undefined ? overrideReason : null, extra > 0 ? extraReason : null, variationApproved ? 1 : 0).run();
+    return json({ success: true, calculation: { calculationId:id, projectRef, technicianLevel:level, hourlyRateKes:rate, approvedHours:hours, additionalApprovedHours:extra, technicianLabourKes:labour, platformFeeKes:fee, transportKes:transport, materialsKes:materials, equipmentKes:equipment, otherExpensesKes:other, taxAmountKes:tax, customerTotalKes:customerTotal, technicianPayoutKes:labour, platformRevenueKes:fee } }, 201);
+  }
+  const publicQuoteMatch = path.match(new RegExp("^/api/public/quotes/([^/]+)$"));
+  const publicQuoteAcceptMatch = path.match(new RegExp("^/api/public/quotes/([^/]+)/accept$"));
+  const publicCompletionMatch = path.match(new RegExp("^/api/public/completions/([^/]+)$"));
+  const publicCompletionConfirmMatch = path.match(new RegExp("^/api/public/completions/([^/]+)/confirm$"));
+  const publicQuotePageMatch = path.match(new RegExp("^/q/([^/]+)$"));
+  const publicCompletionPageMatch = path.match(new RegExp("^/c/([^/]+)$"));
+  if ((method === 'GET' && publicQuoteMatch) || (method === 'GET' && publicCompletionMatch)) {
+    const isQuote = Boolean(publicQuoteMatch);
+    const token = decodeURIComponent((publicQuoteMatch || publicCompletionMatch)![1]);
+    const tokenHash = await sha256(token);
+    const row = isQuote
+      ? await env.DB.prepare(`SELECT quote_ref, lead_ref, customer_name, customer_email, customer_phone, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, deposit_required_kes, balance_due_kes, quote_version, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>()
+      : await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, project_scope, completion_notes, evidence_json, status, completion_token_expires_at FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    const expiry = isQuote ? row?.quote_token_expires_at : row?.completion_token_expires_at;
+    if (!row || !expiry || expiry < Date.now() || (isQuote && row.status !== 'QUOTE_APPROVED') || (!isQuote && row.status !== 'AWAITING_CUSTOMER_CONFIRMATION')) {
+      return json({ success: false, error: 'This HYNOVA link is invalid, expired or no longer active.' }, 404);
+    }
+    if (isQuote) return json({ success: true, quote: row });
+    return json({ success: true, completion: { ...row, evidence: JSON.parse(row.evidence_json || '[]') } });
+  }
+  if (method === 'POST' && publicQuoteAcceptMatch) {
+    const tokenHash = await sha256(decodeURIComponent(publicQuoteAcceptMatch[1]));
+    const now = new Date().toISOString();
+    const row = await env.DB.prepare(`SELECT workflow_id, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!row || !isAllowedProjectWorkflowTransition(row.status, 'CUSTOMER_ACCEPTED') || row.quote_token_expires_at < Date.now()) return json({ success: false, error: 'This quotation cannot be accepted. Ask HYNOVA for a current link.' }, 409);
+    const updated = await env.DB.prepare(`UPDATE project_workflows SET status = 'CUSTOMER_ACCEPTED', customer_accepted_at = ?, updated_at = ? WHERE workflow_id = ? AND status = 'QUOTE_APPROVED'`)
+      .bind(now, now, row.workflow_id).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'This quotation has already been actioned.' }, 409);
+    await env.DB.prepare("UPDATE quotes SET status='Accepted' WHERE quote_ref=(SELECT quote_ref FROM project_workflows WHERE workflow_id=?)").bind(row.workflow_id).run();
+    await env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at) VALUES (?, ?, 'CUSTOMER_ACCEPTED_QUOTE', NULL, '{}', ?)`)
+      .bind(`evt_${randomHex(16)}`, row.workflow_id, now).run();
+    return json({ success: true, status: 'CUSTOMER_ACCEPTED' });
+  }
+  if (method === 'POST' && publicCompletionConfirmMatch) {
+    const tokenHash = await sha256(decodeURIComponent(publicCompletionConfirmMatch[1]));
+    const now = new Date().toISOString();
+    const row = await env.DB.prepare(`SELECT workflow_id, quote_ref, requested_service, project_scope, grand_total_kes, technician_name, status, completion_token_expires_at, hourly_rate_kes, approved_hours, technician_level, created_by FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!row || !isAllowedProjectWorkflowTransition(row.status, 'COMPLETED') || row.completion_token_expires_at < Date.now()) return json({ success: false, error: 'This completion confirmation link is invalid or expired.' }, 409);
+    const settings = await env.DB.prepare('SELECT platform_markup_bps, minimum_platform_fee_kes FROM technician_compensation_settings WHERE settings_id = 1').first<any>();
+    if (!settings) return json({ success: false, error: 'Technician compensation settings are not initialized.' }, 503);
+    const totals = calculateTechnicianProjectPricing({
+      hourlyRateKes: Number(row.hourly_rate_kes), approvedHours: Number(row.approved_hours),
+      platformMarkupBps: Number(settings.platform_markup_bps), minimumPlatformFeeKes: Number(settings.minimum_platform_fee_kes)
     });
-    const activeTier = recommendation.hynovaRecommendedTier;
-    const hardwareBillOfMaterials = activeTier.items
-      .filter((item) => !item.isService)
-      .map((item) => ({
-        item: item.name,
-        specs: item.description,
-        quantity: `${item.quantity} ${item.uom}`,
-        supplierCategory: item.sku.startsWith('HYN-SOL')
-          ? 'Solar Power'
-          : item.sku.startsWith('HYN-SEC') || item.sku.startsWith('HYN-CAM')
-            ? 'Security Optics'
-            : 'Infrastructure'
-      }));
-    return json({
-      success: true,
-      data: {
-        packageName: `HYNOVA ${recommendation.scopeCategory} — ${activeTier.headline}`,
-        executiveSummary: `Catalog-verified ${recommendation.scopeCategory.toLowerCase()} engineered for ${propertyType} in ${location}, within your KES ${budget.toLocaleString()} budget.`,
-        affordabilityPromise: budget <= 20000
-          ? "Let's start with what you have and build from there. (Tuanze na kile ulicho nacho.)"
-          : 'Our recommended option gives you the strongest solution within your selected budget.',
-        pricingDisclaimer: recommendation.pricingIntegrityNote,
-        estimatedProjectRangeKES: `KES ${recommendation.lowestPriceTier.grandTotalInclVatKES.toLocaleString()} – KES ${activeTier.grandTotalInclVatKES.toLocaleString()}`,
-        recommendedTier: 'Recommended',
-        lowestPriceTier: recommendation.lowestPriceTier,
-        middlePriceTier: recommendation.middlePriceTier,
-        hynovaRecommendedTier: activeTier,
-        selectedBudgetKES: budget,
-        technicianStatus: recommendation.technicianStatus,
-        pricingIntegrityNote: recommendation.pricingIntegrityNote,
-        phasedRoadmap: {
-          achievedToday: activeTier.phasedPath?.achievedToday || [],
-          phasedApproach: activeTier.phasedPath?.phasedApproach || [],
-          futureUpgrades: activeTier.phasedPath?.futureUpgrades || [],
-          costEffectiveSummary: activeTier.phasedPath?.costAdvantage || recommendation.pricingIntegrityNote
-        },
-        estimatedCosts: {
-          hardwareKES: activeTier.hardwareTotalInclVatKES,
-          installationKES: activeTier.servicesTotalInclVatKES,
-          permitsAndCommissioningKES: 0,
-          totalKES: activeTier.grandTotalInclVatKES,
-          monthlyFinancingEstimateKES: Math.round(activeTier.grandTotalInclVatKES / 12 * 1.08)
-        },
-        timeline: activeTier.estimatedTimeline,
-        hardwareBillOfMaterials,
-        requiredTechnician: {
-          specialty: activeTier.headline.includes('Solar') ? 'Solar PV & Inverter Systems' : 'Smart Security & Data Cabling',
-          minimumRank: 'Certified Technician',
-          certificationsRequired: ['NCA Telecommunications', 'EPRA Solar Compliance'],
-          assignedCount: 0
-        },
-        maintenanceOptions: [],
-        financingOptions: [],
-        kenyanComplianceNotes: 'Final design and pricing are subject to physical site assessment and engineering validation.'
-      }
-    });
+    const payoutCalculationId = `tcalc_${randomHex(16)}`;
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE project_workflows SET status = 'COMPLETED', customer_confirmed_at = ?, technician_payout_kes = ?, platform_fee_kes = ?, payout_status = 'CALCULATED_PENDING_FINANCE', updated_at = ? WHERE workflow_id = ? AND status = 'AWAITING_CUSTOMER_CONFIRMATION'`)
+        .bind(now, totals.technicianPayoutKes, totals.platformFeeKes, now, row.workflow_id),
+      env.DB.prepare(`INSERT INTO technician_project_calculations
+        (calculation_id, project_ref, customer_ref, service_category, project_description, technician_name, technician_level, hourly_rate_kes, approved_hours, additional_approved_hours, technician_labour_kes, platform_fee_kes, transport_kes, materials_kes, equipment_kes, other_expenses_kes, tax_amount_kes, customer_total_kes, technician_payout_kes, platform_revenue_kes, created_by, created_at, customer_variation_approved)
+        SELECT ?, ?, NULL, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, 0
+        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
+        .bind(payoutCalculationId, row.quote_ref, row.requested_service, row.project_scope, row.technician_name, row.technician_level, Number(row.hourly_rate_kes), Number(row.approved_hours), totals.technicianLabourKes, totals.platformFeeKes, Number(row.grand_total_kes), totals.technicianPayoutKes, totals.platformRevenueKes, row.created_by, now, row.workflow_id, now),
+      env.DB.prepare(`INSERT INTO project_workflow_events (event_id, workflow_id, event_type, actor_user_id, details_json, created_at)
+        SELECT ?, ?, 'CUSTOMER_CONFIRMED_COMPLETION', NULL, ?, ?
+        WHERE EXISTS (SELECT 1 FROM project_workflows WHERE workflow_id = ? AND status = 'COMPLETED' AND customer_confirmed_at = ?)`)
+        .bind(`evt_${randomHex(16)}`, row.workflow_id, JSON.stringify({ technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE', calculationId: payoutCalculationId }), now, row.workflow_id, now)
+    ]);
+    if (!results[0].meta.changes) return json({ success: false, error: 'Completion has already been confirmed.' }, 409);
+    return json({ success: true, status: 'COMPLETED', payout: { technicianPayoutKes: totals.technicianPayoutKes, platformFeeKes: totals.platformFeeKes, payoutStatus: 'CALCULATED_PENDING_FINANCE' } });
+  }
+  if (method === 'GET' && publicQuotePageMatch) {
+    const token = decodeURIComponent(publicQuotePageMatch[1]);
+    const tokenHash = await sha256(token);
+    const quote = await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_token_expires_at FROM project_workflows WHERE quote_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!quote || quote.status !== 'QUOTE_APPROVED' || quote.quote_token_expires_at < Date.now()) return new Response('This HYNOVA quotation link is invalid or expired.', { status: 404 });
+    const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA quotation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}pre{white-space:pre-wrap;font:inherit;line-height:1.5}.total{font-size:22px;font-weight:bold;border-top:1px solid #ddd;padding-top:14px}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Quotation ${escapeHtml(quote.quote_ref)}</h2><p>Hello ${escapeHtml(quote.customer_name)},</p><p><b>Service:</b> ${escapeHtml(quote.requested_service)}</p><h3>Approved scope</h3><pre>${escapeHtml(quote.project_scope)}</pre><p>Package / equipment and materials: KES ${Number(quote.hardware_subtotal_kes).toLocaleString('en-KE')}</p><p>Labour and installation: KES ${Number(quote.labour_kes).toLocaleString('en-KE')}</p><p>VAT (16%): KES ${Number(quote.vat_kes).toLocaleString('en-KE')}</p><p><b>Quotation version:</b> v${Number(quote.quote_version || 1)}</p><p class="total">Total: KES ${Number(quote.grand_total_kes).toLocaleString('en-KE')}</p><p><b>70% deposit on acceptance:</b> KES ${Number(quote.deposit_required_kes || Math.round(Number(quote.grand_total_kes) * 0.70)).toLocaleString('en-KE')}</p><p><b>30% balance on completion/sign-off:</b> KES ${Number(quote.balance_due_kes || (Number(quote.grand_total_kes) - Math.round(Number(quote.grand_total_kes) * 0.70))).toLocaleString('en-KE')}</p><p>This quotation is subject to the approved scope and site conditions.</p><button id="accept">Accept quotation</button><p id="result" role="status"></p></main><script>document.getElementById('accept').addEventListener('click',async()=>{const b=document.getElementById('accept'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/quotes/${encodeURIComponent(token)}/accept',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not accept quotation');r.textContent='Thank you. Your quotation has been accepted. HYNOVA will contact you about scheduling.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Accept quotation'}})</script></body></html>`;
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  if (method === 'GET' && publicCompletionPageMatch) {
+    const token = decodeURIComponent(publicCompletionPageMatch[1]);
+    const tokenHash = await sha256(token);
+    const completion = await env.DB.prepare(`SELECT quote_ref, customer_name, requested_service, completion_notes, evidence_json, status, completion_token_expires_at FROM project_workflows WHERE completion_token_hash = ?`).bind(tokenHash).first<any>();
+    if (!completion || completion.status !== 'AWAITING_CUSTOMER_CONFIRMATION' || completion.completion_token_expires_at < Date.now()) return new Response('This HYNOVA completion link is invalid or expired.', { status: 404 });
+    const evidence = JSON.parse(completion.evidence_json || '[]') as Array<{type:string;url:string;description:string}>;
+    const evidenceHtml = evidence.map((item) => `<li><a href="${escapeHtml(item.url)}" rel="noopener noreferrer">${escapeHtml(item.description || item.type)}</a></li>`).join('');
+    const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>HYNOVA completion confirmation</title><style>body{font:16px Arial,sans-serif;background:#faf8f8;color:#211b1c;margin:0;padding:24px}.card{max-width:680px;margin:24px auto;background:white;border:1px solid #eee;padding:28px;border-radius:18px}h1{color:#b51e25}button{background:#b51e25;color:white;border:0;border-radius:10px;padding:14px 20px;font-weight:bold}li{margin:8px 0}</style></head><body><main class="card"><h1>HYNOVA Enterprises</h1><h2>Completion confirmation — ${escapeHtml(completion.quote_ref)}</h2><p>Hello ${escapeHtml(completion.customer_name)},</p><p>Service: ${escapeHtml(completion.requested_service)}</p><h3>Technician completion notes</h3><p>${escapeHtml(completion.completion_notes)}</p><h3>Evidence supplied</h3><ul>${evidenceHtml}</ul><p>Please confirm only if the work has been completed to your satisfaction.</p><button id="confirm">Confirm completed work</button><p id="result" role="status"></p></main><script>document.getElementById('confirm').addEventListener('click',async()=>{const b=document.getElementById('confirm'),r=document.getElementById('result');b.disabled=true;b.textContent='Submitting…';try{const x=await fetch('/api/public/completions/${encodeURIComponent(token)}/confirm',{method:'POST'});const d=await x.json();if(!x.ok||!d.success)throw new Error(d.error||'Could not confirm completion');r.textContent='Thank you. HYNOVA has recorded your confirmation.';b.remove()}catch(e){r.textContent=e.message;b.disabled=false;b.textContent='Confirm completed work'}})</script></body></html>`;
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  const workflowIdMatch = path.match(new RegExp("^/api/operations/project-workflows/([^/]+)(?:/(approve|assign|start|complete|quote\\.pdf|commercial|commercial-approve|technician-brief|versions))?$"));
+  if (method === 'GET' && path === '/api/operations/product-cost-catalog') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Product supplier costs are restricted to HYNOVA management and Finance.'},403);
+    const rows = await env.DB.prepare('SELECT sku, product_id, name, category, supplier_name, unit, supplier_base_cost_kes, recommended_retail_kes, cost_verified_at, stock_status, is_active, updated_at FROM hynova_product_cost_catalog WHERE organization_id = ? AND is_active = 1 ORDER BY category, name').bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
+    return json({success:true,products:rows.results || []});
   }
 
+  if (method === 'POST' && path === '/api/operations/product-cost-catalog/sync') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management and Finance may sync supplier cost data.'},403);
+    const products = Array.isArray(body.products) ? body.products : [];
+    if (!products.length || products.length > 500) return json({success:false,error:'Provide between 1 and 500 product catalogue records.'},400);
+    const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, now = new Date().toISOString();
+    try { await env.DB.prepare('SELECT sku FROM hynova_product_cost_catalog LIMIT 1').first<any>(); }
+    catch { return json({success:false,error:'Preview product cost catalogue schema is not ready. Apply migration 0012_quotation_commercial_controls.sql.'},503); }
+    const seen = new Set<string>(), normalized: Array<{sku:string;productId:string;name:string;category:string;supplier:string;unit:string;cost:number;retail:number;verifiedAt:string;stockStatus:string}> = [];
+    for (const item of products) {
+      const sku = typeof item?.sku === 'string' ? item.sku.trim() : '';
+      const productId = typeof item?.id === 'string' ? item.id.trim() : '';
+      const name = typeof item?.name === 'string' ? item.name.trim() : '';
+      const category = typeof item?.category === 'string' ? item.category.trim() : '';
+      const supplier = typeof item?.supplierName === 'string' ? item.supplierName.trim() : '';
+      const unit = typeof item?.unit === 'string' ? item.unit.trim() : '';
+      const cost = item?.supplierBaseCostKES, retail = item?.recommendedRetailKES;
+      const verifiedAt = typeof item?.updatedAt === 'string' ? item.updatedAt.trim() : '';
+      const verifiedAtMs = Date.parse(verifiedAt);
+      const allowedCategories = ['cctv','solar','networking','access','power','accessories','cables'];
+      if (!sku || sku.length > 80 || !productId || productId.length > 100 || !name || name.length > 200 || !allowedCategories.includes(category) || !supplier || supplier.length > 200 || !unit || unit.length > 80 || typeof cost !== 'number' || !Number.isSafeInteger(cost) || cost < 0 || typeof retail !== 'number' || !Number.isSafeInteger(retail) || retail < 0 || !Number.isFinite(verifiedAtMs) || verifiedAtMs > Date.now()) return json({success:false,error:'Every catalogue item must include a valid SKU, ID, name, supported category, supplier, unit, integer costs and a non-future updatedAt date.'},400);
+      if (seen.has(sku)) return json({success:false,error:'Duplicate SKU in catalogue sync: '+sku},400);
+      seen.add(sku);
+      normalized.push({sku,productId,name,category,supplier,unit,cost,retail,verifiedAt,stockStatus:typeof item.stockStatus==='string'?item.stockStatus.trim().slice(0,80):'Special Order'});
+    }
+    for (const item of normalized) {
+      const existing = await env.DB.prepare('SELECT cost_verified_at FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=?').bind(orgId,item.sku).first<any>();
+      if (existing && Date.parse(String(existing.cost_verified_at)) > Date.parse(item.verifiedAt)) return json({success:false,error:'The local catalogue is older than the D1 record for SKU '+item.sku+'. Refresh the local product cost record before syncing.'},409);
+    }
+    for (const item of normalized) {
+      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog (organization_id,sku,product_id,name,category,supplier_name,unit,supplier_base_cost_kes,recommended_retail_kes,cost_verified_at,stock_status,is_active,updated_at,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(organization_id,sku) DO UPDATE SET product_id=excluded.product_id,name=excluded.name,category=excluded.category,supplier_name=excluded.supplier_name,unit=excluded.unit,supplier_base_cost_kes=excluded.supplier_base_cost_kes,recommended_retail_kes=excluded.recommended_retail_kes,cost_verified_at=excluded.cost_verified_at,stock_status=excluded.stock_status,is_active=1,updated_at=excluded.updated_at,updated_by=excluded.updated_by')
+        .bind(orgId,item.sku,item.productId,item.name,item.category,item.supplier,item.unit,item.cost,item.retail,item.verifiedAt,item.stockStatus,now,auth.user.user_id).run();
+      await env.DB.prepare('INSERT INTO hynova_product_cost_catalog_events (event_id,organization_id,sku,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,\'UPSERT\',?,?,?)')
+        .bind('cat_'+randomHex(16),orgId,item.sku,auth.user.user_id,JSON.stringify({name:item.name,category:item.category,supplier:item.supplier,unit:item.unit,cost:item.cost,retail:item.retail,verifiedAt:item.verifiedAt}),now).run();
+    }
+    const todayUtc = Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),new Date().getUTCDate());
+    const staleRecords = normalized.filter(item => { const d = new Date(Date.parse(item.verifiedAt)); return todayUtc - Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()) > 30 * 86400000; }).length;
+    return json({success:true,synced:normalized.length,staleRecords,message:'Product costs synced to HYNOVA D1. Entries older than 30 days remain stale and cannot pass approved-catalogue BOM validation.'});
+  }
+  if (method === 'GET' && path === '/api/operations/project-workflows') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({ success:false,error:'Project workflow access is restricted to authorized HYNOVA staff.' },403);
+    try {
+      const rows = await env.DB.prepare('SELECT workflow_id, lead_ref, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, hardware_subtotal_kes, labour_kes, vat_kes, grand_total_kes, status, quote_version, bom_valid, management_approval_required, management_approved_by, commercial_assessed_at, technician_ref, technician_name, technician_level, approved_hours, completion_notes, evidence_json, technician_payout_kes, platform_fee_kes, payout_status, created_at, updated_at FROM project_workflows WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100')
+        .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
+      return json({success:true,workflows:rows.results.map((row)=>({...row,evidence:JSON.parse(row.evidence_json||'[]')})),canViewCommercials:auth.platformAdmin||['OWNER','ADMIN','EXECUTIVE','FINANCE'].includes(auth.role||''),canApproveCommercialExceptions:auth.platformAdmin||['OWNER','ADMIN','EXECUTIVE'].includes(auth.role||''),canViewTechnicianBriefs:auth.platformAdmin||['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'].includes(auth.role||'')});
+    } catch {
+      return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql and verify the new project_workflows columns.'},503);
+    }
+  }
+  if (method === 'GET' && path === '/api/operations/technicians') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Technician directory access is restricted to HYNOVA operations.'},403);
+    const rows = await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection = 'technicians' AND (tenant_id = ? OR organization_id = ?) ORDER BY created_at DESC LIMIT 200")
+      .bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId, env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<{data_json:string}>();
+    const technicians = rows.results.map((row)=>JSON.parse(row.data_json)).filter((tech:any)=>tech.status==='Active' && tech.technicianId && tech.fullName);
+    return json({success:true,technicians});
+  }
+  if (method === 'POST' && path === '/api/operations/project-workflows') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only authorized HYNOVA staff can prepare a quotation.'},403);
+    const leadRef = typeof body.leadRef === 'string' ? body.leadRef.trim() : '';
+    const scope = typeof body.projectScope === 'string' ? body.projectScope.trim() : '';
+    const hardware = Number(body.hardwareSubtotalKes), labour = Number(body.labourKes);
+    if (!leadRef || !scope || scope.length > 4000 || !Number.isSafeInteger(hardware) || hardware < 0 || !Number.isSafeInteger(labour) || labour < 0 || hardware + labour <= 0) return json({success:false,error:'Select an enquiry, enter the approved project scope and valid equipment/labour amounts.'},400);
+    const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const tenantId = auth.tenantId || orgId;
+    if (!tenantId || !orgId) return json({success:false,error:'HYNOVA organization is not configured for this Preview.'},503);
+    const lead = await env.DB.prepare('SELECT lead_ref, customer_name, customer_phone, customer_email, requested_service, customer_request, county, town FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?')
+      .bind(leadRef,orgId).first<any>();
+    if (!lead) return json({success:false,error:'Enquiry not found in the HYNOVA organization.'},404);
+    const subtotal = hardware + labour, vat = Math.round(subtotal * 0.16), total = subtotal + vat;
+    const workflowId = `wf_${randomHex(16)}`, quoteRef = createRecordId('HYN-Q'), token = randomHex(32), now = new Date().toISOString();
+    const tokenExpiry = Date.now() + 14*24*60*60*1000;
+    await env.DB.prepare(`INSERT INTO project_workflows (workflow_id,lead_ref,quote_ref,organization_id,customer_name,customer_phone,customer_email,requested_service,customer_request,county,town,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,quote_token_hash,quote_token_expires_at,created_by,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'QUOTE_DRAFT',?,?,?,?,?)`)
+      .bind(workflowId,leadRef,quoteRef,orgId,lead.customer_name,lead.customer_phone,lead.customer_email,lead.requested_service,lead.customer_request,lead.county,lead.town,scope,hardware,labour,vat,total,await sha256(token),tokenExpiry,auth.user.user_id,now,now).run();
+    const quoteRecord = { quoteRef, purchaserName: lead.customer_name, quoteDate: now.slice(0,10), salesRep: auth.user.display_name || auth.user.email || 'HYNOVA', projectScope: scope, validity: '14 Days', terms: '70% deposit on quotation acceptance; 30% balance on completion and sign-off. Final scope is subject to site conditions and written approval.', hardwareSubtotalKES: hardware, labourKES: labour, vatKES: vat, grandTotalKES: total, status: 'Draft' };
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO quotes (quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,hardware_subtotal_kes,labour_kes,vat_kes,grand_total_kes,status,created_at,raw_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .bind(quoteRef,tenantId,orgId,auth.user.user_id,lead.customer_name,scope,hardware,labour,vat,total,'Draft',now,JSON.stringify(quoteRecord)),
+      env.DB.prepare(`INSERT INTO tenant_records (tenant_id,organization_id,collection,record_id,data_json,created_at,updated_at) VALUES (?,?, 'quotes', ?, ?, ?, ?)`)
+        .bind(tenantId,orgId,quoteRef,JSON.stringify(quoteRecord),now,now)
+    ]);
+    await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_DRAFTED',?,?,?)")
+      .bind(`evt_${randomHex(16)}`,workflowId,auth.user.user_id,JSON.stringify({quoteRef,leadRef,hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,totalKes:total}),now).run();
+    await env.DB.prepare("UPDATE lead_enquiries SET follow_up_status = 'Quote Prepared', updated_at = ? WHERE lead_ref = ? AND organization_id = ?")
+      .bind(now,leadRef,orgId).run();
+    return json({success:true,workflow:{workflowId,leadRef,quoteRef,status:'QUOTE_DRAFT',hardwareSubtotalKes:hardware,labourKes:labour,vatKes:vat,grandTotalKes:total}},201);
+  }
+
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'technician-brief') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Technician briefs are restricted to HYNOVA management and operations.'},403);
+    const workflow = await env.DB.prepare('SELECT workflow_id, quote_ref, customer_name, customer_phone, customer_email, requested_service, county, town, project_scope, technician_ref, technician_name, technician_level, approved_hours, bom_json, bom_valid, commercial_assessed_at, status FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
+    if (!workflow.technician_ref) return json({success:false,error:'Assign a verified technician before preparing the technician brief.'},409);
+    if (!workflow.bom_valid || !workflow.commercial_assessed_at || !['TECHNICIAN_ASSIGNED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION','COMPLETED'].includes(workflow.status)) return json({success:false,error:'Complete BOM and commercial validation, customer acceptance and technician assignment before preparing the technician brief.'},409);
+    const bom = JSON.parse(workflow.bom_json || '{}');
+    const items = [];
+    for (const line of Array.isArray(bom.lines) ? bom.lines : []) {
+      const product = await env.DB.prepare('SELECT unit FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId,line.sku).first<any>();
+      items.push({sku:line.sku,name:line.name,category:line.category,quantity:line.quantity,unit:product?.unit || 'unit'});
+    }
+    return json({success:true,brief:{workflowId:workflow.workflow_id,quoteRef:workflow.quote_ref,status:workflow.status,customerName:workflow.customer_name,customerPhone:workflow.customer_phone,customerEmail:workflow.customer_email,requestedService:workflow.requested_service,county:workflow.county,town:workflow.town,projectScope:workflow.project_scope,technicianName:workflow.technician_name,technicianLevel:workflow.technician_level,approvedHours:workflow.approved_hours,items,noMaterialsRequired:!!bom.noMaterialsRequired,noMaterialsReason:bom.noMaterialsReason || null,preparedAt:new Date().toISOString()}});
+  }
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'versions') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Quotation version history is restricted to HYNOVA management and Finance.'},403);
+    const orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId, id = decodeURIComponent(workflowIdMatch[1]);
+    const workflow = await env.DB.prepare('SELECT quote_version FROM project_workflows WHERE workflow_id=? AND organization_id=?').bind(id,orgId).first<any>();
+    if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
+    const rows = await env.DB.prepare('SELECT version_number,snapshot_json,change_reason,created_by,created_at FROM project_quote_versions WHERE workflow_id=? AND organization_id=? AND version_number < ? ORDER BY version_number DESC').bind(id,orgId,Number(workflow.quote_version||1)).all<any>();
+    return json({success:true,currentVersion:Number(workflow.quote_version||1),history:(rows.results||[]).map(row=>({...row,snapshot:JSON.parse(row.snapshot_json||'{}')}))});
+  }
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'commercial') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal profitability information is restricted to HYNOVA management and Finance.'},403);
+    let row:any;
+    try {
+      row = await env.DB.prepare('SELECT workflow_id, quote_ref, quote_version, bom_json, commercial_risk_flags_json, direct_cost_kes, pricing_mode, recommended_subtotal_kes, upfront_cost_kes, contribution_kes, contribution_margin_bps, markup_bps, deposit_percent, deposit_required_kes, balance_due_kes, bom_valid, management_approval_required, management_approved_by, management_approved_at, management_approval_reason, commercial_assessed_at, commercial_risk_flags_json FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
+        .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    } catch {
+      return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql.'},503);
+    }
+    if (!row) return json({success:false,error:'Project workflow not found.'},404);
+    return json({success:true,commercial:{...row,bom:JSON.parse(row.bom_json || '{}'),riskFlags:JSON.parse(row.commercial_risk_flags_json || '{}')}});
+  }
+
+  if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Internal BOM and cost assessment is restricted to HYNOVA management and Finance.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    try { await env.DB.prepare('SELECT bom_json, pricing_mode, recommended_subtotal_kes, management_approval_required, quote_version, commercial_risk_flags_json FROM project_workflows LIMIT 1').first<any>(); await env.DB.prepare('SELECT sku FROM hynova_product_cost_catalog LIMIT 1').first<any>(); await env.DB.prepare('SELECT version_id FROM project_quote_versions LIMIT 1').first<any>(); }
+    catch { return json({success:false,error:'Preview quotation schema is not ready. Apply migrations 0012_quotation_commercial_controls.sql before commercial assessment.'},503); }
+    const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive a commercial assessment.'},409);
+    const currentVersion = Number(workflow.quote_version || 1);
+    const hasPriorAssessment = Boolean(workflow.commercial_assessed_at);
+    const changeReason = typeof body.changeReason === 'string' ? body.changeReason.trim() : '';
+    if (hasPriorAssessment && (changeReason.length < 8 || changeReason.length > 500)) return json({success:false,error:'Enter a version change reason (8–500 characters) before revising an assessed quotation.'},400);
+    if (hasPriorAssessment) {
+      const snapshot = {quoteRef:workflow.quote_ref,projectScope:workflow.project_scope,hardwareSubtotalKes:workflow.hardware_subtotal_kes,labourKes:workflow.labour_kes,vatKes:workflow.vat_kes,grandTotalKes:workflow.grand_total_kes,bom:JSON.parse(workflow.bom_json || '{}'),riskFlags:JSON.parse(workflow.commercial_risk_flags_json || '{}'),directCostKes:workflow.direct_cost_kes,pricingMode:workflow.pricing_mode,recommendedSubtotalKes:workflow.recommended_subtotal_kes,upfrontCostKes:workflow.upfront_cost_kes,contributionKes:workflow.contribution_kes,contributionMarginBps:workflow.contribution_margin_bps,markupBps:workflow.markup_bps,depositPercent:workflow.deposit_percent,depositRequiredKes:workflow.deposit_required_kes,balanceDueKes:workflow.balance_due_kes,bomValid:workflow.bom_valid,managementApprovalRequired:workflow.management_approval_required,managementApprovedBy:workflow.management_approved_by,managementApprovalReason:workflow.management_approval_reason,commercialAssessedAt:workflow.commercial_assessed_at};
+      await env.DB.prepare('INSERT OR IGNORE INTO project_quote_versions (version_id,organization_id,workflow_id,version_number,snapshot_json,change_reason,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)').bind('qv_'+randomHex(16),orgId,id,currentVersion,JSON.stringify(snapshot),changeReason,auth.user.user_id,new Date().toISOString()).run();
+    }
+    const nextVersion = hasPriorAssessment ? currentVersion + 1 : currentVersion;
+    const directCostKes = Number(body.directCostKes), upfrontCostKes = Number(body.upfrontCostKes);
+    const bom = body.bom && typeof body.bom === 'object' ? body.bom as Parameters<typeof assessQuotationCommercials>[0]['bom'] : null;
+    if (body.pricingMode !== undefined && !['cost_plus','published_fixed'].includes(String(body.pricingMode))) return json({success:false,error:'Choose cost-plus pricing or an approved published fixed price.'},400);
+    const pricingMode = body.pricingMode === 'published_fixed' ? 'published_fixed' : 'cost_plus';
+    const riskFlags = body.riskFlags && typeof body.riskFlags === 'object' && !Array.isArray(body.riskFlags) ? body.riskFlags : {};
+    if (!bom || !Number.isSafeInteger(directCostKes) || directCostKes < 0 || !Number.isSafeInteger(upfrontCostKes) || upfrontCostKes < 0) return json({success:false,error:'Provide a complete BOM assessment, total direct cost and verified upfront cash requirement.'},400);
+    let assessment;
+    try {
+      assessment = assessQuotationCommercials({sellingSubtotalKes:Number(workflow.hardware_subtotal_kes)+Number(workflow.labour_kes),directCostKes,upfrontCostKes,bom,pricingMode,riskFlags});
+    } catch (error) {
+      return json({success:false,error:error instanceof Error ? error.message : 'Commercial assessment is invalid.'},400);
+    }
+    const catalogueIssues: string[] = [];
+    for (const line of Array.isArray(bom.lines) ? bom.lines : []) {
+      if (!line || typeof line.sku !== 'string' || !line.sku.trim()) continue;
+      const product = await env.DB.prepare('SELECT sku,name,category,supplier_name,supplier_base_cost_kes,cost_verified_at,is_active FROM hynova_product_cost_catalog WHERE organization_id=? AND sku=? AND is_active=1').bind(orgId,line.sku.trim()).first<any>();
+      if (!product) {
+        catalogueIssues.push('BOM SKU '+line.sku+' is not present in the active HYNOVA D1 product cost catalogue.');
+        continue;
+      }
+      if (String(product.name).trim().toLowerCase() !== String(line.name || '').trim().toLowerCase()
+        || String(product.category).trim().toLowerCase() !== String(line.category || '').trim().toLowerCase()) {
+        catalogueIssues.push('BOM SKU '+line.sku+' does not match the active catalogue item name/category.');
+      }
+      if (line.costSource === 'approved_catalogue') {
+        if (Number(product.supplier_base_cost_kes) !== Number(line.unitCostKes)
+          || String(product.supplier_name).trim().toLowerCase() !== String(line.supplier || '').trim().toLowerCase()
+          || String(product.cost_verified_at).slice(0,10) !== String(line.costVerifiedAt || '').slice(0,10)) {
+          catalogueIssues.push('BOM SKU '+line.sku+' cost, supplier or verification date does not match the approved D1 catalogue.');
+        }
+      }
+    }
+    const reasons = [...assessment.approvalReasons,...catalogueIssues];
+    if (assessment.bomCostKes > directCostKes) reasons.push('BOM material cost exceeds the declared total direct cost. Reconcile the full cost model.');
+    const bomValid = assessment.bomValid && assessment.bomCostKes <= directCostKes && catalogueIssues.length === 0;
+    const approvalRequired = reasons.length > 0;
+    const now = new Date().toISOString();
+    await env.DB.prepare('UPDATE project_workflows SET bom_json=?, commercial_risk_flags_json=?, quote_version=?, direct_cost_kes=?, pricing_mode=?, recommended_subtotal_kes=?, upfront_cost_kes=?, contribution_kes=?, contribution_margin_bps=?, markup_bps=?, deposit_percent=?, deposit_required_kes=?, balance_due_kes=?, bom_valid=?, management_approval_required=?, management_approved_by=NULL, management_approved_at=NULL, management_approval_reason=?, commercial_assessed_at=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
+      .bind(JSON.stringify(bom),JSON.stringify(riskFlags),nextVersion,directCostKes,pricingMode,assessment.recommendedSubtotalKes,upfrontCostKes,assessment.contributionKes,assessment.contributionMarginBps,pricingMode==='cost_plus'?HYNOVA_COST_MARKUP_BPS:0,HYNOVA_DEPOSIT_PERCENT,assessment.depositRequiredKes,assessment.balanceDueKes,bomValid?1:0,approvalRequired?1:0,approvalRequired?reasons.join('; '):null,now,now,id).run();
+    await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_ASSESSED\',?,?,?)')
+      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({quoteVersion:nextVersion,changeReason:changeReason||'Initial commercial assessment',riskFlags,bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,upfrontCostKes,managementApprovalRequired:approvalRequired,approvalReasons:reasons,catalogueIssues}),now).run();
+    return json({success:true,commercial:{quoteVersion:nextVersion,riskFlags,bomValid,contributionKes:assessment.contributionKes,contributionMarginBps:assessment.contributionMarginBps,pricingMode,recommendedSubtotalKes:assessment.recommendedSubtotalKes,depositRequiredKes:assessment.depositRequiredKes,balanceDueKes:assessment.balanceDueKes,depositCoversUpfrontCosts:assessment.depositCoversUpfrontCosts,managementApprovalRequired:approvalRequired,approvalReasons:reasons,catalogueIssues}});
+  }
+
+  if (workflowIdMatch && method === 'POST' && workflowIdMatch[2] === 'commercial-approve') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Only HYNOVA management may approve a commercial exception.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const workflow = await env.DB.prepare('SELECT status, bom_valid, management_approval_required, quote_version FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!workflow || workflow.status !== 'QUOTE_DRAFT') return json({success:false,error:'Only a draft quotation can receive management approval.'},409);
+    if (!workflow.bom_valid) return json({success:false,error:'Management cannot bypass BOM completeness. Complete and validate the BOM first.'},409);
+    if (!workflow.management_approval_required) return json({success:false,error:'This quotation does not require a commercial exception approval.'},409);
+    if (reason.length < 12 || reason.length > 1000) return json({success:false,error:'Enter a specific management approval reason (12–1,000 characters).'},400);
+    const now = new Date().toISOString();
+    await env.DB.prepare('UPDATE project_workflows SET management_approved_by=?, management_approved_at=?, management_approval_reason=?, updated_at=? WHERE workflow_id=? AND status=\'QUOTE_DRAFT\'')
+      .bind(auth.user.user_id,now,reason,now,id).run();
+    await env.DB.prepare('INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,? ,\'COMMERCIAL_EXCEPTION_APPROVED\',?,?,?)')
+      .bind('evt_'+randomHex(16),id,auth.user.user_id,JSON.stringify({reason,quoteVersion:Number(workflow.quote_version||1)}),now).run();
+    return json({success:true,status:'MANAGEMENT_APPROVED',quoteVersion:Number(workflow.quote_version||1)});
+  }
+
+  if (workflowIdMatch && method === 'GET' && workflowIdMatch[2] === 'quote.pdf') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const roles = ['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','FINANCE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !roles.includes(auth.role || ''))) return json({success:false,error:'Quotation access is restricted to authorized HYNOVA staff.'},403);
+    const row = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?')
+      .bind(decodeURIComponent(workflowIdMatch[1]),env.PLATFORM_ORGANIZATION_ID || auth.tenantId).first<any>();
+    if (!row) return json({success:false,error:'Project workflow not found.'},404);
+    return new Response(buildWorkflowQuotePdf(row),{headers:{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename="${row.quote_ref}.pdf"`,'Cache-Control':'no-store'}});
+  }
+  if (workflowIdMatch && method === 'POST' && ['approve','assign','start','complete'].includes(workflowIdMatch[2] || '')) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const action = workflowIdMatch[2];
+    const rolesByAction:Record<string,string[]> = {approve:['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'],assign:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],start:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],complete:['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE']};
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !rolesByAction[action].includes(auth.role || ''))) return json({success:false,error:'You are not authorized to perform this project action.'},403);
+    const id = decodeURIComponent(workflowIdMatch[1]), now = new Date().toISOString(), orgId = env.PLATFORM_ORGANIZATION_ID || auth.tenantId;
+    const workflow = await env.DB.prepare('SELECT * FROM project_workflows WHERE workflow_id = ? AND organization_id = ?').bind(id,orgId).first<any>();
+    if (!workflow) return json({success:false,error:'Project workflow not found.'},404);
+    if (action === 'approve') {
+      if (!workflow.commercial_assessed_at || !workflow.bom_valid) return json({success:false,error:'Complete and validate the full BOM and commercial assessment before quote approval.'},409);
+      if (workflow.management_approval_required && !workflow.management_approved_by) return json({success:false,error:'Management approval is required for the contribution or deposit exception before this quotation can be issued.'},409);
+      if (!isAllowedProjectWorkflowTransition(workflow.status, 'QUOTE_APPROVED')) return json({success:false,error:'Only a draft quotation can be approved.'},409);
+      const quoteToken = randomHex(32), quoteTokenHash = await sha256(quoteToken), quoteExpiry = Date.now()+14*24*60*60*1000;
+      await env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',quote_token_hash=?,quote_token_expires_at=?,quote_approved_by=?,quote_approved_at=?,updated_at=? WHERE workflow_id=? AND status='QUOTE_DRAFT'")
+        .bind(quoteTokenHash,quoteExpiry,auth.user.user_id,now,now,id).run();
+      await env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE quote_ref=?").bind(workflow.quote_ref).run();
+      await env.DB.prepare("UPDATE tenant_records SET data_json=json_set(data_json,'$.status','Active Quote'),updated_at=? WHERE collection='quotes' AND record_id=? AND organization_id=?")
+        .bind(now,workflow.quote_ref,orgId).run();
+      await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'QUOTE_APPROVED',?,?,?)")
+        .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({quoteRef:workflow.quote_ref}),now).run();
+      return json({success:true,status:'QUOTE_APPROVED',quoteRef:workflow.quote_ref,customerQuoteUrl:`${new URL(request.url).origin}/q/${quoteToken}`});
+    }
+    if (action === 'assign') {
+      if (!isAllowedProjectWorkflowTransition(workflow.status, 'TECHNICIAN_ASSIGNED')) return json({success:false,error:'Customer acceptance is required before technician assignment.'},409);
+      const technicianRef = typeof body.technicianRef === 'string' ? body.technicianRef.trim() : '';
+      const level = typeof body.technicianLevel === 'string' ? body.technicianLevel : '';
+      const hours = Number(body.approvedHours);
+      if (!technicianRef || !['ASSOCIATE','PROFESSIONAL','SPECIALIST'].includes(level) || !Number.isFinite(hours) || hours <= 0 || hours > 1000) return json({success:false,error:'Choose an active technician, level and approved estimated hours.'},400);
+      const techRows = await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='technicians' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+        .bind(technicianRef,orgId,orgId).all<{data_json:string}>();
+      const tech = techRows.results[0] ? JSON.parse(techRows.results[0].data_json) : null;
+      if (!tech || tech.status !== 'Active') return json({success:false,error:'The selected technician is not active in HYNOVA records.'},404);
+      const settings = await env.DB.prepare('SELECT associate_hourly_kes,professional_hourly_kes,specialist_hourly_kes FROM technician_compensation_settings WHERE settings_id=1').first<any>();
+      if (!settings) return json({success:false,error:'Technician compensation settings are not initialized.'},503);
+      const rate = Number(level==='ASSOCIATE'?settings.associate_hourly_kes:level==='SPECIALIST'?settings.specialist_hourly_kes:settings.professional_hourly_kes);
+      await env.DB.prepare("UPDATE project_workflows SET status='TECHNICIAN_ASSIGNED',technician_ref=?,technician_name=?,technician_level=?,hourly_rate_kes=?,approved_hours=?,assigned_at=?,updated_at=? WHERE workflow_id=? AND status='CUSTOMER_ACCEPTED'")
+        .bind(technicianRef,tech.fullName,level,rate,hours,now,now,id).run();
+      await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'TECHNICIAN_ASSIGNED',?,?,?)")
+        .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({technicianRef,technicianName:tech.fullName,technicianLevel:level,approvedHours:hours}),now).run();
+      return json({success:true,status:'TECHNICIAN_ASSIGNED',technicianName:tech.fullName,approvedHours:hours});
+    }
+    if (action === 'start') {
+      if (!isAllowedProjectWorkflowTransition(workflow.status, 'IN_PROGRESS')) return json({success:false,error:'Assign a technician before starting work.'},409);
+      await env.DB.prepare("UPDATE project_workflows SET status='IN_PROGRESS',started_at=?,updated_at=? WHERE workflow_id=? AND status='TECHNICIAN_ASSIGNED'")
+        .bind(now,now,id).run();
+      await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'WORK_STARTED',?,'{}',?)")
+        .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,now).run();
+      return json({success:true,status:'IN_PROGRESS'});
+    }
+    const notes = typeof body.completionNotes === 'string' ? body.completionNotes.trim() : '';
+    const evidence = Array.isArray(body.evidence) ? body.evidence : [];
+    const safeEvidence = evidence.filter((item:any)=>item && ['photo','video','document'].includes(item.type) && typeof item.url==='string' && item.url.length<=1000 && /^https:\/\//i.test(item.url) && typeof item.description==='string').slice(0,12);
+    if (!isAllowedProjectWorkflowTransition(workflow.status, 'AWAITING_CUSTOMER_CONFIRMATION') || notes.length < 10 || safeEvidence.length < 1) return json({success:false,error:'Work must be in progress. Add completion notes and at least one HTTPS evidence link.'},409);
+    const completionToken = randomHex(32), completionHash = await sha256(completionToken), expiry = Date.now()+14*24*60*60*1000;
+    await env.DB.prepare("UPDATE project_workflows SET status='AWAITING_CUSTOMER_CONFIRMATION',completion_notes=?,evidence_json=?,completion_token_hash=?,completion_token_expires_at=?,updated_at=? WHERE workflow_id=? AND status='IN_PROGRESS'")
+      .bind(notes,JSON.stringify(safeEvidence),completionHash,expiry,now,id).run();
+    await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'WORK_SUBMITTED_FOR_CUSTOMER_CONFIRMATION',?,?,?)")
+      .bind(`evt_${randomHex(16)}`,id,auth.user.user_id,JSON.stringify({evidenceCount:safeEvidence.length}),now).run();
+    return json({success:true,status:'AWAITING_CUSTOMER_CONFIRMATION',customerCompletionUrl:`${new URL(request.url).origin}/c/${completionToken}`});
+  }
+
+  const technicianOnboardMatch = path.match(new RegExp("^/api/operations/technician-applications/([^/]+)/onboard$"));
+  if (method === 'POST' && technicianOnboardMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER','ADMIN','OPERATIONS','EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) return json({success:false,error:'Technician onboarding is restricted to authorized HYNOVA operations staff.'},403);
+    const applicationRef = decodeURIComponent(technicianOnboardMatch[1]);
+    const application = await env.DB.prepare("SELECT application_ref,full_name,phone,email,county,town,specialties_json,status FROM technician_applications WHERE application_ref=?").bind(applicationRef).first<any>();
+    if (!application) return json({success:false,error:'HYNOVA Technician Application not found.'},404);
+    if (application.status !== 'APPROVED') return json({success:false,error:'Approve the technician application before onboarding.'},409);
+    const existingRows = await env.DB.prepare("SELECT record_id,data_json FROM tenant_records WHERE collection='technicians' AND organization_id=?").bind(env.PLATFORM_ORGANIZATION_ID || auth.tenantId).all<any>();
+    const existing = existingRows.results.find((row:any)=>{try{return JSON.parse(row.data_json).applicationRef===applicationRef;}catch{return false;}});
+    if (existing) return json({success:true,technician:JSON.parse(existing.data_json),alreadyOnboarded:true});
+    const tenantId = auth.tenantId || env.PLATFORM_ORGANIZATION_ID;
+    if (!tenantId) return json({success:false,error:'HYNOVA organization is not configured for this Preview.'},503);
+    const technicianId = createRecordId('HYN-TECH');
+    const technician = {technicianId,applicationRef,fullName:application.full_name,phone:application.phone,email:application.email,baseCounty:application.county,town:application.town,specialties:JSON.parse(application.specialties_json||'[]'),status:'Active',availability:'Available',onboardedAt:new Date().toISOString()};
+    await saveTenantRecord(env,tenantId,env.PLATFORM_ORGANIZATION_ID || tenantId,'technicians',technicianId,technician);
+    return json({success:true,technician},201);
+  }
+
+  if (method === 'GET' && path === '/api/public/technician-application-config') {
+    return json({ success: true, turnstileSiteKey: env.TURNSTILE_SITE_KEY || '' });
+  }
+  if (method === 'POST' && path === '/api/technician-applications') {
+    const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
+    if (honeypot) return json({ success: true, applicationRef: 'received' });
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const county = typeof body.county === 'string' ? body.county.trim() : '';
+    const town = typeof body.town === 'string' ? body.town.trim() : '';
+    const experience = Number(body.experienceYears);
+    const summary = typeof body.experienceSummary === 'string' ? body.experienceSummary.trim() : '';
+    const specialties = Array.isArray(body.specialties) ? body.specialties.filter((v): v is string => typeof v === 'string').slice(0, 30) : [];
+    if (!fullName || fullName.length > 120 || !/^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''))
+      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160
+      || !county || county.length > 100 || !town || town.length > 120
+      || !Number.isInteger(experience) || experience < 0 || experience > 60
+      || summary.length < 20 || summary.length > 4000 || specialties.length === 0
+      || body.privacyConsent !== true || body.termsAccepted !== true) {
+      return json({ success: false, error: 'Complete the required fields, select at least one skill, and accept the privacy and professional commitments.' }, 400);
+    }
+    const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+    const turnstileToken = typeof body.turnstileToken === 'string' ? body.turnstileToken : '';
+    if (!await verifyTurnstile(turnstileToken, env.TURNSTILE_SECRET_KEY || '', ip)) {
+      return json({ success: false, error: 'Security verification failed. Please complete the security check and try again.' }, 400);
+    }
+    const idType = body.idType === 'PASSPORT' ? 'PASSPORT' : body.idType === 'NATIONAL_ID' ? 'NATIONAL_ID' : '';
+    const idCountry = typeof body.idCountry === 'string' ? body.idCountry.trim().toUpperCase() : '';
+    const rawIdentity = typeof body.identityNumber === 'string' ? body.identityNumber.trim().toUpperCase().replace(/[\s-]/g, '') : '';
+    if (!env.IDENTITY_HASH_KEY || !idType || !idCountry || idCountry.length !== 2
+      || (idCountry === 'KE' && idType !== 'NATIONAL_ID') || (idCountry !== 'KE' && idType !== 'PASSPORT')
+      || (idType === 'NATIONAL_ID' && !/^\d{7,9}$/.test(rawIdentity))
+      || (idType === 'PASSPORT' && !/^[A-Z0-9]{6,12}$/.test(rawIdentity))) {
+      return json({ success: false, error: 'Enter a valid identity document type, issuing country and document number.' }, 400);
+    }
+    const identityHash = await hmacSha256(env.IDENTITY_HASH_KEY, `hynova-technician-identity:v1:${idCountry}:${idType}:${rawIdentity}`);
+    const identityLast4 = rawIdentity.slice(-4);
+    const emailNormalized = email.trim().toLowerCase();
+    const duplicateIdentity = await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE id_hash = ? LIMIT 1')
+      .bind(identityHash).first<{ application_ref: string }>();
+    const submissionKey = typeof body.submissionKey === 'string' ? body.submissionKey.trim() : '';
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(submissionKey)) {
+      return json({ success: false, error: 'Your application session has expired. Please refresh the form and try again.' }, 400);
+    }
+    const existingSubmission = await env.DB.prepare(`SELECT application_ref, status, notification_status, business_email_status, customer_email_status
+      FROM technician_applications WHERE submission_key = ?`).bind(submissionKey).first<any>();
+    if (existingSubmission) {
+      return json({
+        success: true,
+        applicationRef: existingSubmission.application_ref,
+        status: existingSubmission.status,
+        notificationStatus: existingSubmission.notification_status,
+        businessEmailStatus: existingSubmission.business_email_status,
+        customerEmailStatus: existingSubmission.customer_email_status,
+        alreadySubmitted: true,
+      }, 200);
+    }
+    const duplicateEmail = await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE email_normalized = ? LIMIT 1')
+      .bind(emailNormalized).first<{ application_ref: string }>();
+    if (duplicateEmail) return json({ success: false, error: 'An application already exists for this email address. Use the amendment or support process with your existing application reference.' }, 409);
+    const nowMs = Date.now();
+    const ipHash = await sha256(`hynova-technician-application-ip:${ip}`);
+    const emailHash = await sha256(`hynova-technician-application-email:${emailNormalized}`);
+    const phoneHash = await sha256(`hynova-technician-application-phone:${phone.replace(/[\\s-]/g, '')}`);
+    const globalDailyLimit = Math.max(50, Math.min(5000, Number(env.TECHNICIAN_APPLICATION_GLOBAL_DAILY_LIMIT || 500)));
+    const limits = await Promise.all([
+      incrementApplicationLimit(env, `ip-hour:${ipHash}`, nowMs, 60 * 60 * 1000),
+      incrementApplicationLimit(env, `ip-day:${ipHash}`, nowMs, 24 * 60 * 60 * 1000),
+      incrementApplicationLimit(env, `email-hour:${emailHash}`, nowMs, 60 * 60 * 1000),
+      incrementApplicationLimit(env, `phone-hour:${phoneHash}`, nowMs, 60 * 60 * 1000),
+      incrementApplicationLimit(env, 'global-day:technician-applications', nowMs, 24 * 60 * 60 * 1000),
+    ]);
+    if (limits[0] > 10 || limits[1] > 30 || limits[2] > 3 || limits[3] > 3 || limits[4] > globalDailyLimit) {
+      return json({ success: false, error: 'Application limit reached. Please try again later.' }, 429);
+    }
+    const now = new Date().toISOString();
+    const applicationId = `hna_${randomHex(16)}`;
+    const applicationRef = `HYN-TECH-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
+    const safe = {
+      preferredName: typeof body.preferredName === 'string' ? body.preferredName.slice(0,120) : '',
+      whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.slice(0,24) : '',
+      workLocations: typeof body.workLocations === 'string' ? body.workLocations.slice(0,500) : '',
+      experienceYears: experience, specialties, otherSkills: typeof body.otherSkills === 'string' ? body.otherSkills.slice(0,1000) : '',
+      systemsKnowledge: typeof body.systemsKnowledge === 'string' ? body.systemsKnowledge.slice(0,3000) : '',
+      qualifications: typeof body.qualifications === 'string' ? body.qualifications.slice(0,3000) : '',
+      trainingInstitutions: typeof body.trainingInstitutions === 'string' ? body.trainingInstitutions.slice(0,1000) : '',
+      references: typeof body.references === 'string' ? body.references.slice(0,2000) : '',
+      experienceSummary: summary, availability: typeof body.availability === 'string' ? body.availability.slice(0,500) : '',
+      workingHours: typeof body.workingHours === 'string' ? body.workingHours.slice(0,200) : '',
+      engagement: typeof body.engagement === 'string' ? body.engagement.slice(0,40) : '',
+      emergency: body.emergency === true, travel: body.travel === true,
+      typicalCharge: typeof body.typicalCharge === 'string' ? body.typicalCharge.slice(0,200) : '',
+      chargeBasis: typeof body.chargeBasis === 'string' ? body.chargeBasis.slice(0,40) : '',
+      typicalHours: typeof body.typicalHours === 'string' ? body.typicalHours.slice(0,100) : '',
+      transport: typeof body.transport === 'string' ? body.transport.slice(0,200) : '',
+      materials: typeof body.materials === 'string' ? body.materials.slice(0,200) : '',
+      preferredHourlyRate: typeof body.preferredHourlyRate === 'string' ? body.preferredHourlyRate.slice(0,100) : '',
+      projectPayment: body.projectPayment === true,
+      paymentMethod: typeof body.paymentMethod === 'string' ? body.paymentMethod.slice(0,40) : '',
+      privacyConsent: true, termsAccepted: true
+    };
+    try {
+      await env.DB.prepare(`INSERT INTO technician_applications
+        (application_id, application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, created_at, updated_at, notification_status, notification_error, submission_key, email_normalized, id_type, id_hash, id_last4, id_country, identity_review_status, duplicate_of_application_ref)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING REVIEW', ?, ?, 'pending_configuration', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(applicationId, applicationRef, fullName, phone, email, county, town, JSON.stringify(specialties),
+          JSON.stringify(safe), now, now,
+          (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) ? 'Email notification provider is not configured.' : null,
+          submissionKey, emailNormalized, idType, identityHash, identityLast4, idCountry,
+          duplicateIdentity ? 'DUPLICATE_PENDING_REVIEW' : 'NOT_REQUIRED', duplicateIdentity?.application_ref || null).run();
+    } catch (insertError) {
+      const racedSubmission = await env.DB.prepare(`SELECT application_ref, status, notification_status, business_email_status, customer_email_status
+        FROM technician_applications WHERE submission_key = ?`).bind(submissionKey).first<any>();
+      if (racedSubmission) {
+        return json({
+          success: true,
+          applicationRef: racedSubmission.application_ref,
+          status: racedSubmission.status,
+          notificationStatus: racedSubmission.notification_status,
+          businessEmailStatus: racedSubmission.business_email_status,
+          customerEmailStatus: racedSubmission.customer_email_status,
+          alreadySubmitted: true,
+        }, 200);
+      }
+      throw insertError;
+    }
+    let notificationStatus = 'pending_configuration';
+    let businessEmailStatus = 'pending_configuration';
+    let customerEmailStatus = 'pending_configuration';
+    let businessEmailError: string | null = null;
+    let customerEmailError: string | null = null;
+    if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
+      const skillsSummary = specialties.join(', ');
+      const applicationSummary = [
+        `Application reference: ${applicationRef}`,
+        `Applicant: ${fullName}`,
+        `Phone: ${phone}`,
+        `Email: ${email}`,
+        `Location: ${town}, ${county}`,
+        `Skills / specialities: ${skillsSummary}`,
+        `Application status: PENDING REVIEW`,
+      ].join('\n');
+      const sendApplicationEmail = async (recipient: string, subject: string, text: string, suffix: string) => {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': `hynova-technician-application-${applicationRef}-${suffix}`,
+          },
+          body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [recipient], subject, text }),
+        });
+        if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status}.`);
+      };
+      const [businessResult, customerResult] = await Promise.allSettled([
+        sendApplicationEmail(
+          env.BUSINESS_NOTIFICATION_EMAIL,
+          `New HYNOVA Technician Application: ${applicationRef}`,
+          `A new HYNOVA Technician Application has been submitted.\n\n${applicationSummary}\n\nPlease sign in to the HYNOVA Operations Portal to review the full application.`,
+          'business',
+        ),
+        sendApplicationEmail(
+          email,
+          `HYNOVA Technician Application Received: ${applicationRef}`,
+          `Hello ${fullName},\n\nThank you for applying to join the HYNOVA technician network. We have received your application successfully.\n\nYOUR APPLICATION SUMMARY\n${applicationSummary}\n\nOur operations team will review your information and contact you using the details provided. Submission does not mean approval or a confirmed engagement. Please keep your application reference for future communication.\n\nKind regards,\nHYNOVA Enterprises`,
+          'applicant',
+        ),
+      ]);
+      businessEmailStatus = businessResult.status === 'fulfilled' ? 'sent' : 'failed';
+      customerEmailStatus = customerResult.status === 'fulfilled' ? 'sent' : 'failed';
+      if (businessResult.status === 'rejected') businessEmailError = businessResult.reason instanceof Error ? businessResult.reason.message : 'Business notification request failed.';
+      if (customerResult.status === 'rejected') customerEmailError = customerResult.reason instanceof Error ? customerResult.reason.message : 'Applicant confirmation request failed.';
+      notificationStatus = businessEmailStatus === 'sent' && customerEmailStatus === 'sent' ? 'sent' : 'failed';
+    } else {
+      businessEmailError = 'Email notification provider is not configured.';
+      customerEmailError = 'Email notification provider is not configured.';
+    }
+    const combinedError = [
+      businessEmailError ? `Business email: ${businessEmailError}` : null,
+      customerEmailError ? `Applicant email: ${customerEmailError}` : null,
+    ].filter(Boolean).join(' ');
+    await env.DB.prepare(`UPDATE technician_applications
+      SET notification_status = ?, notification_error = ?, business_email_status = ?, business_email_error = ?,
+          customer_email_status = ?, customer_email_error = ?, updated_at = ?
+      WHERE application_ref = ?`)
+      .bind(notificationStatus, combinedError || null, businessEmailStatus, businessEmailError,
+        customerEmailStatus, customerEmailError, new Date().toISOString(), applicationRef).run();
+    return json({ success: true, applicationRef, status: 'PENDING REVIEW', notificationStatus, businessEmailStatus, customerEmailStatus }, 201);
+  }
+  if (method === 'GET' && path === '/api/operations/technician-applications') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Technician application access is restricted to authorized HYNOVA operations staff.' }, 403);
+    }
+    const result = await env.DB.prepare(`SELECT application_ref, full_name, phone, email, county, town, specialties_json, application_json, status, review_note, notification_status, notification_error, identity_review_status, duplicate_of_application_ref, id_type, id_country, id_last4, created_at, updated_at
+      FROM technician_applications ORDER BY created_at DESC LIMIT 200`).all();
+    return json({ success: true, applications: result.results.map((row: any) => ({...row, specialties: JSON.parse(row.specialties_json || '[]'), details: JSON.parse(row.application_json || '{}')})) });
+  }
+  const technicianReviewMatch = path.match(/^\/api\/operations\/technician-applications\/([^/]+)$/);
+  if (method === 'PATCH' && technicianReviewMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (auth.tenantId !== env.PLATFORM_ORGANIZATION_ID || !allowedRoles.includes(auth.role || ''))) {
+      return json({ success: false, error: 'Technician application review is restricted to authorized HYNOVA operations staff.' }, 403);
+    }
+    const status = typeof body.status === 'string' ? body.status : '';
+    const allowed = ['PENDING REVIEW', 'UNDER VERIFICATION', 'APPROVED', 'REJECTED', 'INACTIVE'];
+    if (!allowed.includes(status)) return json({ success: false, error: 'Unsupported application status.' }, 400);
+    const identityReviewStatus = typeof body.identityReviewStatus === 'string' ? body.identityReviewStatus : '';
+    if (identityReviewStatus && !['DUPLICATE_PENDING_REVIEW', 'REVIEWED'].includes(identityReviewStatus)) return json({ success: false, error: 'Unsupported identity review status.' }, 400);
+    const ref = decodeURIComponent(technicianReviewMatch[1]);
+    const note = typeof body.reviewNote === 'string' ? body.reviewNote.trim().slice(0,1000) : '';
+    const current = await env.DB.prepare('SELECT status, identity_review_status, review_note, full_name, email FROM technician_applications WHERE application_ref = ?')
+      .bind(ref).first<{status:string;identity_review_status:string;review_note:string|null;full_name:string;email:string}>();
+    if (!current) return json({ success: false, error: 'Application not found.' }, 404);
+    const nextIdentityStatus = identityReviewStatus || current.identity_review_status;
+    const statusChanged = current.status !== status;
+    const identityChanged = current.identity_review_status !== nextIdentityStatus;
+    const noteChanged = (current.review_note || '') !== note;
+    const now = new Date().toISOString();
+    const updated = await env.DB.prepare('UPDATE technician_applications SET status = ?, review_note = ?, reviewed_by = ?, identity_review_status = ?, updated_at = ? WHERE application_ref = ?')
+      .bind(status, note || null, auth.user.user_id, nextIdentityStatus, now, ref).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Application was not updated.' }, 409);
+    if (statusChanged || identityChanged || noteChanged) {
+      await env.DB.prepare('INSERT INTO technician_application_audit (audit_id, application_ref, actor_type, actor_ref, action, change_summary_json, created_at) VALUES (?, ?, \'ADMIN\', ?, ?, ?, ?)')
+        .bind(`aud_${randomHex(12)}`, ref, auth.user.user_id, identityChanged ? 'APPLICATION_AND_IDENTITY_REVIEW' : 'APPLICATION_STATUS_REVIEW',
+          JSON.stringify({ fromStatus: current.status, toStatus: status, fromIdentityReviewStatus: current.identity_review_status, toIdentityReviewStatus: nextIdentityStatus, reviewNoteChanged: noteChanged }), now).run();
+    }
+    let applicantNotification: 'not_required' | 'sent' | 'failed' | 'pending_configuration' = 'not_required';
+    let applicantNotificationError: string | null = null;
+    if (['UNDER VERIFICATION', 'APPROVED', 'REJECTED'].includes(status)) {
+      const reservation = await env.DB.prepare(`
+        INSERT INTO technician_application_status_notifications
+          (notification_id, application_ref, status, delivery_status, attempts, created_at, updated_at)
+        VALUES (?, ?, ?, 'pending', 1, ?, ?)
+        ON CONFLICT(application_ref, status) DO UPDATE SET
+          delivery_status = 'pending', attempts = technician_application_status_notifications.attempts + 1,
+          last_error = NULL, updated_at = ?
+        WHERE technician_application_status_notifications.delivery_status IN ('failed', 'pending_configuration')
+      `).bind(`tsn_${randomHex(12)}`, ref, status, now, now, now).run();
+      if (reservation.meta.changes) {
+        const delivery = await sendTechnicianStatusEmail(env, { applicationRef: ref, fullName: current.full_name, email: current.email, status: status as TechnicianStatusEmail['status'] });
+        applicantNotification = delivery.status;
+        applicantNotificationError = delivery.error;
+        await env.DB.prepare(`
+          UPDATE technician_application_status_notifications
+          SET delivery_status = ?, last_error = ?, updated_at = ?
+          WHERE application_ref = ? AND status = ?
+        `).bind(delivery.status, delivery.error, new Date().toISOString(), ref, status).run();
+      } else {
+        const existing = await env.DB.prepare('SELECT delivery_status, last_error FROM technician_application_status_notifications WHERE application_ref = ? AND status = ?')
+          .bind(ref, status).first<{delivery_status:string;last_error:string|null}>();
+        applicantNotification = existing?.delivery_status === 'sent' ? 'sent'
+          : existing?.delivery_status === 'pending' || existing?.delivery_status === 'pending_configuration' ? 'pending_configuration' : 'failed';
+        applicantNotificationError = existing?.last_error || null;
+      }
+    }
+    return json({ success: true, applicationRef: ref, status, identityReviewStatus: nextIdentityStatus, applicantNotification, applicantNotificationError });
+  }
+  if (method === 'POST' && path === '/api/leads') {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const service = typeof body.service === 'string' ? body.service : '';
+    const details = typeof body.details === 'string' ? body.details.trim() : '';
+    const county = typeof body.county === 'string' ? body.county.trim() : '';
+    const town = typeof body.town === 'string' ? body.town.trim() : '';
+    const consent = body.consent === true;
+    const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
+    const allowedServices = [
+      'CCTV installation',
+      'Intruder alarm installation',
+      'Electric fencing',
+      'Razor wire installation',
+      'Automatic gate installation',
+      'Biometric access control',
+      'Video intercom installation',
+      'Solar and backup power systems',
+      'Structured network cabling',
+      'Google Business Profile setup',
+      'Website design and development'
+    ];
+    if (honeypot) return json({ success: true, leadRef: 'received' });
+    if (!name || name.length > 120 || !phone || phone.length > 24
+      || !allowedServices.includes(service) || details.length < 8 || details.length > 1200
+      || !county || county.length > 100 || !town || town.length > 120 || !consent
+      || !email || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return json({ success: false, error: 'Please check your details and consent before submitting.' }, 400);
+    }
+    if (!/^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''))) {
+      return json({ success: false, error: 'Enter a valid Kenyan mobile number.' }, 400);
+    }
+    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+    const ipHash = await sha256(`hynova-public-lead:${ip}`);
+    const windowStart = nowMs - 15 * 60 * 1000;
+    await env.DB.prepare(`
+      INSERT INTO public_lead_rate_limits (ip_hash, window_started_at, request_count)
+      VALUES (?, ?, 1)
+      ON CONFLICT(ip_hash) DO UPDATE SET
+        request_count = CASE WHEN window_started_at <= ? THEN 1 ELSE request_count + 1 END,
+        window_started_at = CASE WHEN window_started_at <= ? THEN ? ELSE window_started_at END
+    `).bind(ipHash, nowMs, windowStart, windowStart, nowMs).run();
+    const rate = await env.DB.prepare('SELECT request_count FROM public_lead_rate_limits WHERE ip_hash = ?')
+      .bind(ipHash).first<{ request_count: number }>();
+    if ((rate?.request_count || 0) > 5) {
+      return json({ success: false, error: 'Too many requests. Please try again in 15 minutes.' }, 429);
+    }
+    const leadId = `lead_${randomHex(16)}`;
+    const leadRef = `HYN-ENQ-${new Date().getUTCFullYear()}-${randomHex(4).toUpperCase()}`;
+    const organizationId = env.PLATFORM_ORGANIZATION_ID || null;
+    await env.DB.prepare(`
+      INSERT INTO lead_enquiries (
+        lead_id, lead_ref, organization_id, customer_name, customer_phone,
+        customer_email, requested_service, customer_request, county, town,
+        source, consent_to_contact, follow_up_status, email_notification_status,
+        email_notification_error, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'public-guided-discovery', 1, 'New',
+        'pending_configuration', ?, ?, ?)
+    `).bind(leadId, leadRef, organizationId, name, phone, email || null, service, details, county, town,
+      (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL)
+        ? 'Email notification provider is not configured.' : null,
+      now, now).run();
+    let emailNotification = 'pending_configuration';
+    if (env.RESEND_API_KEY && env.BUSINESS_NOTIFICATION_EMAIL && env.RESEND_FROM_EMAIL) {
+      const delivery = await sendLeadEmails(env, { lead_ref: leadRef, customer_name: name, customer_phone: phone, customer_email: email, requested_service: service, customer_request: details, county, town });
+      emailNotification = delivery.status;
+      await env.DB.prepare(`UPDATE lead_enquiries SET email_notification_status = ?, email_notification_error = ?, updated_at = ? WHERE lead_id = ?`)
+        .bind(delivery.status, delivery.error, new Date().toISOString(), leadId).run();
+    }
+    return json({ success: true, leadRef, emailNotification }, 201);
+  }
+  const leadStatusMatch = path.match(/^\/api\/operations\/leads\/([^/]+)$/);
+  if (method === 'PATCH' && leadStatusMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'DISPATCH', 'EXECUTIVE', 'FINANCE'];
+    if (!auth.platformAdmin && (
+      !auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID ||
+      !auth.role || !allowedRoles.includes(auth.role)
+    )) {
+      return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const status = typeof body.followUpStatus === 'string' ? body.followUpStatus : '';
+    const allowedStatuses = ['New', 'Contacted', 'Survey Requested', 'Survey Booked', 'Survey Completed', 'Quote Prepared', 'Converted', 'Closed'];
+    if (!allowedStatuses.includes(status)) return json({ success: false, error: 'Unsupported follow-up status.' }, 400);
+    const leadRef = decodeURIComponent(leadStatusMatch[1]);
+    const updated = await env.DB.prepare(`
+      UPDATE lead_enquiries SET follow_up_status = ?, updated_at = ?
+      WHERE lead_ref = ? AND organization_id = ?
+    `).bind(status, new Date().toISOString(), leadRef, env.PLATFORM_ORGANIZATION_ID || null).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Enquiry not found.' }, 404);
+    return json({ success: true, leadRef, followUpStatus: status });
+  }
+  const leadNotifyMatch = path.match(/^\/api\/operations\/leads\/([^/]+)\/notify$/);
+  if (method === 'POST' && leadNotifyMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (
+      !auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID ||
+      !auth.role || !allowedRoles.includes(auth.role)
+    )) {
+      return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const leadRef = decodeURIComponent(leadNotifyMatch[1]);
+    const lead = await env.DB.prepare(`
+      SELECT lead_ref, customer_name, customer_phone, customer_email,
+        requested_service, customer_request, county, town, email_notification_status
+      FROM lead_enquiries WHERE lead_ref = ? AND organization_id = ?
+    `).bind(leadRef, env.PLATFORM_ORGANIZATION_ID || null).first<{
+      lead_ref: string; customer_name: string; customer_phone: string; customer_email: string | null;
+      requested_service: string; customer_request: string; county: string; town: string;
+      email_notification_status: string;
+    }>();
+    if (!lead) return json({ success: false, error: 'Enquiry not found.' }, 404);
+    if (lead.email_notification_status === 'sent') return json({ success: true, status: 'sent', alreadySent: true });
+    if (!env.RESEND_API_KEY || !env.BUSINESS_NOTIFICATION_EMAIL || !env.RESEND_FROM_EMAIL) {
+      return json({ success: false, error: 'Email notification provider is not configured.' }, 503);
+    }
+    const delivery = await sendLeadEmails(env, { lead_ref: lead.lead_ref, customer_name: lead.customer_name, customer_phone: lead.customer_phone, customer_email: lead.customer_email || '', requested_service: lead.requested_service, customer_request: lead.customer_request, county: lead.county, town: lead.town });
+    await env.DB.prepare(`UPDATE lead_enquiries SET email_notification_status = ?, email_notification_error = ?, updated_at = ? WHERE lead_ref = ? AND organization_id = ?`)
+      .bind(delivery.status, delivery.error, new Date().toISOString(), leadRef, env.PLATFORM_ORGANIZATION_ID || null).run();
+    if (delivery.status !== 'sent') return json({ success: false, status: delivery.status, error: delivery.error || 'One or more email copies could not be delivered. The enquiry is still saved.' }, 502);
+    return json({ success: true, status: 'sent' });
+  }
+  if (method === 'GET' && path === '/api/operations/leads') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const allowedRoles = ['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'];
+    if (!auth.platformAdmin && (
+      !auth.tenantId || auth.tenantId !== env.PLATFORM_ORGANIZATION_ID ||
+      !auth.role || !allowedRoles.includes(auth.role)
+    )) {
+      return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
+    }
+    const result = await env.DB.prepare(`
+      SELECT lead_ref, customer_name, customer_phone, customer_email,
+        requested_service, customer_request, county, town, source,
+        follow_up_status, email_notification_status, email_notification_error, created_at
+      FROM lead_enquiries
+      WHERE organization_id = ?
+      ORDER BY created_at DESC
+      LIMIT 100
+    `).bind(env.PLATFORM_ORGANIZATION_ID || null).all();
+    return json({ success: true, leads: result.results || [] });
+  }
+  if (method === 'POST' && path === '/api/recommend') {
+    const requestedService = typeof body.requestedService === 'string'
+      ? body.requestedService
+      : Array.isArray(body.needs) && body.needs.length === 1 && typeof body.needs[0] === 'string'
+        ? body.needs[0]
+        : '';
+    const customerRequest = typeof body.customerRequest === 'string'
+      ? body.customerRequest
+      : typeof body.goals === 'string' ? body.goals : '';
+    const assessment = buildPreliminaryAssessment(requestedService, customerRequest);
+    if (!assessment) {
+      return json({
+        success: false,
+        error: 'Select exactly one requested service and describe what you need. We will not infer additional services.'
+      }, 400);
+    }
+    return json({ success: true, data: assessment });
+  }
   if (method === 'POST' && (path === '/api/ai-agent' || path === '/api/ai-agent-query')) {
     const agentType = typeof body.agentType === 'string'
       ? body.agentType
@@ -692,7 +1697,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }
     }
     if (!env.GEMINI_API_KEY) return json({ success: false, error: 'Gemini service is not configured.' }, 503);
-
     const systemInstruction = agentType === 'customer'
       ? 'You are HYNOVA Customer AI Advisor. Give practical, safe, Kenya-focused guidance on solar, security, networking, and automation. Keep recommendations within the customer budget and never invent technicians or claim that a booking or payment was completed.'
       : `You are HYNOVA ${agentType} operations assistant. Provide accurate, safety-conscious guidance. Do not claim access to private customer records or perform operational actions.`;
@@ -720,15 +1724,15 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!answer) return json({ success: false, error: 'AI service returned an empty response.' }, 502);
     return json({ success: true, text: answer, answer });
   }
-
   if (method === 'GET' && path === '/api/sheets/worksheets') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
-    const staffRoles = ['OWNER', 'ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'];
+    const operationsRoles = ['OWNER', 'ADMIN', 'SALES', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'];
     const customer = auth.role === 'CUSTOMER';
-    if (!customer && !staffRoles.includes(auth.role)) return json({ success: false, error: 'Your role cannot view operational records.' }, 403);
-
+    if (!customer && !operationsRoles.includes(auth.role)) {
+      return json({ success: false, error: 'Your role cannot view organization-wide operational records.' }, 403);
+    }
     const organizationId = customer ? null : auth.tenantId;
     const data: Record<string, unknown> = {
       customers: await readTenantRecords(env, auth.tenantId, organizationId, 'customers'),
@@ -746,7 +1750,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     };
     return json({ success: true, data, isConnectedToGoogle: false });
   }
-
   if (method === 'POST' && path === '/api/sheets/customer/register') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -775,7 +1778,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await saveTenantRecord(env, auth.tenantId, organizationId, 'customers', customer.customerId, customer);
     return json({ success: true, customer });
   }
-
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -824,7 +1826,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     ]);
     return json({ success: true, quote });
   }
-
   if (method === 'POST' && path === '/api/sheets/site-survey/book') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -856,7 +1857,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await saveTenantRecord(env, auth.tenantId, organizationId, 'siteSurveys', survey.surveyId, survey);
     return json({ success: true, survey });
   }
-
   if (method === 'POST' && path === '/api/sheets/job/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -885,7 +1885,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     await saveTenantRecord(env, auth.tenantId, auth.tenantId, 'jobs', jobId, job);
     return json({ success: true, job });
   }
-
   if (method === 'POST' && path === '/api/technicians/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -898,15 +1897,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!fullName || !phone || !baseCounty) return json({ success: false, error: 'Name, phone number, and base county are required.' }, 400);
     const technician = {
       ...body,
-      technicianId: createRecordId('HYTECH'),
+      technicianId: createRecordId('HYN-TECH'),
       fullName, phone, baseCounty,
-      status: typeof body.status === 'string' && ['Active', 'Inactive', 'Onboarding'].includes(body.status) ? body.status : 'Onboarding',
+      // Manual creation is a pending directory record only. Active technician
+      // status is granted exclusively by the approved-application onboarding route.
+      status: 'Onboarding',
       availability: 'Unavailable'
     };
     await saveTenantRecord(env, auth.tenantId, auth.tenantId, 'technicians', technician.technicianId, technician);
     return json({ success: true, technician });
   }
-
   if (method === 'POST' && path === '/api/sheets/sync') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -919,11 +1919,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       message: 'D1 is the active data store. Google Sheets synchronization is not yet configured for this Cloudflare deployment.'
     }, 501);
   }
-
   if (method === 'POST' && path === '/api/sheets/privileged/append-row') {
     return json({ success: false, error: 'Direct Google Sheets writes are disabled until server-side OAuth synchronization is configured.' }, 501);
   }
-
   if (method === 'POST' && path === '/api/finance/invoices') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -954,7 +1952,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .run();
     return json({ success: true, invoice: { invoiceId, invoiceNumber, quoteRef, amountKes: quote.grand_total_kes, depositAmountKes, status: 'issued', createdAt } }, 201);
   }
-
   const customerAuth = path.startsWith('/api/customer/');
   if (customerAuth) {
     const auth = await requireAuth(request, env);
@@ -963,7 +1960,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'An active customer or organization membership is required.' }, 403);
     }
     const tenantId = auth.tenantId;
-
     if (method === 'GET' && path === '/api/customer/invoices') {
       const invoices = auth.role === 'CUSTOMER'
         ? await env.DB.prepare(`SELECT i.*, COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'success'), 0) AS paid_kes,
@@ -978,7 +1974,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           .bind(tenantId, tenantId).all();
       return json({ success: true, invoices: invoices.results });
     }
-
     const paymentInitMatch = path.match(/^\/api\/customer\/invoices\/([^/]+)\/payments$/);
     if (method === 'POST' && paymentInitMatch) {
       if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can initiate payment.' }, 403);
@@ -1094,7 +2089,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         .bind(authorizationUrl, new Date().toISOString(), reference).run();
       return json({ success: true, reference, authorizationUrl, amountKes, paymentType });
     }
-
     const paymentVerifyMatch = method === 'POST' && path === '/api/customer/payments/verify';
     if (paymentVerifyMatch) {
       if (auth.role !== 'CUSTOMER') return json({ success: false, error: 'Only the invoice owner can verify this payment.' }, 403);
@@ -1119,7 +2113,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       await recordVerifiedPaystackSuccess(env, reference, payment.invoice_id, result.data.id);
       return json({ success: true, status: 'success' });
     }
-
     if (method === 'GET' && path === '/api/customer/quotes') {
       const quotes = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
@@ -1212,10 +2205,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: true, ticket });
     }
   }
-
   return json({ success: false, error: `Cloudflare API route not migrated yet: ${method} ${path}` }, 501);
 };
-
 export const onRequest = async (context: { request: Request; env: Env }): Promise<Response> => {
   const originHeaders = getOriginHeaders(context.request);
   try {

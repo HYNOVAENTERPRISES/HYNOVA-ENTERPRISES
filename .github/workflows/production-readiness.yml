@@ -23,6 +23,18 @@ jobs:
         run: npm run build:pages
       - name: D1 migration constraints
         run: python3 scripts/test_paystack_schema.py
+      - name: Strict customer recommendation scope
+        run: npx tsx scripts/test-recommendation-scope.ts
+      - name: HYNOVA technician pricing formula tests
+        run: npx tsx scripts/test-hynova-technician-pricing.ts
+      - name: HYNOVA technician branding checks
+        run: npx tsx scripts/test-hynova-technician-branding.ts
+      - name: Approved public page content regression checks
+        run: npx tsx scripts/test-public-page-content.ts
+      - name: HYNOVA project workflow lifecycle tests
+        run: npm run test:project-workflow
+      - name: HYNOVA quotation commercial control tests
+        run: npx tsx scripts/test-quotation-commercial-controls.ts
       - name: Production readiness suite
         run: npx tsx scripts/verify-production-readiness.ts
         env:

@@ -55,16 +55,13 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   selectedCounty,
   onLeadCaptured,
 }) => {
-  const [budgetKES, setBudgetKES] = useState<number>(100000);
+  const [budgetKES, setBudgetKES] = useState<number>(0);
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [county, setCounty] = useState<string>(selectedCounty || 'Nairobi County');
   const [propertyType, setPropertyType] = useState<string>('Residential Villa / Compound');
-  const [selectedNeeds, setSelectedNeeds] = useState<string[]>([
-    'AI CCTV & Perimeter Security',
-  ]);
-  const [goals, setGoals] = useState<string>(
-    initialPrompt || 'I want cameras for my property and remote mobile monitoring.'
-  );
+  const [selectedNeeds, setSelectedNeeds] = useState<string[]>([]);
+  const [preliminaryAssessment, setPreliminaryAssessment] = useState<{requestedService:string;customerRequest:string;status:'survey_required';message:string}|null>(null);
+  const [goals, setGoals] = useState<string>(initialPrompt || '');
   const [customerType, setCustomerType] = useState<string>('Property Owner');
 
   // Contact capture for CRM & Quotation Locking
@@ -90,15 +87,16 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   const logistics = GoogleMapsEngineService.calculateDeploymentLogistics(
     county,
     locationRecord?.fullAddress || '',
-    selectedNeeds[0] || 'Solar',
+    selectedNeeds[0] || 'Site survey',
     locationRecord ? { lat: locationRecord.lat, lng: locationRecord.lng } : undefined
   );
 
   const needOptions = [
-    { id: 'security', label: 'AI CCTV & Perimeter Security', icon: ShieldCheck, desc: 'Human & vehicle AI classification, 24/7 ColorVu' },
-    { id: 'solar', label: 'Hybrid Solar Power Backup', icon: Zap, desc: 'Zero downtime pure-sine inverter & lithium storage' },
-    { id: 'networking', label: 'Starlink & Enterprise Wi-Fi 6', icon: Sparkles, desc: 'Seamless high-speed mesh & PoE cabling' },
-    { id: 'access', label: 'Biometric Access & Smart Gates', icon: Wrench, desc: 'Automated facial recognition & electric strike' },
+    { id: 'security', label: 'CCTV installation', icon: ShieldCheck, desc: 'Camera surveillance and recording for the property' },
+    { id: 'solar', label: 'Solar and backup power systems', icon: Zap, desc: 'Solar generation and backup power requirements' },
+    { id: 'networking', label: 'Structured network cabling', icon: Sparkles, desc: 'Structured data cabling and connectivity infrastructure' },
+    { id: 'access', label: 'Biometric access control', icon: Wrench, desc: 'Biometric entry control for doors and restricted areas' },
+    { id: 'gates', label: 'Automatic gate installation', icon: ShieldCheck, desc: 'Automated gate access and control systems' },
   ];
 
   const propertyOptions = [
@@ -129,25 +127,26 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   ];
 
   const toggleNeed = (label: string) => {
-    if (selectedNeeds.includes(label)) {
-      if (selectedNeeds.length > 1) {
-        setSelectedNeeds(selectedNeeds.filter((n) => n !== label));
-      }
-    } else {
-      setSelectedNeeds([...selectedNeeds, label]);
-    }
+    setSelectedNeeds(selectedNeeds.includes(label) ? [] : [label]);
+    setPreliminaryAssessment(null);
   };
 
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (budgetKES < 5000) {
-      setBudgetError('The minimum permitted AI project budget is KES 5,000. Please enter a project budget of at least KES 5,000.');
+    if (selectedNeeds.length !== 1) {
+      setBudgetError('Select one HYNOVA service to assess. The agent will not add or infer other services.');
+      return;
+    }
+    if (goals.trim().length < 8) {
+      setBudgetError('Describe what you need in at least 8 characters so HYNOVA can assess the request accurately.');
       return;
     }
     setBudgetError(null);
     setIsGenerating(true);
     setLeadSuccessMsg(false);
     setCreatedQuoteRef(null);
+    setPreliminaryAssessment(null);
+    setRecommendation(null);
 
     try {
       const payload: AIRecommendationRequest = {
@@ -169,32 +168,22 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setBudgetError(data.error || 'The minimum permitted AI project budget is KES 5,000. Please enter a project budget of at least KES 5,000.');
+        setBudgetError(data.error || 'The preliminary assessment could not be completed. Please review your service selection and request.');
         return;
       }
       if (data.success && data.data) {
-        const rec = data.data as AIRecommendationResult;
-        setRecommendation(rec);
-        setSelectedTierId('recommended');
+        const assessment = data.data as {requestedService:string;customerRequest:string;status:'survey_required';message:string};
+        setPreliminaryAssessment(assessment);
         setIsMobileParamsCollapsed(true);
+        if (onLeadCaptured) onLeadCaptured({name:clientName || 'Prospective Customer',phone:clientPhone,county,propertyType,requestedService:assessment.requestedService,customerRequest:assessment.customerRequest,timestamp:new Date().toISOString()});
       }
     } catch (err) {
+      setBudgetError('The preliminary assessment could not be completed. Please try again.');
       console.error('Error generating AI recommendation:', err);
     } finally {
       setIsGenerating(false);
       setHasGeneratedOnce(true);
-      if (onLeadCaptured) {
-        onLeadCaptured({
-          name: clientName || 'Kenyan Client',
-          phone: clientPhone || '+254 7XX XXX XXX',
-          county,
-          budgetKES,
-          propertyType,
-          goals,
-          packageName: recommendation?.packageName || 'Custom Package',
-          timestamp: new Date().toISOString(),
-        });
-      }
+
     }
   };
 
@@ -209,15 +198,16 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   const handleSaveToCRM = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSolution || !recommendation) return;
+    if (!clientName.trim() || !clientPhone.trim()) { setLeadSaveError('Enter a customer name and valid contact number before saving a quote.'); return; }
 
     setLeadSaveError(null);
     setIsSavingLead(true);
     try {
       await googleSheetsOps.addCustomer({
-        purchaserName: clientName || 'Prospective Client',
-        purchaserPhone: clientPhone || '+254 7XX XXX XXX',
+        purchaserName: clientName.trim(),
+        purchaserPhone: clientPhone.trim(),
         purchaserEmail: '',
-        installationRecipient: `${clientName || 'Client'} (Self)`,
+        installationRecipient: `${clientName.trim()} (Self)`,
         installationLocation: county || 'Nairobi County',
         propertyType: propertyType,
       });
@@ -227,7 +217,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
         projectScope: `${recommendation.packageName} [${activeSolution.tierLabel}]: ${activeSolution.headline}`,
         hardwareSubtotalKES: activeSolution.hardwareSubtotalExclVatKES,
         labourKES: activeSolution.servicesSubtotalExclVatKES,
-        terms: '40% Mobilization Escrow, 40% Delivery, 20% Signoff',
+        terms: '70% deposit on quotation acceptance, 30% balance on completion',
       });
 
       setCreatedQuoteRef(addedQuote.quoteRef);
@@ -265,26 +255,26 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
             AI Technology Solutions Advisor
           </h1>
           <p className="mt-3 text-sm sm:text-base text-[#5C4D50] max-w-2xl mx-auto leading-relaxed">
-            Enter your requirements in plain language. Our engine builds exactly three viable, catalog-grounded options bounded strictly by your budget ceiling with deterministic 16% VAT.
+            Select one HYNOVA service and describe what you need. The preliminary assessment stays within that request and identifies when measurements, quantities or a site survey are required before a quotation can be prepared.
           </p>
 
           {/* Quick Integrity Badges */}
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-[#5C4D50]">
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Real Equipment SKUs</span>
+              <span>One Service Per Assessment</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <Coins className="w-3.5 h-3.5 text-[#C01E25]" />
-              <span>Hard Budget Ceiling</span>
+              <span>No Invented BOM</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <Receipt className="w-3.5 h-3.5 text-blue-600" />
-              <span>16% VAT Itemized</span>
+              <span>Survey Before Final Quote</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-              <span>Truthful Zero-Technician State</span>
+              <span>Management Controls Quote Approval</span>
             </span>
           </div>
         </header>
@@ -339,22 +329,22 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 <div className="flex items-center justify-between">
                   <label htmlFor="budget-input" className="text-xs font-extrabold uppercase tracking-wider text-[#5C4D50] flex items-center gap-1.5">
                     <Coins className="w-3.5 h-3.5 text-[#C01E25]" />
-                    <span>Customer Budget Ceiling</span>
+                    <span>Optional Project Budget</span>
                   </label>
                   <div className="flex items-center gap-1">
                     <span className="text-xs font-extrabold text-[#5C4D50]">KES</span>
                     <input
                       id="budget-input"
                       type="number"
-                      min="5000"
+                      min="0"
                       max="25000000"
                       step="1000"
                       value={budgetKES || ''}
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         setBudgetKES(val);
-                        if (val < 5000) {
-                          setBudgetError('The minimum permitted AI project budget is KES 5,000. Please enter a project budget of at least KES 5,000.');
+                        if (val < 0) {
+                          setBudgetError('Budget cannot be negative.');
                         } else {
                           setBudgetError(null);
                         }
@@ -384,7 +374,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 />
 
                 <div className="flex justify-between text-[10px] text-[#8F7B7F] font-semibold font-mono">
-                  <span>KES 5,000 (Min)</span>
+                  <span>Optional — not sure yet</span>
                   <span>KES 250,000</span>
                   <span>KES 500,000+</span>
                 </div>
@@ -534,7 +524,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 <div className="pt-1">
                   <GoogleMapsLocationPicker
                     initialCounty={county}
-                    requiredSpecialty={selectedNeeds[0] || 'Solar'}
+                    requiredSpecialty={selectedNeeds[0] || 'Site survey'}
                     showRecipientToggle={false}
                     title="Installation location"
                     subtitle="Tell us where you need the installation, or share your location with us on WhatsApp so we can understand your project requirements."
@@ -621,6 +611,15 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
             )}
 
             {/* STATE 3: Generated Results View */}
+            {preliminaryAssessment && !isGenerating && (
+              <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
+                <div className="flex items-center gap-2 text-amber-900 font-extrabold"><ShieldCheck className="w-5 h-5"/> Preliminary assessment complete</div>
+                <p className="mt-3 text-sm font-bold text-gray-900">{preliminaryAssessment.requestedService}</p>
+                <p className="mt-2 text-sm text-gray-700">{preliminaryAssessment.message}</p>
+                <p className="mt-3 text-xs text-gray-600">Your request has not been converted into a bill of materials, final price, booking or approved quotation. HYNOVA must confirm the measurements, quantities, product costs and site conditions first.</p>
+                <button type="button" onClick={()=>setIsSurveyModalOpen(true)} className="mt-4 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-bold text-white">Request a site survey</button>
+              </div>
+            )}
             {recommendation && !isGenerating && activeSolution && (
               <div className="bg-white p-6 sm:p-8 rounded-3xl border border-[#EEECEC] shadow-sm space-y-6">
                 

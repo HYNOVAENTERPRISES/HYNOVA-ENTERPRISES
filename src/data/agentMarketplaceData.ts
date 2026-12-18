@@ -430,8 +430,8 @@ export const INITIAL_HYNOVA_AGENTS: HynovaAIAgent[] = [
     name: 'Technician Matching Agent',
     category: 'Operations',
     version: '3.0',
-    owner: 'HYTECH Network Management',
-    description: 'Scores and assigns certified HYTECH installers based on skill tier, EPRA/NCA certifications, proximity, and past customer sign-off ratings.',
+    owner: 'HYNOVA Technician Network Management',
+    description: 'Scores and assigns HYNOVA technicians based on skill tier, EPRA/NCA certifications, proximity, and past customer sign-off ratings.',
     mission: 'Assign the ideal certified specialist to every project while safeguarding workmanship quality and installation safety.',
     primaryOutcome: 'Operations',
     secondaryOutcomes: ['Risk & Compliance', 'Customer Experience'],
@@ -453,7 +453,7 @@ export const INITIAL_HYNOVA_AGENTS: HynovaAIAgent[] = [
       'Capacity management'
     ],
     inputs: [
-      'HYTECH technician database (2,400+ verified)',
+      'HYNOVA technician database (2,400+ verified)',
       'Job technical requirements & complexity',
       'Technician calendar availability',
       'Historical quality & dispute records',
@@ -1130,7 +1130,7 @@ export const INITIAL_WORKFLOW_PIPELINES: AgentWorkflowPipeline[] = [
         stepNumber: 6,
         agentId: 'HYN-AGT-0006',
         agentName: 'Technician Matching Agent',
-        action: 'Match Verified HYTECH Crew',
+        action: 'Match HYNOVA Technician Network',
         description: 'Scores local certified installers on proximity, EPRA license, and historical rating ⭐ 4.8+.',
         inputsRequired: ['Job Scope', 'County Location', 'Complexity Level'],
         expectedOutput: 'Assigned Certified Technician Dossier'

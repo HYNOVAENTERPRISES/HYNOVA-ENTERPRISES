@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, 
   User, 
@@ -20,7 +20,14 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { AppView, UserRole } from '../types';
-import { googleSignIn } from '../services/authService';
+import {
+  googleSignIn,
+  signInWithCustomerEmail,
+  createCustomerEmailAccount,
+  sendCustomerPasswordReset,
+  resendCustomerVerificationEmail,
+  refreshCurrentFirebaseUser
+} from '../services/authService';
 import { getApiUrl } from '../services/apiConfig';
 
 interface PortalLoginModalProps {
@@ -28,12 +35,18 @@ interface PortalLoginModalProps {
   onClose: () => void;
   onSelectPortal: (view: AppView, role: UserRole) => void;
   currentRole?: UserRole;
+  onNavigate?: (view: AppView) => void;
+  initialMode?: 'login' | 'register';
+  onAuthModeChange?: (mode: 'login' | 'register') => void;
 }
 
 export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   isOpen,
   onClose,
   onSelectPortal,
+  onNavigate,
+  initialMode = 'login',
+  onAuthModeChange,
 }) => {
   // Main view: 'customer' or 'enterprise'
   const [gatewayView, setGatewayView] = useState<'customer' | 'enterprise'>('customer');
@@ -49,13 +62,16 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [customerAuthMode, setCustomerAuthMode] = useState<'login' | 'register'>('login');
+  const [customerAuthMessage, setCustomerAuthMessage] = useState<string | null>(null);
+  const [canCompleteRegistration, setCanCompleteRegistration] = useState(false);
   
   // Customer register states (<60s)
   const [regFullName, setRegFullName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regNationalId, setRegNationalId] = useState('');
+
   
   // Enterprise stakeholders
   const [selectedEnterpriseRole, setSelectedEnterpriseRole] = useState<'technician' | 'supplier' | 'partner' | 'staff' | 'admin'>('technician');
@@ -87,6 +103,10 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [staffPass, setStaffPass] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) setCustomerAuthMode(initialMode);
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
 
@@ -160,26 +180,154 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     }
   };
 
-  // Handle Technician Application Submit
+  const completeCustomerRegistration = async (idToken: string, fullName: string, phone: string) => {
+    const response = await fetch(getApiUrl('/api/auth/customer/register'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ fullName, phone })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || 'Customer account registration could not be completed.');
+    }
+    sessionStorage.setItem('hynova_session_token', data.sessionToken);
+    setCanCompleteRegistration(false);
+    onSelectPortal('customer-portal', 'customer');
+    onClose();
+  };
+
+  const finishCustomerRegistration = async () => {
+    setIsSubmitting(true);
+    setGoogleAuthError(null);
+    setCustomerAuthMessage(null);
+    try {
+      const user = await refreshCurrentFirebaseUser();
+      if (!user) throw new Error('Please sign in with your Google or email account first.');
+      if (!user.emailVerified) {
+        await resendCustomerVerificationEmail(user);
+        throw new Error('Please verify your email using the link we just sent, then select Complete customer registration again.');
+      }
+      await completeCustomerRegistration(await user.getIdToken(true), regFullName || user.displayName || '', regPhone);
+    } catch (err) {
+      setGoogleAuthError(err instanceof Error ? err.message : 'Customer registration could not be completed.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCustomerEmailRegister = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setIsSubmitting(true);
+    setGoogleAuthError(null);
+    setCustomerAuthMessage(null);
+    try {
+      const current = await refreshCurrentFirebaseUser();
+      if (current && current.email?.toLowerCase() === regEmail.trim().toLowerCase()) {
+        if (!current.emailVerified) {
+          await resendCustomerVerificationEmail(current);
+          setCanCompleteRegistration(true);
+          setCustomerAuthMessage('Verify your email using the link we sent. Return here and select Complete customer registration.');
+          return;
+        }
+        await completeCustomerRegistration(await current.getIdToken(true), regFullName, regPhone);
+        return;
+      }
+      const user = await createCustomerEmailAccount(regEmail, regPassword, regFullName);
+      setEmail(regEmail);
+      setPassword('');
+      setCanCompleteRegistration(true);
+      setCustomerAuthMessage(`We sent a verification link to ${user.email}. Verify your email, then select Complete customer registration.`);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      const message = code === 'auth/email-already-in-use'
+        ? 'An account already exists for this email. Sign in, then complete customer registration if you have not created your HYNOVA customer account yet.'
+        : err instanceof Error ? err.message : 'Account creation failed. Please try again.';
+      setGoogleAuthError(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCustomerEmailLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setIsSubmitting(true);
+    setGoogleAuthError(null);
+    setCustomerAuthMessage(null);
+    try {
+      const user = await signInWithCustomerEmail(email, password);
+      if (!user.emailVerified) {
+        await (await import('firebase/auth')).sendEmailVerification(user);
+        setCanCompleteRegistration(true);
+        throw new Error('Please verify your email using the link we sent. Then select Complete customer registration.');
+      }
+      await completeGoogleSignIn(await user.getIdToken(true));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Sign-in failed. Please check your details.';
+      if (message.includes('no organization access')) setCanCompleteRegistration(true);
+      setGoogleAuthError(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCustomerGoogleSignIn = async () => {
+    setIsSubmitting(true);
+    setGoogleAuthError(null);
+    setCustomerAuthMessage(null);
+    try {
+      const result = await googleSignIn();
+      if (!result) return;
+      if (customerAuthMode === 'register') {
+        await completeCustomerRegistration(
+          result.idToken,
+          regFullName.trim() || result.user.displayName || '',
+          regPhone
+        );
+      } else {
+        try {
+          await completeGoogleSignIn(result.idToken);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Google sign-in failed.';
+          if (message.includes('no organization access')) setCanCompleteRegistration(true);
+          throw err;
+        }
+      }
+    } catch (err) {
+      setGoogleAuthError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCustomerPasswordReset = async () => {
+    setGoogleAuthError(null);
+    setCustomerAuthMessage(null);
+    if (!email.trim()) {
+      setGoogleAuthError('Enter your email address first, then select Forgot password.');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await sendCustomerPasswordReset(email);
+      setCustomerAuthMessage('If an account exists for that email, Firebase has sent a password reset link.');
+    } catch (err) {
+      setGoogleAuthError(err instanceof Error ? err.message : 'Password reset could not be sent.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Applications never grant portal access. Technician applications use the dedicated,
+  // backend-connected application journey; activation requires an administrator approval.
   const handleTechApplySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setTechAppliedSuccess(true);
-    setTimeout(() => {
-      setTechAppliedSuccess(false);
-      onSelectPortal('technician-portal', 'technician');
-      onClose();
-    }, 2000);
   };
 
-  // Handle Supplier Application Submit
+  // Supplier access is invitation-controlled; a public form cannot assign this role.
   const handleSupApplySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSupAppliedSuccess(true);
-    setTimeout(() => {
-      setSupAppliedSuccess(false);
-      onSelectPortal('supplier-portal', 'supplier');
-      onClose();
-    }, 2000);
   };
 
   return (
@@ -214,10 +362,10 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                 <span>HYNOVA Customer Portal</span>
               </div>
               <h2 className="text-xl font-black text-[#1E1B1C]">
-                Sign in with Google
+                Access your HYNOVA account
               </h2>
               <p className="text-xs text-[#5C4D50]">
-                Google authentication for HYNOVA accounts
+                Customer login, registration and secure account access
               </p>
             </div>
           )}
@@ -238,22 +386,76 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
           {/* VIEW 1: PUBLIC CUSTOMER EXPERIENCE (CLEAN & SIMPLE)       */}
           {/* ========================================================= */}
           {gatewayView === 'customer' && (
-            <div className="space-y-4 text-center">
-              <p className="text-sm text-[#5C4D50]">Sign in securely with your Google account.</p>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 rounded-xl bg-[#EEECEC] p-1 text-sm font-bold">
+                <button type="button" onClick={() => { setCustomerAuthMode('login'); onAuthModeChange?.('login'); setGoogleAuthError(null); setCustomerAuthMessage(null); }} className={`rounded-lg py-2 ${customerAuthMode === 'login' ? 'bg-white text-[#C01E25] shadow-sm' : 'text-[#5C4D50]'}`}>Login</button>
+                <button type="button" onClick={() => { setCustomerAuthMode('register'); onAuthModeChange?.('register'); setGoogleAuthError(null); setCustomerAuthMessage(null); }} className={`rounded-lg py-2 ${customerAuthMode === 'register' ? 'bg-white text-[#C01E25] shadow-sm' : 'text-[#5C4D50]'}`}>Create account</button>
+              </div>
+              <p className="text-sm text-[#5C4D50] text-center">
+                {customerAuthMode === 'login' ? 'Sign in to view your HYNOVA customer account.' : 'Create your HYNOVA customer account. Your email must be verified.'}
+              </p>
               {googleAuthError && <p className="text-sm text-rose-700" role="alert">{googleAuthError}</p>}
-              {organizationMemberships.length > 1 ? (
-                <div className="space-y-3">
-                  <label className="block text-left text-xs font-bold text-[#5C4D50]">Choose an organization</label>
-                  <select value={selectedTenantId} onChange={(event) => setSelectedTenantId(event.target.value)} className="w-full p-3 rounded-xl border border-[#EEECEC]">
-                    {organizationMemberships.map((membership) => <option key={membership.tenant_id} value={membership.tenant_id}>{membership.name}</option>)}
-                  </select>
-                  <button type="button" disabled={isSubmitting} onClick={handleSelectedOrganizationSignIn} className="w-full bg-[#C01E25] text-white font-bold py-3 rounded-xl">Continue</button>
-                </div>
+              {customerAuthMessage && <p className="text-sm text-emerald-800 bg-emerald-50 rounded-xl p-3" role="status">{customerAuthMessage}</p>}
+              {customerAuthMode === 'login' ? (
+                <>
+                  {organizationMemberships.length > 1 ? (
+                    <div className="space-y-3">
+                      <label className="block text-left text-xs font-bold text-[#5C4D50]">Choose an account</label>
+                      <select value={selectedTenantId} onChange={(event) => setSelectedTenantId(event.target.value)} className="w-full p-3 rounded-xl border border-[#EEECEC]">
+                        {organizationMemberships.map((membership) => <option key={membership.tenant_id} value={membership.tenant_id}>{membership.name} — {membership.role}</option>)}
+                      </select>
+                      <button type="button" disabled={isSubmitting} onClick={handleSelectedOrganizationSignIn} className="w-full bg-[#C01E25] text-white font-bold py-3 rounded-xl">Continue</button>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleCustomerEmailLogin} className="space-y-3">
+                      <label className="block text-left text-xs font-bold text-[#5C4D50]">Email address
+                        <input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                      </label>
+                      <label className="block text-left text-xs font-bold text-[#5C4D50]">Password
+                        <input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                      </label>
+                      <button type="button" onClick={handleCustomerPasswordReset} disabled={isSubmitting} className="text-xs font-semibold text-[#5C4D50] underline underline-offset-2">Forgot password?</button>
+                      <button type="submit" disabled={isSubmitting} className="w-full bg-[#C01E25] text-white font-bold py-3 rounded-xl">{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
+                    </form>
+                  )}
+                </>
               ) : (
-                <button type="button" disabled={isSubmitting} onClick={handleEnterpriseGoogleSignIn} className="w-full bg-[#C01E25] text-white font-bold py-3 rounded-xl">
-                  {isSubmitting ? 'Signing in…' : 'Continue with Google'}
-                </button>
+                <form onSubmit={handleCustomerEmailRegister} className="space-y-3">
+                  <label className="block text-left text-xs font-bold text-[#5C4D50]">Full name
+                    <input type="text" autoComplete="name" minLength={2} maxLength={120} required value={regFullName} onChange={event => setRegFullName(event.target.value)} className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                  </label>
+                  <label className="block text-left text-xs font-bold text-[#5C4D50]">Phone number
+                    <input type="tel" autoComplete="tel" required value={regPhone} onChange={event => setRegPhone(event.target.value)} placeholder="+2547XXXXXXXX" className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                  </label>
+                  <label className="block text-left text-xs font-bold text-[#5C4D50]">Email address
+                    <input type="email" autoComplete="email" required value={regEmail} onChange={event => setRegEmail(event.target.value)} className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                  </label>
+                  <label className="block text-left text-xs font-bold text-[#5C4D50]">Password
+                    <input type="password" autoComplete="new-password" minLength={8} required value={regPassword} onChange={event => setRegPassword(event.target.value)} className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                  </label>
+                  <button type="submit" disabled={isSubmitting} className="w-full bg-[#C01E25] text-white font-bold py-3 rounded-xl">{isSubmitting ? 'Creating account…' : 'Create customer account'}</button>
+                  {canCompleteRegistration && (
+                    <button type="button" disabled={isSubmitting} onClick={finishCustomerRegistration} className="w-full border border-[#C01E25] text-[#C01E25] font-bold py-3 rounded-xl">I've verified my email — complete registration</button>
+                  )}
+                </form>
               )}
+              {customerAuthMode === 'login' && canCompleteRegistration && (
+                <div className="space-y-3 border-t border-[#EEECEC] pt-4">
+                  <p className="text-xs text-[#5C4D50]">This sign-in is not yet linked to a HYNOVA customer account. Create one using this verified identity.</p>
+                  <label className="block text-left text-xs font-bold text-[#5C4D50]">Full name
+                    <input type="text" autoComplete="name" required value={regFullName} onChange={event => setRegFullName(event.target.value)} className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                  </label>
+                  <label className="block text-left text-xs font-bold text-[#5C4D50]">Phone number
+                    <input type="tel" autoComplete="tel" required value={regPhone} onChange={event => setRegPhone(event.target.value)} placeholder="+2547XXXXXXXX" className="mt-1 w-full p-3 rounded-xl border border-[#EEECEC]" />
+                  </label>
+                  <button type="button" disabled={isSubmitting || !regFullName.trim() || !regPhone.trim()} onClick={finishCustomerRegistration} className="w-full border border-[#C01E25] text-[#C01E25] font-bold py-3 rounded-xl">Create my customer account</button>
+                </div>
+              )}
+              <div className="border-t border-[#EEECEC] pt-4">
+                <button type="button" disabled={isSubmitting} onClick={handleCustomerGoogleSignIn} className="w-full border border-[#D9D4D5] text-[#1E1B1C] font-bold py-3 rounded-xl hover:bg-[#EEECEC]/50">
+                  {isSubmitting ? 'Please wait…' : customerAuthMode === 'register' ? 'Create account with Google' : 'Continue with Google'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -306,7 +508,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
               </div>
 
               {/* Sub-action for Technician & Supplier: Log In vs Apply / Onboard */}
-              {(selectedEnterpriseRole === 'technician' || selectedEnterpriseRole === 'supplier') && (
+              {selectedEnterpriseRole === 'technician' && (
                 <div className="flex rounded-xl bg-[#EEECEC] p-1 text-xs font-extrabold">
                   <button
                     type="button"
@@ -319,14 +521,27 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEnterpriseAction('apply')}
+                    onClick={() => {
+                      if (selectedEnterpriseRole === 'technician') {
+                        onNavigate?.('technician-apply');
+                        onClose();
+                        return;
+                      }
+                      setEnterpriseAction('apply');
+                    }}
                     className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
                       enterpriseAction === 'apply' ? 'bg-[#FFFFFF] text-[#C01E25]' : 'text-[#5C4D50]'
                     }`}
                   >
-                    {selectedEnterpriseRole === 'technician' ? 'Technician Application' : 'Supplier Onboarding'}
+                    Technician Application
                   </button>
                 </div>
+              )}
+
+              {selectedEnterpriseRole === 'supplier' && (
+                <p className="rounded-xl border border-[#EEECEC] bg-[#EEECEC]/40 p-3 text-xs text-[#5C4D50]" role="note">
+                  Supplier access is invitation-only. HYNOVA administrators assign supplier access after onboarding review.
+                </p>
               )}
 
               {/* ROLE SPECIFIC FORMS */}
@@ -335,9 +550,9 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                 techAppliedSuccess ? (
                   <div className="p-6 rounded-2xl bg-[#F0C9CB]/30 border border-[#C01E25] text-center space-y-2">
                     <CheckCircle2 className="w-8 h-8 text-[#C01E25] mx-auto" />
-                    <h4 className="font-bold text-[#1E1B1C]">Application Submitted for Vetting</h4>
+                    <h4 className="font-bold text-[#1E1B1C]">Application Review Required</h4>
                     <p className="text-xs text-[#5C4D50]">
-                      National ID and certifications under verification. Logging you into the Technician Demo Sandbox...
+                      Your application must be reviewed and approved before technician account access is granted.
                     </p>
                   </div>
                 ) : (

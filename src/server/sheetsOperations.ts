@@ -740,7 +740,7 @@ class ServerSheetsStore {
   }
 
   public getNextTechnicianId(): string {
-    return `HYTECH-${String(this.technicians.length + 1).padStart(4, '0')}`;
+    return `HYN-TECH-${String(this.technicians.length + 1).padStart(4, '0')}`;
   }
 
   // Authoritative Technician Queries (computed only from actual records in Technicians worksheet)

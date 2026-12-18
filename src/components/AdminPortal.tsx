@@ -29,6 +29,10 @@ import { ProductCostDatabaseService, ProductCostItem } from '../data/productCost
 import { AdminLocationMapTab } from './AdminLocationMapTab';
 import { GoogleSheetsOpsTab } from './GoogleSheetsOpsTab';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
+import { LeadInbox } from './LeadInbox';
+import { TechnicianApplicationInbox } from './TechnicianApplicationInbox';
+import { TechnicianPricingCalculator } from './TechnicianPricingCalculator';
+import { ProjectWorkflowBoard } from './ProjectWorkflowBoard';
 
 interface AdminPortalProps {
   onNavigate: (view: AppView) => void;
@@ -119,7 +123,7 @@ const AcceptedQuoteInvoices: React.FC = () => {
 
 
 export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
-  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI'>('sheets');
+  const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI' | 'leads' | 'hynova-technicians' | 'hynova-technician-pricing' | 'project-workflows'>('leads');
 
   // Operating Agreement Section 9: Central Product Cost Database State
   const [products, setProducts] = useState<ProductCostItem[]>(() => ProductCostDatabaseService.getProducts());
@@ -328,6 +332,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
         {/* Tab Navigation */}
         <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 border-b border-[#EEECEC] scrollbar-none">
           {[
+            { id: 'leads', label: 'Website Enquiries', icon: FileText },
+            { id: 'project-workflows', label: 'Quotes & Project Workflow', icon: Wrench },
+            { id: 'hynova-technicians', label: 'HYNOVA Technician Applications', icon: Users },
+            { id: 'hynova-technician-pricing', label: 'HYNOVA Technician Pricing Calculator', icon: Coins },
             { id: 'sheets', label: 'HYNOVA OPS (Google Sheets)', icon: FileSpreadsheet, highlight: true },
             { id: 'overview', label: 'Platform Overview', icon: ShieldCheck },
             { id: 'locations', label: 'Field Operations & Dispatch Map', icon: MapPin },
@@ -895,6 +903,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
             </div>
           </div>
         )}
+
+        {activeTab === 'leads' && <LeadInbox />}
+        {activeTab === 'project-workflows' && <ProjectWorkflowBoard />}
+        {activeTab === 'hynova-technicians' && <TechnicianApplicationInbox />}
+        {activeTab === 'hynova-technician-pricing' && <TechnicianPricingCalculator />}
 
         {/* TAB 5: ADMIN AI & ANOMALY ENGINE */}
         {activeTab === 'adminAI' && (
