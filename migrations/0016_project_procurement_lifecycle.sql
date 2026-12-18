@@ -122,6 +122,10 @@ CREATE TABLE IF NOT EXISTS project_goods_receipts (
 );
 CREATE INDEX IF NOT EXISTS idx_goods_receipts_po ON project_goods_receipts(organization_id, purchase_order_id, received_at DESC);
 
+-- Required parent key for the tenant-scoped goods receipt line foreign key.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_goods_receipts_org_receipt
+  ON project_goods_receipts(organization_id, goods_receipt_id);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_po_lines_org_line
   ON project_purchase_order_lines(organization_id, po_line_id);
 
