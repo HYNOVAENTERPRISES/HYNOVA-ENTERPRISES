@@ -968,7 +968,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const sku=typeof body.sku==='string'?body.sku.trim():'', supplierId=typeof body.supplierId==='string'?body.supplierId.trim():'';
     const amount=Number(body.unitCostKes), source=typeof body.costSource==='string'?body.costSource:'';
     const ref=typeof body.sourceReference==='string'?body.sourceReference.trim():'', verifiedAt=typeof body.verifiedAt==='string'?body.verifiedAt:'';
-    if(!sku||!supplierId||!Number.isSafeInteger(amount)||amount<0||!ref||ref.length>300||!Number.isFinite(Date.parse(verifiedAt))||Date.parse(verifiedAt)>Date.now()||!['SUPPLIER_QUOTE','SUPPLIER_INVOICE','PURCHASE_ORDER','MANUAL_VERIFIED','OTHER'].includes(source))return json({success:false,error:'Provide an active catalogue SKU, approved supplier, integer KES cost, evidence reference, supported source and valid verification date.'},400);
+    if(!sku||!supplierId||!Number.isSafeInteger(amount)||amount<0||!ref||ref.length>300||!Number.isFinite(Date.parse(verifiedAt))||Date.parse(verifiedAt)>Date.now()||!['SUPPLIER_QUOTE','SUPPLIER_INVOICE'].includes(source))return json({success:false,error:'Provide an active catalogue SKU, approved supplier, integer KES cost, evidence reference, supported source and valid verification date.'},400);
     const orgId=env.PLATFORM_ORGANIZATION_ID;
     const active=await env.DB.prepare('SELECT supplier_id FROM hynova_suppliers WHERE organization_id=? AND supplier_id=? AND is_active=1').bind(orgId,supplierId).first<any>();
     const product=await env.DB.prepare('SELECT sku FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(orgId,sku).first<any>();
@@ -1039,14 +1039,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const approval=await env.DB.prepare('SELECT decision FROM project_procurement_approvals WHERE organization_id=? AND procurement_request_id=? AND approval_type=?').bind(orgId,id,type).first<any>();
     if(!approval||approval.decision!=='PENDING')return json({success:false,error:'This approval has already been decided.'},409);
     const evidence:any=body.evidence&&typeof body.evidence==='object'&&!Array.isArray(body.evidence)?body.evidence:{};
-    if(type==='FUNDING'&&decision==='APPROVED'&&Number(evidence.verifiedCustomerDepositKes||0)>0&&typeof evidence.paymentEvidenceReference!=='string')return json({success:false,error:'A positive deposit amount requires a payment evidence reference; it still does not authorize purchasing by itself.'},400);
+    const verifiedDeposit=Number(evidence.verifiedCustomerDepositKes||0);
+    if(type==='FUNDING'&&decision==='APPROVED'&&(!Number.isSafeInteger(verifiedDeposit)||verifiedDeposit<0))return json({success:false,error:'Verified deposit evidence must be a non-negative integer KES amount.'},400);
+    if(type==='FUNDING'&&decision==='APPROVED'&&verifiedDeposit>0&&(typeof evidence.paymentEvidenceReference!=='string'||evidence.paymentEvidenceReference.trim().length<4))return json({success:false,error:'A positive deposit amount requires a payment evidence reference; it still does not authorize purchasing by itself.'},400);
     const now=new Date().toISOString();
     await env.DB.prepare('UPDATE project_procurement_approvals SET decision=?,reason=?,evidence_json=?,decided_by=?,decided_at=? WHERE organization_id=? AND procurement_request_id=? AND approval_type=? AND decision=\'PENDING\'')
       .bind(decision,reason,JSON.stringify(evidence),auth.user.user_id,now,orgId,id,type).run();
     const all=await env.DB.prepare('SELECT approval_type,decision FROM project_procurement_approvals WHERE organization_id=? AND procurement_request_id=?').bind(orgId,id).all<any>();
     const status=(all.results||[]).some((x:any)=>x.decision==='REJECTED')?'REJECTED':(all.results||[]).length===3&&(all.results||[]).every((x:any)=>x.decision==='APPROVED')?'APPROVED':'PENDING_APPROVAL';
     await env.DB.batch([
-      env.DB.prepare('UPDATE project_procurement_requests SET status=?,verified_customer_deposit_kes=?,funding_evidence_ref=?,updated_at=? WHERE organization_id=? AND procurement_request_id=?').bind(status,type==='FUNDING'&&decision==='APPROVED'?Number(evidence.verifiedCustomerDepositKes||0):0,type==='FUNDING'&&decision==='APPROVED'?(String(evidence.paymentEvidenceReference||'').slice(0,300)||null):null,now,orgId,id),
+      env.DB.prepare('UPDATE project_procurement_requests SET status=?,verified_customer_deposit_kes=?,funding_evidence_ref=?,updated_at=? WHERE organization_id=? AND procurement_request_id=?').bind(status,type==='FUNDING'&&decision==='APPROVED'?verifiedDeposit:0,type==='FUNDING'&&decision==='APPROVED'?(String(evidence.paymentEvidenceReference||'').slice(0,300)||null):null,now,orgId,id),
       env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'PROCUREMENT_APPROVAL_DECIDED',?,?,?)").bind('evt_'+randomHex(12),requestRow.workflow_id,auth.user.user_id,JSON.stringify({procurementRequestId:id,approvalType:type,decision,reason}),now)
     ]);
     return json({success:true,approvalType:type,decision,requestStatus:status});
