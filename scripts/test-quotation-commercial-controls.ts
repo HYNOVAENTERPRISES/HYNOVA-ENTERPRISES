@@ -82,7 +82,7 @@ const staleBom = assessQuotationCommercials({
 });
 assert.equal(staleBom.managementApprovalRequired, true);
 const migration = readFileSync(new URL('../migrations/0012_quotation_commercial_controls.sql', import.meta.url), 'utf8');
-for (const required of ['bom_json', 'pricing_mode', 'recommended_subtotal_kes', 'direct_cost_kes', 'upfront_cost_kes', 'contribution_margin_bps', 'deposit_required_kes', 'management_approval_required']) {
+for (const required of ['bom_json', 'pricing_mode', 'recommended_subtotal_kes', 'direct_cost_kes', 'upfront_cost_kes', 'contribution_margin_bps', 'deposit_required_kes', 'management_approval_required', 'hynova_product_cost_catalog', 'hynova_product_cost_catalog_events']) {
   assert.ok(migration.includes(required), `Commercial migration must include ${required}`);
 }
 assert.ok(!/DROP\s+TABLE/i.test(migration), 'Commercial migration must be additive');
