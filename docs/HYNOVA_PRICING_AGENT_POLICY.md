@@ -4,7 +4,7 @@
 
 - Kenya standard VAT input: 16% from the HYNOVA OPS workbook. HYNOVA has confirmed published package and service prices are VAT-exclusive for calculator modelling. The customer estimate must add VAT and prominently show the VAT-inclusive total; the formal tax invoice remains authoritative.
 - Remote specialist labour is scope-priced: estimated hours × the internal hourly cost selected for that particular job. The hourly cost is not a universal flat rate and must reflect complexity, skill level, urgency and actual resource cost. No internal hourly rate, technician pay or hours calculation is shown to customers.
-- Customer fixed price can incorporate labour, HYNOVA margin, platform/tool subscriptions, third-party costs and tax. Approved modelling margin: 26%. Apply this to internally modelled cost-based work before VAT. Do not add it again to HYNOVA's published fixed package/list prices, which are already customer prices.
+- Customer fixed price can incorporate labour, HYNOVA margin, platform/tool subscriptions, third-party costs and tax. Approved modelling margin: 25%. Apply this to internally modelled cost-based work before VAT. Do not add it again to HYNOVA's published fixed package/list prices, which are already customer prices.
 - Google Business Profile setup: customer-facing list price KES 20,000 one-off, as directed by CEO. Sales may negotiate down to KES 15,000 or include it as a quote perk; the negotiation floor is not shown to customers. PDF's KES 15,000 launch/market offer is superseded by this CEO instruction. The OPS quote estimator independently shows KES 20,000.
 - OPS labour rates retained: CCTV KES 1,000/camera point; solar KES 15,000/system; network cabling KES 1,500/data drop; biometric access KES 4,500/door; video intercom KES 3,500/station; electric fence KES 8,000/100m zone; gate motor KES 7,500/system; survey KES 2,500; transport starts KES 1,000.
 
@@ -22,7 +22,7 @@ Kenya property market references commonly advertise 50×100 ft as an eighth-acre
 
 The customer interface must never disclose technician pay, internal hourly rates, internal day-rate assumptions or the calculation of HYNOVA's margin. For scoped work, use a private internal cost model and present only a fixed customer estimate, VAT and a realistic delivery/installation window. Specialist hours and effective hourly cost are determined by the actual scope, not exposed as customer inputs.
 
-Recommended internal planning baselines (KES/day) are electrician 2,000, solar installer 3,000 and network technician 2,200. These are starting cost-model inputs, not promised technician compensation. They are triangulated against JengaCost's Kenya construction labour typical rates (electrician 1,800, plumber 1,800, skilled mason 1,500, carpenter 1,500, painter 1,300) and broader Bildfie trade ranges. Apply the approved 26% modelling margin to cost-based work, then add 16% VAT. Materials, parts, access equipment, transport and complex/regulated work must be separately estimated. Update internal baselines against actual HYNOVA subcontractor quotations and completed-job costs.
+Recommended internal planning baselines (KES/day) are electrician 2,000, solar installer 3,000 and network technician 2,200. These are starting cost-model inputs, not promised technician compensation. They are triangulated against JengaCost's Kenya construction labour typical rates (electrician 1,800, plumber 1,800, skilled mason 1,500, carpenter 1,500, painter 1,300) and broader Bildfie trade ranges. Apply the approved 25% modelling margin to cost-based work, then add 16% VAT. Materials, parts, access equipment, transport and complex/regulated work must be separately estimated. Update internal baselines against actual HYNOVA subcontractor quotations and completed-job costs.
 
 ## Delivery-time estimates
 
@@ -56,7 +56,7 @@ CCTV, electric fencing, razor wire, gate automation, video intercom, solar and G
 
 ## Release gates
 
-- Keep the 26% modelling margin and 16% VAT treatment aligned with the approved internal price model.
+- Keep the 25% modelling margin and 16% VAT treatment aligned with the approved internal price model.
 - Advanced/Senior/Expert specialist levels remain disabled until their rates are approved.
 - Review extrapolated perimeter estimates against actual installed job costs before production.
 - Apply D1 migration 0004 to Preview and complete the Resend email delivery test before accepting production enquiries.
@@ -98,3 +98,16 @@ A distinct service is now selectable. Discovery asks residential/shop vs commerc
 
 ## Email field rendering fix
 Removed a literal escaped newline after the email input which could display as stray characters while typing. Email validation remains required.
+
+
+## Approved commercial controls (18 December 2026)
+
+- Approved cost-plus markup: 25% on verified direct project cost, before VAT. This is a markup on cost, not a 25% gross margin. The equivalent contribution margin on the selling subtotal is 20%.
+- Published HYNOVA fixed package/list prices are already customer prices. Do not apply the 25% cost-plus markup to them again; assess their contribution using verified direct costs.
+- Standard customer payment terms: 70% deposit on quotation acceptance and 30% balance on completion/sign-off, unless management approves a documented exception.
+- The deposit check must compare the 70% deposit against the verified cash required before delivery/installation. If the deposit does not cover upfront costs, management approval is required before quote issue.
+- Internal technician hourly bands approved for HYNOVA Associate / Professional / Specialist: KES 450 / 650 / 850 per hour respectively. These remain internal payout-cost inputs and must never appear in customer-facing quotations.
+- Minimum contribution control: use a 20% minimum contribution margin (equivalent to the approved 25% markup on direct cost). Any quote below this threshold requires management approval. Loss-making quotes always require management review.
+- Complete BOM validation is mandatory. Every required material/equipment line must include SKU, item, category, supplier, quantity, verified unit cost, cost source and a verification date no older than 30 days. If no materials are required, staff must explicitly confirm this and give a reason.
+- Internal profitability details (direct costs, supplier costs, contribution, margin, technician pay, upfront cash requirement and approval rationale) are restricted to OWNER, ADMIN, EXECUTIVE and FINANCE roles. Sales and operations users may see the approval state and customer-facing quote only.
+- AI may prepare calculations and recommendations but may not grant management approval or issue a quotation that has not passed the commercial gates.
