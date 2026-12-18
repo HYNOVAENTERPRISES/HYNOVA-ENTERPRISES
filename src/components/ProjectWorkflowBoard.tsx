@@ -9,7 +9,7 @@ type Workflow = {
   town:string; county:string; project_scope:string; hardware_subtotal_kes:number; labour_kes:number;
   vat_kes:number; grand_total_kes:number; status:string; technician_ref:string|null; technician_name:string|null;
   technician_level:string|null; approved_hours:number|null; completion_notes:string|null; evidence?:Array<{type:string;url:string;description:string}>;
-  technician_payout_kes:number|null; platform_fee_kes:number|null; payout_status:string|null; bom_valid:number; management_approval_required:number; management_approved_by:string|null; commercial_assessed_at:string|null;
+  technician_payout_kes:number|null; platform_fee_kes:number|null; payout_status:string|null; bom_valid:number; management_approval_required:number; management_approved_by:string|null; commercial_assessed_at:string|null; quote_version:number;
 };
 const money=(value:number)=>'KES '+Number(value||0).toLocaleString('en-KE');
 
@@ -106,7 +106,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   try{bom=JSON.parse(bomJson);}catch{setError('BOM must be valid JSON.');return;}
   if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and upfront cash requirement before reassessing.');return;}
   let changeReason:string|undefined;
-  if(w.commercial_assessed_at){const entered=window.prompt('Reason for revising quotation version '+(versionHistory[w.workflow_id]?.currentVersion||'')+':');if(!entered||entered.trim().length<8){setError('A version change reason of at least 8 characters is required.');return;}changeReason=entered.trim();}
+  if(w.commercial_assessed_at){const entered=window.prompt('Reason for revising quotation version '+(w.quote_version||1)+':');if(!entered||entered.trim().length<8){setError('A version change reason of at least 8 characters is required.');return;}changeReason=entered.trim();}
   const result=await act(w.workflow_id,'/api/operations/project-workflows/'+encodeURIComponent(w.workflow_id)+'/commercial',{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode,changeReason});
   if(result?.commercial?.bomValid){setBomJson('');setDirectCost('');setUpfrontCost('');}
  };
