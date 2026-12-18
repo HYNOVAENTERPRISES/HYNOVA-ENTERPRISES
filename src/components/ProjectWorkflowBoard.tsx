@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ProcurementPanel } from './ProcurementPanel';
+import { LeadSiteSurveyPanel } from './LeadSiteSurveyPanel';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 import { ProductCostDatabaseService } from '../data/productCostDatabase';
 
 type Lead = { lead_ref:string; customer_name:string; requested_service:string; customer_request:string; county:string; town:string };
 type Technician = { technicianId:string; fullName:string; status:string };
+type PackageOption={package_code:string;package_name:string;category:string;description:string;published_price_kes:number|null;price_basis:string;includes_labour:number;includes_transport:number;requires_site_survey:number;source_document:string};
 type Workflow = {
   workflow_id:string; lead_ref:string; quote_ref:string; customer_name:string; requested_service:string;
   town:string; county:string; project_scope:string; hardware_subtotal_kes:number; labour_kes:number;
@@ -15,10 +17,10 @@ type Workflow = {
 const money=(value:number)=>'KES '+Number(value||0).toLocaleString('en-KE');
 
 export const ProjectWorkflowBoard:React.FC=()=>{
- const [leads,setLeads]=useState<Lead[]>([]),[workflows,setWorkflows]=useState<Workflow[]>([]),[technicians,setTechnicians]=useState<Technician[]>([]);
+ const [leads,setLeads]=useState<Lead[]>([]),[workflows,setWorkflows]=useState<Workflow[]>([]),[technicians,setTechnicians]=useState<Technician[]>([]),[packages,setPackages]=useState<PackageOption[]>([]);
  const [canViewCommercials,setCanViewCommercials]=useState(false),[canApproveCommercialExceptions,setCanApproveCommercialExceptions]=useState(false),[canViewTechnicianBriefs,setCanViewTechnicianBriefs]=useState(false);
  const [technicianBriefs,setTechnicianBriefs]=useState<Record<string,any>>({}),[versionHistory,setVersionHistory]=useState<Record<string,any>>({});
- const [leadRef,setLeadRef]=useState(''),[scope,setScope]=useState(''),[hardware,setHardware]=useState(''),[labour,setLabour]=useState('');
+ const [leadRef,setLeadRef]=useState(''),[scope,setScope]=useState(''),[hardware,setHardware]=useState(''),[labour,setLabour]=useState(''),[packageCode,setPackageCode]=useState('');
  const [bomJson,setBomJson]=useState(''),[directCost,setDirectCost]=useState(''),[upfrontCost,setUpfrontCost]=useState(''),[pricingMode,setPricingMode]=useState<'cost_plus'|'published_fixed'>('cost_plus');
  const [riskFlags,setRiskFlags]=useState({pricingUncertain:false,technicalRiskUnresolved:false,unusualExpenditureRequired:false,pricingUncertaintyNotes:'',technicalRiskNotes:'',unusualExpenditureNotes:''});
  const [assign,setAssign]=useState<Record<string,{technicianRef:string;level:string;hours:string}>>({});
@@ -42,6 +44,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    ];
    if(!lr.ok||!ld.success)throw new Error(ld.error||'Could not load enquiries.');
    if(!wr.ok||!wd.success)throw new Error(wd.error||'Could not load project workflows. Apply Preview migration 0012_quotation_commercial_controls.sql if required.');
+   const packageResponse=await fetch(getApiUrl('/api/operations/package-catalog'),{credentials:'include',headers});if(packageResponse.ok){const pd=await packageResponse.json() as {success?:boolean;packages?:PackageOption[]};if(pd.success)setPackages(pd.packages||[]);}
    setLeads(ld.leads||[]);setWorkflows(wd.workflows||[]);setTechnicians(tr.ok&&td.success?td.technicians||[]:[]);setCanViewCommercials(Boolean(wd.canViewCommercials));setCanApproveCommercialExceptions(Boolean(wd.canApproveCommercialExceptions));setCanViewTechnicianBriefs(Boolean(wd.canViewTechnicianBriefs));
    if(!leadRef&&ld.leads?.[0]){setLeadRef(ld.leads[0].lead_ref);setScope(ld.leads[0].customer_request);setAssessment(null);}
   }catch(e){setError(e instanceof Error?e.message:'Unable to load project workflow.');}
@@ -94,11 +97,11 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    try{bom=JSON.parse(bomJson);}catch{setError('BOM must be valid JSON. Add all required items, or explicitly confirm no materials are required.');return;}
    if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and verified upfront cash requirement.');return;}
   }
-  const data=await act('create','/api/operations/project-workflows',{leadRef,projectScope:scope,hardwareSubtotalKes:Number(hardware),labourKes:Number(labour)});
+  const data=await act('create','/api/operations/project-workflows',{leadRef,projectScope:scope,hardwareSubtotalKes:Number(hardware),labourKes:Number(labour),packageCode:packageCode||undefined});
   if(data?.success&&data.workflow?.workflowId){
    if(canViewCommercials){
     const commercial=await act(data.workflow.workflowId,`/api/operations/project-workflows/${encodeURIComponent(data.workflow.workflowId)}/commercial`,{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode,riskFlags});
-    if(commercial?.commercial?.bomValid){setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');setRiskFlags({pricingUncertain:false,technicalRiskUnresolved:false,unusualExpenditureRequired:false,pricingUncertaintyNotes:'',technicalRiskNotes:'',unusualExpenditureNotes:''});}
+    if(commercial?.commercial?.bomValid){setHardware('');setLabour('');setPackageCode('');setBomJson('');setDirectCost('');setUpfrontCost('');setRiskFlags({pricingUncertain:false,technicalRiskUnresolved:false,unusualExpenditureRequired:false,pricingUncertaintyNotes:'',technicalRiskNotes:'',unusualExpenditureNotes:''});}
    } else {setHardware('');setLabour('');}
   }
  };
@@ -172,7 +175,13 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    {leads.length===0?<p className="text-sm text-[#5C4D50]">No D1 enquiries are available. Submit a test enquiry through the public guided journey first.</p>:<>
     <label className="block text-sm font-semibold">Customer enquiry<select value={leadRef} onChange={e=>{const next=leads.find(x=>x.lead_ref===e.target.value);setLeadRef(e.target.value);setScope(next?.customer_request||'');setAssessment(null);}} className="mt-1 w-full rounded-lg border p-3">{leads.map(l=><option key={l.lead_ref} value={l.lead_ref}>{l.lead_ref} · {l.customer_name} · {l.requested_service}</option>)}</select></label>
     <div className="flex flex-wrap items-center gap-2"><button type="button" disabled={!!busy||!leadRef} onClick={()=>void assessScope()} className="rounded-lg border px-4 py-2 text-xs font-bold disabled:opacity-50">{busy==='assessment'?'Checking…':'Run preliminary scope check'}</button>{assessment&&<span className="text-xs font-semibold text-amber-800">Assessment: {assessment.status.replaceAll('_',' ')}</span>}</div>{assessment&&<p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{assessment.message}</p>}<label className="block text-sm font-semibold">HYNOVA-approved project scope<textarea rows={3} value={scope} onChange={e=>{setScope(e.target.value);setAssessment(null);}} className="mt-1 w-full rounded-lg border p-3"/></label>
-    <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm font-semibold">Published package / equipment and materials before VAT (KES)<input type="number" min="0" step="1" value={hardware} onChange={e=>setHardware(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><label className="text-sm font-semibold">Labour / installation before VAT (KES)<input type="number" min="0" step="1" value={labour} onChange={e=>setLabour(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label></div>
+        <label className="block text-sm font-semibold">HYNOVA published package (optional)
+     <select value={packageCode} onChange={e=>{const p=packages.find(x=>x.package_code===e.target.value);setPackageCode(e.target.value);if(p){setHardware(String(p.published_price_kes??''));if(p.includes_labour)setLabour('0');setPricingMode(p.price_basis==='FIXED_PUBLISHED'?'published_fixed':'cost_plus');}}} className="mt-1 w-full rounded-lg border p-3">
+      <option value="">No package selected</option>{packages.map(p=><option key={p.package_code} value={p.package_code}>{p.package_name} · {p.price_basis.replaceAll('_',' ')} · {p.published_price_kes===null?'survey quotation':money(p.published_price_kes)}{p.includes_labour?' · installation included':''}</option>)}
+     </select>
+    </label>
+    {leadRef&&<LeadSiteSurveyPanel leadRef={leadRef}/>}
+<div className="grid gap-3 sm:grid-cols-2"><label className="text-sm font-semibold">Published package / equipment and materials before VAT (KES)<input type="number" min="0" step="1" value={hardware} onChange={e=>setHardware(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><label className="text-sm font-semibold">Labour / installation before VAT (KES)<input type="number" min="0" step="1" value={labour} disabled={Boolean(packages.find(p=>p.package_code===packageCode)?.includes_labour)} onChange={e=>setLabour(e.target.value)} className="mt-1 w-full rounded-lg border p-3 disabled:bg-slate-100"/>{packages.find(p=>p.package_code===packageCode)?.includes_labour&&<span className="block text-xs text-slate-500">Installation is already included in this package; no separate customer labour line is allowed.</span>}</label></div>
     {canViewCommercials&&<>
     <div className="grid gap-3 sm:grid-cols-2">
      <label className="text-sm font-semibold">Pricing basis<select value={pricingMode} onChange={e=>setPricingMode(e.target.value as 'cost_plus'|'published_fixed')} className="mt-1 w-full rounded-lg border p-3"><option value="cost_plus">Cost-plus (approved 25% markup)</option><option value="published_fixed">Published HYNOVA fixed package (no extra markup)</option></select></label>
