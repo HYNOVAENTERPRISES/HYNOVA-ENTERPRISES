@@ -56,3 +56,15 @@ assert.match(api, /MATERIAL_DISPATCHED/);
 assert.match(api, /GOODS_RECEIVED/);
 
 console.log('Supplier approval, published-price provenance, procurement route and audit contracts passed.');
+
+const surveyMigration = readFileSync(new URL('../migrations/0020_site_survey_and_package_quote_gate.sql', import.meta.url), 'utf8');
+assert.match(surveyMigration, /ALTER TABLE project_workflows ADD COLUMN selected_package_code/);
+assert.match(surveyMigration, /CREATE TABLE IF NOT EXISTS lead_site_surveys/);
+assert.match(surveyMigration, /CREATE TABLE IF NOT EXISTS lead_site_survey_events/);
+assert.match(surveyMigration, /evidence_json/);
+assert.doesNotMatch(surveyMigration, /DROP\\s+TABLE/i);
+assert.match(api, /Complete and evidence the site survey before quoting this package/);
+assert.match(api, /already includes installation\/labour/);
+assert.match(api, /fixed published package price cannot receive a second cost-plus markup/);
+assert.match(api, /site-surveys/);
+assert.match(api, /package-catalog/);
