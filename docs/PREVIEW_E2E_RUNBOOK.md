@@ -92,6 +92,7 @@ For every draft quotation:
 - Record total direct project cost and the cash required before procurement/delivery/installation.
 - Confirm the quote contribution is at least 20% of the pre-VAT selling subtotal. This is mathematically equivalent to the approved 25% markup on direct cost.
 - Confirm the 70% deposit (calculated on the VAT-inclusive total) covers the verified upfront cash requirement. If not, obtain a documented management exception before issue.
+- Toggle pricing uncertainty, unresolved technical risk and unusual expenditure separately. Each flag must require a supporting note and must block quote issue until management approves with a separate reason.
 - The 30% balance is due on completion/sign-off.
 - A draft with an incomplete or invalid BOM cannot be approved, including by management. A complete BOM with a contribution or deposit exception requires OWNER, ADMIN or EXECUTIVE approval with a recorded reason.
 - Reassess an existing draft with a documented change reason. Confirm the previous version is saved in `project_quote_versions`, the current version increments, and any previous management exception approval is reset. Confirm the customer PDF displays the current version.
