@@ -27,9 +27,18 @@ const healthy = assessQuotationCommercials({
   sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000, bom, now
 });
 assert.equal(healthy.managementApprovalRequired, false);
+assert.equal(healthy.pricingMode, 'cost_plus');
+assert.equal(healthy.recommendedSubtotalKes, 125000);
 assert.equal(healthy.depositRequiredKes, 101500);
 assert.equal(healthy.balanceDueKes, 43500);
 assert.equal(healthy.depositCoversUpfrontCosts, true);
+
+const publishedPrice = assessQuotationCommercials({
+  sellingSubtotalKes: 120000, directCostKes: 100000, upfrontCostKes: 70000,
+  bom, pricingMode: 'published_fixed', now
+});
+assert.equal(publishedPrice.pricingMode, 'published_fixed');
+assert.equal(publishedPrice.recommendedSubtotalKes, 120000);
 
 const lowContribution = assessQuotationCommercials({
   sellingSubtotalKes: 110000, directCostKes: 100000, upfrontCostKes: 70000, bom, now
