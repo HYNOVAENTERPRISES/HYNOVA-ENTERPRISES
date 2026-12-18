@@ -30,6 +30,22 @@ export const TechnicianApplication: React.FC<TechnicianApplicationProps> = ({ on
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [reference,setReference]=useState('');
+  const [submissionKey] = useState(() => {
+    const storageKey = 'hynova-technician-application-submission-key';
+    try {
+      const existing = window.sessionStorage.getItem(storageKey);
+      if (existing) return existing;
+      const created = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `hna-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      window.sessionStorage.setItem(storageKey, created);
+      return created;
+    } catch {
+      return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `hna-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+  });
   const update=(key:keyof FormState,value:unknown)=>setForm(prev=>({...prev,[key]:value}));
   const toggleSkill=(skill:string)=>setForm(prev=>({...prev,specialties:prev.specialties.includes(skill)?prev.specialties.filter(x=>x!==skill):[...prev.specialties,skill]}));
   const selectedTrades=useMemo(()=>Object.entries(tradeGroups).filter(([,items])=>items.some(x=>form.specialties.includes(x))).map(([trade])=>trade),[form.specialties]);
@@ -44,7 +60,7 @@ export const TechnicianApplication: React.FC<TechnicianApplicationProps> = ({ on
   const goNext=()=>{const message=validateStep();if(message){setError(message);return;}setError('');setStep(s=>Math.min(7,s+1));window.scrollTo({top:0,behavior:'smooth'});};
   const goBack=()=>{setError('');setStep(s=>Math.max(0,s-1));window.scrollTo({top:0,behavior:'smooth'});};
   const submit=async(e:React.FormEvent)=>{e.preventDefault();if(step!==7)return;const message=validateStep();if(message){setError(message);return;}setBusy(true);setError('');
-    try{const response=await fetch(getApiUrl('/api/technician-applications'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});const data=await response.json() as {success?:boolean;applicationRef?:string;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Your application could not be submitted.');setReference(data.applicationRef||'Submitted');window.scrollTo({top:0,behavior:'smooth'});}
+    try{const response=await fetch(getApiUrl('/api/technician-applications'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,submissionKey})});const data=await response.json() as {success?:boolean;applicationRef?:string;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Your application could not be submitted.');setReference(data.applicationRef||'Submitted');try{window.sessionStorage.removeItem('hynova-technician-application-submission-key');}catch{}window.scrollTo({top:0,behavior:'smooth'});}
     catch(err){setError(err instanceof Error?err.message:'Your application could not be submitted.');}finally{setBusy(false);}
   };
   if(reference)return <section className="mx-auto max-w-3xl px-4 py-20 text-center"><div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><CheckCircle2 className="h-9 w-9"/></div><p className="text-xs font-bold uppercase tracking-widest text-[#C01E25]">HYNOVA Technician Application received</p><h1 className="mt-3 text-3xl font-black">Thank you for applying.</h1><p className="mt-3 text-[#5C4D50]">Your application is recorded as <strong>PENDING REVIEW</strong>. Submission does not guarantee acceptance or work opportunities.</p><p className="mt-5 text-xs font-bold uppercase tracking-wide text-[#5C4D50]">Application reference</p><p className="mt-2 inline-block rounded-xl bg-[#EEECEC] px-5 py-3 font-mono font-bold">{reference}</p><p className="mt-5 text-sm text-[#5C4D50]">Keep this reference for follow-up. HYNOVA will contact you after the initial review.</p></section>;
