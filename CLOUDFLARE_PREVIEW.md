@@ -10,11 +10,18 @@ The Pages Functions and D1 binding use the same Google-only Firebase authenticat
 - Preview database: `hynova-enterprises-preview`
 - Schema: `migrations/0001_cloudflare_multitenancy.sql`
 
-Migrations 0001 and 0004 were previously confirmed applied to Preview. Migration 0005 (HYNOVA technician applications) and 0006 (project workflow) are pending. Verify the Preview D1 migration history, then apply 0005 followed by 0006 to Preview only. Never apply these migrations to Production as part of Preview testing. Authorize the preview hostname in Firebase Authentication before testing Google sign-in.
+Migrations 0001, 0003, 0004, 0005 and 0006 have been confirmed applied to Preview in order. Never apply Preview migrations to Production as part of Preview testing. Authorize each Preview hostname in Firebase Authentication before testing Google sign-in.
 
 ## Preview configuration
 
 Required runtime values are `FIREBASE_PROJECT_ID`, `PLATFORM_ADMIN_UIDS`, `PLATFORM_ORGANIZATION_ID`, and the Wrangler D1 binding `DB`. `GEMINI_API_KEY` enables AI features; `GEMINI_MODEL` is optional.
+
+Transactional email uses Resend. Configure these Cloudflare Pages **Preview** variables; keep the API key encrypted and never commit it:
+- `RESEND_API_KEY` — Resend API key.
+- `BUSINESS_NOTIFICATION_EMAIL` — HYNOVA's internal enquiry-notification recipient.
+- `RESEND_FROM_EMAIL` — sender address on the verified `hynovaenterprises.com` domain.
+
+The enquiry handler sends separate business and customer messages. A configured variable set does not prove provider acceptance or inbox delivery; verify both with a real Preview test enquiry and inspect the resulting D1 email notification status and error fields. Resend domain verification and sender authorization must be completed in Resend.
 
 Google sign-in uses a Firebase ID token, verified server-side, and the paired D1 session is checked on each authenticated API request. Do not send Google OAuth access tokens as HYNOVA roles or session credentials.
 
