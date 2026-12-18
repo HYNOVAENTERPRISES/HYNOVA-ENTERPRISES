@@ -19,6 +19,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
  const [assign,setAssign]=useState<Record<string,{technicianRef:string;level:string;hours:string}>>({});
  const [completion,setCompletion]=useState<Record<string,{notes:string;url:string;description:string}>>({});
  const [links,setLinks]=useState<Record<string,string>>({}),[busy,setBusy]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState(''),[assessment,setAssessment]=useState<{message:string;status:string}|null>(null);
+ const [profitability,setProfitability]=useState<Record<string,any>>({});
 
  const load=async()=>{
   setError('');
@@ -83,6 +84,17 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   }
  };
 
+ const viewProfitability=async(w:Workflow)=>{
+  setBusy('profitability-'+w.workflow_id);setError('');
+  try{
+   const response=await fetch(getApiUrl(`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/commercial`),{credentials:'include',headers:await getAuthHeaders()});
+   const data=await response.json() as {success?:boolean;error?:string;commercial?:Record<string,any>};
+   if(!response.ok||!data.success||!data.commercial)throw new Error(data.error||'Internal profitability report is not available to this role.');
+   setProfitability(p=>({...p,[w.workflow_id]:data.commercial}));
+  }catch(e){setError(e instanceof Error?e.message:'Internal profitability report could not be loaded.');}
+  finally{setBusy('');}
+ };
+
  const downloadPdf=async(w:Workflow)=>{
   setBusy(w.workflow_id);setError('');
   try{
@@ -126,6 +138,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-mono text-xs font-bold text-[#C01E25]">{w.quote_ref} · {w.lead_ref}</p><h3 className="mt-1 font-extrabold">{w.customer_name} — {w.requested_service}</h3><p className="text-xs text-[#6c6263]">{w.town}, {w.county}</p></div><span className="rounded-full bg-[#EEECEC] px-3 py-1 text-xs font-bold">{w.status.replaceAll('_',' ')}</span></div>
    <div className="rounded-xl bg-[#faf8f8] p-3 text-sm"><p>{w.project_scope}</p><div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"><span>Package / equipment: {money(w.hardware_subtotal_kes)}</span><span>Labour: {money(w.labour_kes)}</span><span>VAT: {money(w.vat_kes)}</span><strong>Total: {money(w.grand_total_kes)}</strong></div></div>
    <div className="flex flex-wrap gap-2">
+    <button disabled={!!busy} onClick={()=>void viewProfitability(w)} className="rounded-lg border px-3 py-2 text-xs font-bold">View internal profitability</button>
     {w.status==='QUOTE_DRAFT'&&w.management_approval_required===1&&!w.management_approved_by&&<button disabled={!!busy||!w.bom_valid} onClick={()=>{const reason=window.prompt('Management approval reason (required):');if(reason)void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/commercial-approve`,{reason});}} className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">Approve commercial exception (management)</button>}
     {w.status==='QUOTE_DRAFT'&&w.commercial_assessed_at&&w.bom_valid===1&&(!w.management_approval_required||!!w.management_approved_by)&&<button disabled={!!busy} onClick={()=>void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/approve`,{})} className="rounded-lg bg-[#C01E25] px-4 py-2 text-xs font-bold text-white">Approve & issue quote</button>}
     {['QUOTE_DRAFT','QUOTE_APPROVED','CUSTOMER_ACCEPTED'].includes(w.status)&&<button disabled={!!busy} onClick={()=>void downloadPdf(w)} className="rounded-lg border px-4 py-2 text-xs font-bold">Generate quote PDF</button>}
@@ -139,6 +152,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
     {w.status==='TECHNICIAN_ASSIGNED'&&<button disabled={!!busy} onClick={()=>void act(w.workflow_id,`/api/operations/project-workflows/${encodeURIComponent(w.workflow_id)}/start`,{})} className="rounded-lg bg-[#C01E25] px-4 py-2 text-xs font-bold text-white">Mark work started</button>}
     {w.status==='IN_PROGRESS'&&<div className="grid w-full gap-2 sm:grid-cols-2"><textarea rows={2} placeholder="Completion notes" value={completion[w.workflow_id]?.notes||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{url:'',description:''}),notes:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><input type="url" placeholder="HTTPS photo evidence URL" value={completion[w.workflow_id]?.url||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{notes:'',description:''}),url:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><input placeholder="Evidence description" value={completion[w.workflow_id]?.description||''} onChange={e=>setCompletion(p=>({...p,[w.workflow_id]:{...(p[w.workflow_id]||{notes:'',url:''}),description:e.target.value}}))} className="rounded-lg border p-2 text-xs"/><button disabled={!!busy||!(completion[w.workflow_id]?.notes||'').trim()||!(completion[w.workflow_id]?.url||'').startsWith('https://')||!(completion[w.workflow_id]?.description||'').trim()} onClick={()=>void submitCompletion(w)} className="rounded-lg bg-[#C01E25] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Submit completion for customer sign-off</button></div>}
    </div>
+   {profitability[w.workflow_id]&&<div className="rounded-xl border border-[#BB0D15]/20 bg-[#faf8f8] p-3 text-xs space-y-1"><p className="font-extrabold">Confidential internal profitability — management / Finance only</p><p>Direct cost: {money(profitability[w.workflow_id].direct_cost_kes)}</p><p>Upfront cash requirement: {money(profitability[w.workflow_id].upfront_cost_kes)}</p><p>Contribution: {money(profitability[w.workflow_id].contribution_kes)} ({(Number(profitability[w.workflow_id].contribution_margin_bps||0)/100).toFixed(2)}%)</p><p>Approved markup: {(Number(profitability[w.workflow_id].markup_bps||0)/100).toFixed(2)}%</p><p>Deposit / balance: {money(profitability[w.workflow_id].deposit_required_kes)} / {money(profitability[w.workflow_id].balance_due_kes)}</p><p>BOM valid: {profitability[w.workflow_id].bom_valid?'Yes':'No'} · Management approval required: {profitability[w.workflow_id].management_approval_required?'Yes':'No'}</p>{profitability[w.workflow_id].management_approval_reason&&<p>Approval reason: {profitability[w.workflow_id].management_approval_reason}</p>}</div>}
    {links[w.workflow_id]&&<div className="rounded-xl bg-emerald-50 p-3 text-xs"><p className="font-bold">Customer action link</p><a href={links[w.workflow_id]} target="_blank" rel="noreferrer" className="break-all underline">{links[w.workflow_id]}</a><button onClick={()=>void navigator.clipboard.writeText(links[w.workflow_id])} className="ml-2 rounded border px-2 py-1">Copy</button></div>}
    {w.status==='AWAITING_CUSTOMER_CONFIRMATION'&&<p className="text-xs text-amber-800">Awaiting customer sign-off. The completion link is issued when work is submitted; keep it available to share with the customer.</p>}
    {w.status==='COMPLETED'&&<div className="rounded-xl bg-emerald-50 p-3 text-sm"><p className="font-bold">Customer confirmed completion</p><p>Technician payout calculated: {money(w.technician_payout_kes||0)}</p><p>HYNOVA platform fee: {money(w.platform_fee_kes||0)}</p><p className="text-xs">Payout status: {w.payout_status}. This is a calculation only; no money has been transferred.</p></div>}
