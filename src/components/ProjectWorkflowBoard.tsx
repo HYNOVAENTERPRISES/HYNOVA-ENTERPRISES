@@ -88,7 +88,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   let bom:unknown;
   try{bom=JSON.parse(bomJson);}catch{setError('BOM must be valid JSON.');return;}
   if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and upfront cash requirement before reassessing.');return;}
-  const result=await act(w.workflow_id,'/api/operations/project-workflows/'+encodeURIComponent(w.workflow_id)+'/commercial',{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost)});
+  const result=await act(w.workflow_id,'/api/operations/project-workflows/'+encodeURIComponent(w.workflow_id)+'/commercial',{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost),pricingMode});
   if(result?.commercial?.bomValid){setBomJson('');setDirectCost('');setUpfrontCost('');}
  };
  const viewProfitability=async(w:Workflow)=>{
