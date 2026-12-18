@@ -1085,6 +1085,120 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({success:true,status:'APPROVED',paymentVerified:false});
   }
 
+
+  const goodsReceiptMatch=path.match(/^\/api\/operations\/purchase-orders\/([^/]+)\/goods-receipts$/);
+  if(method==='POST'&&goodsReceiptMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE','FINANCE'],'Goods receipt is restricted to authorized HYNOVA staff.');if(denied)return denied;
+    const poId=decodeURIComponent(goodsReceiptMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID;
+    const po=await env.DB.prepare('SELECT purchase_order_id,status,procurement_request_id FROM project_purchase_orders WHERE organization_id=? AND purchase_order_id=?').bind(orgId,poId).first<any>();
+    if(!po||!['APPROVED','SENT','ACKNOWLEDGED','PARTIALLY_FULFILLED'].includes(po.status))return json({success:false,error:'Only an approved purchase order can receive goods.'},409);
+    const items=Array.isArray(body.lines)?body.lines:[];if(!items.length||items.length>100)return json({success:false,error:'Provide one or more purchase order receipt lines.'},400);
+    const poLines=await env.DB.prepare('SELECT po_line_id,sku,quantity_ordered,unit_cost_kes FROM project_purchase_order_lines WHERE organization_id=? AND purchase_order_id=?').bind(orgId,poId).all<any>();
+    const normalized:any[]=[];
+    for(const item of items){
+      const orderLine=poLines.results.find((l:any)=>l.po_line_id===item.poLineId);
+      const received=Number(item.quantityReceived),accepted=Number(item.quantityAccepted),rejected=Number(item.quantityRejected),match=item.specificationMatch===true?1:0;
+      if(!orderLine||![received,accepted,rejected].every(Number.isFinite)||received<0||accepted<0||rejected<0||Math.abs(received-accepted-rejected)>0.000001||(accepted>0&&!match))return json({success:false,error:'Receipt quantities must reconcile, refer to this PO, and accepted goods must match specification.'},400);
+      const previous=await env.DB.prepare('SELECT COALESCE(SUM(quantity_received),0) AS total FROM project_goods_receipt_lines WHERE organization_id=? AND po_line_id=?').bind(orgId,orderLine.po_line_id).first<any>();
+      if(Number(previous?.total||0)+received>Number(orderLine.quantity_ordered)+0.000001)return json({success:false,error:'Receipt would exceed the purchase order quantity.'},409);
+      normalized.push({orderLine,received,accepted,rejected,match,notes:typeof item.conditionNotes==='string'?item.conditionNotes.slice(0,500):null});
+    }
+    const receiptId='gr_'+randomHex(12),receiptRef=typeof body.receiptRef==='string'?body.receiptRef.trim():'',now=new Date().toISOString();
+    if(!receiptRef||receiptRef.length>120)return json({success:false,error:'Enter a delivery note reference or unique receipt reference.'},400);
+    const workflow=await env.DB.prepare('SELECT workflow_id FROM project_procurement_requests WHERE organization_id=? AND procurement_request_id=?').bind(orgId,po.procurement_request_id).first<any>();
+    if(!workflow)return json({success:false,error:'Project procurement request not found.'},404);
+    const statements:any[]=[env.DB.prepare("INSERT INTO project_goods_receipts (goods_receipt_id,organization_id,purchase_order_id,receipt_ref,received_by,received_at,delivery_note_ref,inspection_status,discrepancy_notes,evidence_json) VALUES (?,?,?,?,?,?,?,? ,?,?)").bind(receiptId,orgId,poId,receiptRef,auth.user.user_id,now,typeof body.deliveryNoteRef==='string'?body.deliveryNoteRef.slice(0,200):null,normalized.some((l:any)=>l.rejected>0||!l.match)?'DISCREPANCY':'PASSED',typeof body.discrepancyNotes==='string'?body.discrepancyNotes.slice(0,1000):null,JSON.stringify({evidenceReference:typeof body.evidenceReference==='string'?body.evidenceReference.slice(0,300):null}))];
+    for(const l of normalized){
+      const lineId='grl_'+randomHex(12);
+      statements.push(env.DB.prepare('INSERT INTO project_goods_receipt_lines (receipt_line_id,organization_id,goods_receipt_id,po_line_id,quantity_received,quantity_accepted,quantity_rejected,specification_match,condition_notes) VALUES (?,?,?,?,?,?,?,?,?)').bind(lineId,orgId,receiptId,l.orderLine.po_line_id,l.received,l.accepted,l.rejected,l.match,l.notes));
+      if(l.accepted>0)statements.push(env.DB.prepare("INSERT INTO project_material_movements (movement_id,organization_id,workflow_id,sku,movement_type,quantity,source_type,source_id,actor_user_id,notes,evidence_json,occurred_at) VALUES (?,?,?,?,'RECEIVED',?,'GOODS_RECEIPT',?,?,?, ?,?)").bind('mm_'+randomHex(12),orgId,workflow.workflow_id,l.orderLine.sku,l.accepted,receiptId,auth.user.user_id,l.notes,JSON.stringify({receiptRef}),now));
+      if(l.rejected>0)statements.push(env.DB.prepare("INSERT INTO project_material_movements (movement_id,organization_id,workflow_id,sku,movement_type,quantity,source_type,source_id,actor_user_id,notes,evidence_json,occurred_at) VALUES (?,?,?,?,'REJECTED',?,'GOODS_RECEIPT',?,?,?, ?,?)").bind('mm_'+randomHex(12),orgId,workflow.workflow_id,l.orderLine.sku,l.rejected,receiptId,auth.user.user_id,l.notes,JSON.stringify({receiptRef}),now));
+    }
+    const totals=await env.DB.prepare('SELECT SUM(quantity_ordered) AS ordered FROM project_purchase_order_lines WHERE organization_id=? AND purchase_order_id=?').bind(orgId,poId).first<any>();
+    const oldReceived=await env.DB.prepare('SELECT COALESCE(SUM(grl.quantity_received),0) AS received FROM project_goods_receipt_lines grl JOIN project_purchase_order_lines pol ON pol.organization_id=grl.organization_id AND pol.po_line_id=grl.po_line_id WHERE grl.organization_id=? AND pol.purchase_order_id=?').bind(orgId,poId).first<any>();
+    const nowQty=normalized.reduce((n:number,l:any)=>n+l.received,0), complete=Number(oldReceived?.received||0)+nowQty>=Number(totals?.ordered||0)-0.000001;
+    statements.push(env.DB.prepare('UPDATE project_purchase_orders SET status=?,updated_at=? WHERE organization_id=? AND purchase_order_id=?').bind(complete?'FULFILLED':'PARTIALLY_FULFILLED',now,orgId,poId));
+    statements.push(env.DB.prepare('UPDATE project_procurement_requests SET status=?,updated_at=? WHERE organization_id=? AND procurement_request_id=?').bind(complete?'RECEIVED':'PARTIALLY_RECEIVED',now,orgId,po.procurement_request_id));
+    statements.push(env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'GOODS_RECEIVED',?,?,?)").bind('evt_'+randomHex(12),workflow.workflow_id,auth.user.user_id,JSON.stringify({purchaseOrderId:poId,receiptId,receiptRef,lineCount:normalized.length,complete}),now));
+    try{await env.DB.batch(statements);}catch{return json({success:false,error:'Goods receipt failed validation or could not be committed. No partial receipt was recorded.'},409);}
+    return json({success:true,goodsReceiptId:receiptId,receiptRef,inspectionStatus:normalized.some((l:any)=>l.rejected>0||!l.match)?'DISCREPANCY':'PASSED',purchaseOrderStatus:complete?'FULFILLED':'PARTIALLY_FULFILLED'},201);
+  }
+  const materialDispatchMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/material-dispatches$/);
+  if(method==='POST'&&materialDispatchMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],'Material dispatch is restricted to HYNOVA operations.');if(denied)return denied;
+    const workflowId=decodeURIComponent(materialDispatchMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID;
+    const workflow=await env.DB.prepare('SELECT workflow_id,status FROM project_workflows WHERE organization_id=? AND workflow_id=?').bind(orgId,workflowId).first<any>();if(!workflow)return json({success:false,error:'Project workflow not found.'},404);
+    const mode=typeof body.dispatchMethod==='string'?body.dispatchMethod:'',destination=typeof body.destination==='string'?body.destination.trim():'',items=Array.isArray(body.lines)?body.lines:[];
+    if(!['DIRECT_TO_SITE','TECHNICIAN_COLLECTION','CONSOLIDATE_THEN_DISPATCH'].includes(mode)||!destination||destination.length>500||!items.length||items.length>100)return json({success:false,error:'Provide a supported dispatch method, destination and one or more receipt lines.'},400);
+    const normalized:any[]=[];
+    for(const item of items){
+      const receiptLineId=typeof item.receiptLineId==='string'?item.receiptLineId:'',qty=Number(item.quantityDispatched);
+      const row=await env.DB.prepare('SELECT grl.receipt_line_id,grl.quantity_accepted,pol.sku,pr.workflow_id FROM project_goods_receipt_lines grl JOIN project_goods_receipts gr ON gr.organization_id=grl.organization_id AND gr.goods_receipt_id=grl.goods_receipt_id JOIN project_purchase_order_lines pol ON pol.organization_id=grl.organization_id AND pol.po_line_id=grl.po_line_id JOIN project_purchase_orders po ON po.organization_id=pol.organization_id AND po.purchase_order_id=gr.purchase_order_id JOIN project_procurement_requests pr ON pr.organization_id=po.organization_id AND pr.procurement_request_id=po.procurement_request_id WHERE grl.organization_id=? AND grl.receipt_line_id=?').bind(orgId,receiptLineId).first<any>();
+      if(!row||row.workflow_id!==workflowId||!Number.isFinite(qty)||qty<=0)return json({success:false,error:'Each dispatch line must reference accepted goods received for this project.'},409);
+      const dispatched=await env.DB.prepare('SELECT COALESCE(SUM(quantity_dispatched),0) AS total FROM project_material_dispatch_lines WHERE organization_id=? AND receipt_line_id=?').bind(orgId,receiptLineId).first<any>();
+      if(Number(dispatched?.total||0)+qty>Number(row.quantity_accepted)+0.000001)return json({success:false,error:'Dispatch exceeds accepted receipt quantity.'},409);
+      normalized.push({receiptLineId,sku:row.sku,qty});
+    }
+    const dispatchId='md_'+randomHex(12),ref=typeof body.dispatchRef==='string'?body.dispatchRef.trim():'';
+    if(!ref||ref.length>120)return json({success:false,error:'Enter a unique material dispatch reference.'},400);
+    const now=new Date().toISOString(),statements:any[]=[env.DB.prepare("INSERT INTO project_material_dispatches (dispatch_id,organization_id,workflow_id,dispatch_ref,dispatch_method,status,destination,dispatched_by,dispatched_at,proof_json,notes) VALUES (?,?,?,?,?,'DISPATCHED',?,?,?,?,?)").bind(dispatchId,orgId,workflowId,ref,mode,destination,auth.user.user_id,now,JSON.stringify({evidenceReference:typeof body.evidenceReference==='string'?body.evidenceReference.slice(0,300):null}),typeof body.notes==='string'?body.notes.slice(0,1000):null)];
+    for(const l of normalized){statements.push(env.DB.prepare('INSERT INTO project_material_dispatch_lines (dispatch_line_id,organization_id,dispatch_id,receipt_line_id,quantity_dispatched,condition_on_dispatch) VALUES (?,?,?,?,?,?)').bind('mdl_'+randomHex(12),orgId,dispatchId,l.receiptLineId,l.qty,typeof body.condition==='string'?body.condition.slice(0,300):null));statements.push(env.DB.prepare("INSERT INTO project_material_movements (movement_id,organization_id,workflow_id,sku,movement_type,quantity,source_type,source_id,actor_user_id,evidence_json,occurred_at) VALUES (?,?,?,?,'DISPATCHED',?,'MATERIAL_DISPATCH',?,?,?,?)").bind('mm_'+randomHex(12),orgId,workflowId,l.sku,l.qty,dispatchId,auth.user.user_id,JSON.stringify({dispatchRef:ref}),now));}
+    statements.push(env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'MATERIAL_DISPATCHED',?,?,?)").bind('evt_'+randomHex(12),workflowId,auth.user.user_id,JSON.stringify({dispatchId,dispatchRef:ref,lineCount:normalized.length}),now));
+    try{await env.DB.batch(statements);}catch{return json({success:false,error:'Dispatch exceeded available inventory or could not be committed.'},409);}
+    return json({success:true,dispatchId,dispatchRef:ref,status:'DISPATCHED'},201);
+  }
+  const materialDispatchReceiveMatch=path.match(/^\/api\/operations\/material-dispatches\/([^/]+)\/receive$/);
+  if(method==='POST'&&materialDispatchReceiveMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','OPERATIONS','DISPATCH','EXECUTIVE'],'Material receipt confirmation is restricted to HYNOVA operations.');if(denied)return denied;
+    const dispatchId=decodeURIComponent(materialDispatchReceiveMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID,dispatch=await env.DB.prepare('SELECT dispatch_id,workflow_id,status FROM project_material_dispatches WHERE organization_id=? AND dispatch_id=?').bind(orgId,dispatchId).first<any>();
+    if(!dispatch||dispatch.status!=='DISPATCHED')return json({success:false,error:'Only a dispatched material package can be acknowledged.'},409);
+    const rows=await env.DB.prepare('SELECT dispatch_line_id,quantity_dispatched,receipt_line_id FROM project_material_dispatch_lines WHERE organization_id=? AND dispatch_id=?').bind(orgId,dispatchId).all<any>();
+    const received=Array.isArray(body.lines)?body.lines:[];
+    if(received.length!==rows.results.length)return json({success:false,error:'A received quantity is required for every dispatched line.'},400);
+    const statements:any[]=[],now=new Date().toISOString();
+    for(const row of rows.results){const item=received.find((x:any)=>x.dispatchLineId===row.dispatch_line_id),qty=Number(item?.quantityReceived);if(!Number.isFinite(qty)||qty<0||qty>Number(row.quantity_dispatched))return json({success:false,error:'Received material quantity must be between zero and dispatched quantity.'},400);statements.push(env.DB.prepare('UPDATE project_material_dispatch_lines SET quantity_received=?,condition_on_receipt=? WHERE organization_id=? AND dispatch_line_id=?').bind(qty,typeof item.condition==='string'?item.condition.slice(0,300):null,orgId,row.dispatch_line_id));}
+    statements.push(env.DB.prepare("UPDATE project_material_dispatches SET status='RECEIVED',received_by_technician_id=?,received_at=?,proof_json=? WHERE organization_id=? AND dispatch_id=?").bind(typeof body.technicianId==='string'?body.technicianId.slice(0,100):null,now,JSON.stringify({evidenceReference:typeof body.evidenceReference==='string'?body.evidenceReference.slice(0,300):null}),orgId,dispatchId));
+    statements.push(env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'MATERIAL_DISPATCH_RECEIVED',?,?,?)").bind('evt_'+randomHex(12),dispatch.workflow_id,auth.user.user_id,JSON.stringify({dispatchId,lineCount:rows.results.length}),now));
+    try{await env.DB.batch(statements);}catch{return json({success:false,error:'Dispatch receipt acknowledgement failed.'},409);}
+    return json({success:true,dispatchId,status:'RECEIVED'});
+  }
+  const reconciliationMatch=path.match(/^\/api\/operations\/project-workflows\/([^/]+)\/reconcile(?:\/(approve))?$/);
+  if(reconciliationMatch&&method==='POST'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const orgId=env.PLATFORM_ORGANIZATION_ID,workflowId=decodeURIComponent(reconciliationMatch[1]);
+    if(reconciliationMatch[2]==='approve'){
+      const denied=platformOrganizationRoleResponse(auth,orgId,['OWNER','ADMIN','EXECUTIVE','FINANCE'],'Only HYNOVA management and Finance may approve a project reconciliation.');if(denied)return denied;
+      const rec=await env.DB.prepare('SELECT reconciliation_id,status FROM project_cost_reconciliations WHERE organization_id=? AND workflow_id=?').bind(orgId,workflowId).first<any>();
+      const reason=typeof body.reason==='string'?body.reason.trim():'';
+      if(!rec||rec.status!=='READY_FOR_REVIEW'||reason.length<12)return json({success:false,error:'A reconciliation ready for review and a documented approval reason are required.'},409);
+      const now=new Date().toISOString();
+      await env.DB.prepare("UPDATE project_cost_reconciliations SET status='APPROVED',reviewed_by=?,reviewed_at=?,review_notes=?,updated_at=? WHERE organization_id=? AND reconciliation_id=? AND status='READY_FOR_REVIEW'").bind(auth.user.user_id,now,reason,now,orgId,rec.reconciliation_id).run();
+      await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'PROJECT_COST_RECONCILIATION_APPROVED',?,?,?)").bind('evt_'+randomHex(12),workflowId,auth.user.user_id,JSON.stringify({reconciliationId:rec.reconciliation_id,reason}),now).run();
+      return json({success:true,reconciliationId:rec.reconciliation_id,status:'APPROVED'});
+    }
+    const denied=platformOrganizationRoleResponse(auth,orgId,['OWNER','ADMIN','EXECUTIVE','FINANCE'],'Project cost reconciliation is restricted to HYNOVA management and Finance.');if(denied)return denied;
+    const wf=await env.DB.prepare('SELECT workflow_id,status,quote_version,grand_total_kes,quote_ref FROM project_workflows WHERE organization_id=? AND workflow_id=?').bind(orgId,workflowId).first<any>();
+    if(!wf||wf.status!=='COMPLETED')return json({success:false,error:'Customer-confirmed project completion is required before reconciliation.'},409);
+    const inputs=['actualLabourCostKes','actualLogisticsCostKes','actualOtherCostKes'];
+    if(inputs.some(k=>!Number.isSafeInteger(Number(body[k]))||Number(body[k])<0)||!['labourEvidenceReference','logisticsEvidenceReference','otherCostEvidenceReference'].every(k=>typeof body[k]==='string'&&String(body[k]).trim().length>=4))return json({success:false,error:'Enter non-negative actual cost amounts with supporting evidence references for labour, logistics and other costs.'},400);
+    const v=Number(wf.quote_version||1);
+    const version=await env.DB.prepare('SELECT version_id FROM project_quote_versions WHERE organization_id=? AND workflow_id=? AND version_number=?').bind(orgId,workflowId,v).first<any>();
+    if(!version)return json({success:false,error:'Quotation version snapshot is missing; preserve quote history before reconciling.'},409);
+    const materials=await env.DB.prepare('SELECT COALESCE(SUM(grl.quantity_accepted*pol.unit_cost_kes),0) AS amount FROM project_goods_receipt_lines grl JOIN project_purchase_order_lines pol ON pol.organization_id=grl.organization_id AND pol.po_line_id=grl.po_line_id JOIN project_purchase_orders po ON po.organization_id=pol.organization_id AND po.purchase_order_id=pol.purchase_order_id JOIN project_procurement_requests pr ON pr.organization_id=po.organization_id AND pr.procurement_request_id=po.procurement_request_id WHERE grl.organization_id=? AND pr.workflow_id=?').bind(orgId,workflowId).first<any>();
+    const payments=await env.DB.prepare("SELECT COALESCE(SUM(pa.amount_kes),0) AS amount FROM payment_attempts pa JOIN invoices i ON i.invoice_id=pa.invoice_id WHERE i.organization_id=? AND i.quote_ref=? AND pa.status='success'").bind(orgId,wf.quote_ref).first<any>();
+    const obligations=await env.DB.prepare('SELECT COALESCE(SUM(amount_due_kes),0) AS amount FROM project_supplier_obligations ob JOIN project_purchase_orders po ON po.organization_id=ob.organization_id AND po.purchase_order_id=ob.purchase_order_id JOIN project_procurement_requests pr ON pr.organization_id=po.organization_id AND pr.procurement_request_id=po.procurement_request_id WHERE ob.organization_id=? AND pr.workflow_id=?').bind(orgId,workflowId).first<any>();
+    const labour=Number(body.actualLabourCostKes),logistics=Number(body.actualLogisticsCostKes),other=Number(body.actualOtherCostKes),material=Math.round(Number(materials?.amount||0)),total=material+labour+logistics+other,paid=Math.round(Number(payments?.amount||0)),contribution=paid-total,now=new Date().toISOString(),rid='rec_'+randomHex(12);
+    const variance={quoteGrandTotalKes:Number(wf.grand_total_kes),verifiedCustomerPaymentsKes:paid,acceptedMaterialsCostKes:material,actualLabourCostKes:labour,actualLogisticsCostKes:logistics,actualOtherCostKes:other,evidence:{labour:String(body.labourEvidenceReference).slice(0,300),logistics:String(body.logisticsEvidenceReference).slice(0,300),other:String(body.otherCostEvidenceReference).slice(0,300)}};
+    try{await env.DB.batch([
+      env.DB.prepare("INSERT INTO project_cost_reconciliations (reconciliation_id,organization_id,workflow_id,quote_version_id,status,actual_material_cost_kes,actual_labour_cost_kes,actual_logistics_cost_kes,actual_other_cost_kes,actual_total_cost_kes,customer_payments_verified_kes,supplier_obligations_kes,final_contribution_kes,variance_json,prepared_by,created_at,updated_at) VALUES (?,?,?,?,'READY_FOR_REVIEW',?,?,?,?,?,?,?,?,?,?,?,?)").bind(rid,orgId,workflowId,version.version_id,material,labour,logistics,other,total,paid,Math.round(Number(obligations?.amount||0)),contribution,JSON.stringify(variance),auth.user.user_id,now,now),
+      env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'PROJECT_COST_RECONCILIATION_PREPARED',?,?,?)").bind('evt_'+randomHex(12),workflowId,auth.user.user_id,JSON.stringify({reconciliationId:rid,status:'READY_FOR_REVIEW',actualTotalCostKes:total,verifiedCustomerPaymentsKes:paid}),now)
+    ]);}catch{return json({success:false,error:'Reconciliation already exists or could not be saved; review the existing audit record.'},409);}
+    return json({success:true,reconciliationId:rid,status:'READY_FOR_REVIEW',actualMaterialCostKes:material,customerPaymentsVerifiedKes:paid,finalContributionKes:contribution,managementApprovalRequired:true});
+  }
+
   if (method === 'GET' && path === '/api/operations/product-cost-catalog') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
