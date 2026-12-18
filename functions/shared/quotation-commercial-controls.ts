@@ -34,6 +34,7 @@ export interface CommercialAssessmentInput {
   vatBps?: number;
   depositPercent?: number;
   minimumContributionMarginBps?: number;
+  riskFlags?: { pricingUncertain?: boolean; technicalRiskUnresolved?: boolean; unusualExpenditureRequired?: boolean; pricingUncertaintyNotes?: string; technicalRiskNotes?: string; unusualExpenditureNotes?: string };
   bom: BillOfMaterialsAssessment;
   now?: Date;
 }
@@ -51,6 +52,7 @@ export interface CommercialAssessment {
   upfrontCostKes: number;
   depositCoversUpfrontCosts: boolean;
   managementApprovalRequired: boolean;
+  riskFlags: NonNullable<CommercialAssessmentInput['riskFlags']>;
   approvalReasons: string[];
 }
 
@@ -130,7 +132,20 @@ export function assessQuotationCommercials(input: CommercialAssessmentInput): Co
   const depositRequiredKes = Math.round(totalIncludingVatKes * depositPercent / 100);
   const balanceDueKes = totalIncludingVatKes - depositRequiredKes;
   const depositCoversUpfrontCosts = depositRequiredKes >= input.upfrontCostKes;
+  const riskFlags = input.riskFlags || {};
   const approvalReasons = [...bom.issues];
+  if (riskFlags.pricingUncertain) {
+    if (typeof riskFlags.pricingUncertaintyNotes !== 'string' || riskFlags.pricingUncertaintyNotes.trim().length < 8) throw new Error('Explain the pricing uncertainty in at least 8 characters.');
+    approvalReasons.push('Pricing uncertainty requires management approval: '+riskFlags.pricingUncertaintyNotes.trim());
+  }
+  if (riskFlags.technicalRiskUnresolved) {
+    if (typeof riskFlags.technicalRiskNotes !== 'string' || riskFlags.technicalRiskNotes.trim().length < 8) throw new Error('Describe the unresolved technical risk in at least 8 characters.');
+    approvalReasons.push('Unresolved technical risk requires management approval: '+riskFlags.technicalRiskNotes.trim());
+  }
+  if (riskFlags.unusualExpenditureRequired) {
+    if (typeof riskFlags.unusualExpenditureNotes !== 'string' || riskFlags.unusualExpenditureNotes.trim().length < 8) throw new Error('Describe the unusual expenditure in at least 8 characters.');
+    approvalReasons.push('Unusual expenditure requires management approval: '+riskFlags.unusualExpenditureNotes.trim());
+  }
   if (contributionKes < 0) approvalReasons.push('The quotation is loss-making.');
   if (contributionMarginBps < minimumMargin) approvalReasons.push(`Contribution margin is below the approved ${minimumMargin / 100}% minimum.`);
   if (!depositCoversUpfrontCosts) approvalReasons.push('The 70% deposit does not cover the verified upfront cash requirement.');
@@ -138,6 +153,6 @@ export function assessQuotationCommercials(input: CommercialAssessmentInput): Co
     bomValid: bom.valid, bomCostKes: bom.bomCostKes, bomIssues: bom.issues,
     contributionKes, contributionMarginBps, pricingMode, recommendedSubtotalKes, depositRequiredKes, balanceDueKes,
     upfrontCostKes: input.upfrontCostKes, depositCoversUpfrontCosts,
-    managementApprovalRequired: approvalReasons.length > 0, approvalReasons
+    managementApprovalRequired: approvalReasons.length > 0, riskFlags, approvalReasons
   };
 }
