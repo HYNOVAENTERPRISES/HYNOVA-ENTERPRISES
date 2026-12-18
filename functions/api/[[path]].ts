@@ -1556,7 +1556,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     });
   }
 
-  const leadStatusRetryMatch = path.match(/^\\/api\\/operations\\/leads\\/([^/]+)\\/status-notifications\\/([^/]+)\\/retry$/);
+  const leadStatusRetryMatch = path.match(/^\/api\/operations\/leads\/([^/]+)\/status-notifications\/([^/]+)\/retry$/);
   if (method === 'POST' && leadStatusRetryMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
