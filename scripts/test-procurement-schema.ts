@@ -21,3 +21,38 @@ assert.match(sql, /project_cost_reconciliations/);
 assert.match(sql, /project_supplier_obligations/);
 assert.doesNotMatch(sql, /DROP\s+TABLE/i);
 console.log('HYNOVA procurement lifecycle schema assertions passed.');
+
+const supplierDiscovery = readFileSync(new URL('../migrations/0018_supplier_discovery_and_approval.sql', import.meta.url), 'utf8');
+assert.match(supplierDiscovery, /CREATE TABLE IF NOT EXISTS hynova_supplier_candidates/);
+assert.match(supplierDiscovery, /status TEXT NOT NULL DEFAULT 'DISCOVERED'/);
+assert.match(supplierDiscovery, /CREATE TABLE IF NOT EXISTS hynova_supplier_candidate_events/);
+assert.doesNotMatch(supplierDiscovery, /DROP\\s+TABLE/i);
+
+const seed = readFileSync(new URL('../migrations/0019_hynova_published_catalogue_seed.sql', import.meta.url), 'utf8');
+assert.equal((seed.match(/INSERT INTO hynova_product_catalogue/g) || []).length, 38, 'Only the 38 published workbook catalogue rows should be seeded');
+assert.equal((seed.match(/INSERT OR IGNORE INTO hynova_package_catalog/g) || []).length, 67, 'The 67 package rows should be seeded idempotently');
+assert.match(seed, /HYNOVA OPS\.xlsx :: Product_Catalog/);
+assert.match(seed, /HYNOVA Security and Power Packages\.pdf/);
+assert.doesNotMatch(seed, /INSERT INTO hynova_supplier_product_cost_history/i, 'Published prices must not become acquisition costs');
+assert.match(seed, /pkg_gbp-setup/);
+assert.match(seed, /20000/);
+assert.match(seed, /15000/);
+assert.doesNotMatch(seed, /DROP\\s+TABLE/i);
+
+const api = readFileSync(new URL('../functions/api/[[path]].ts', import.meta.url), 'utf8');
+for (const route of [
+  '/api/operations/supplier-candidates', '/api/operations/supplier-cost-verifications',
+  '/api/operations/suppliers', '/procurement-requests', '/approvals',
+  '/purchase-orders', '/goods-receipts', '/material-dispatches',
+  '/material-dispatches/([^/]+)/receive', '/reconcile'
+]) assert.ok(api.includes(route), 'Missing procurement route contract: ' + route);
+assert.match(api, /Only HYNOVA management may approve a supplier/);
+assert.match(api, /Only HYNOVA management may approve purchase orders/);
+assert.match(api, /All technical, commercial and funding approvals must be approved before a purchase order can be prepared/);
+assert.match(api, /Customer acceptance is required before a procurement request can be created/);
+assert.match(api, /paymentVerified:false/);
+assert.match(api, /Project cost reconciliation is restricted to HYNOVA management and Finance/);
+assert.match(api, /MATERIAL_DISPATCHED/);
+assert.match(api, /GOODS_RECEIVED/);
+
+console.log('Supplier approval, published-price provenance, procurement route and audit contracts passed.');
