@@ -1531,8 +1531,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     )) {
       return json({ success: false, error: 'Operations lead access is restricted to authorized HYNOVA staff.' }, 403);
     }
-    const status = typeof body.followUpStatus === 'string' ? body.followUpStatus as LeadFollowUpStatus : '';
-    if (!LEAD_FOLLOW_UP_STATUSES.includes(status)) return json({ success: false, error: 'Unsupported follow-up status.' }, 400);
+    const requestedStatus = typeof body.followUpStatus === 'string' ? body.followUpStatus : '';
+    if (!LEAD_FOLLOW_UP_STATUSES.includes(requestedStatus as LeadFollowUpStatus)) return json({ success: false, error: 'Unsupported follow-up status.' }, 400);
+    const status = requestedStatus as LeadFollowUpStatus;
     const leadRef = decodeURIComponent(leadStatusMatch[1]);
     const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
     if (idempotencyKey.length > 128) return json({ success: false, error: 'The update idempotency key is too long.' }, 400);
