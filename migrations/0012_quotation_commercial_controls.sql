@@ -24,7 +24,7 @@ CREATE INDEX idx_project_workflows_commercial_gate
 
 -- D1-backed product cost catalogue used to validate quotation BOM SKUs and approved costs.
 CREATE TABLE hynova_product_cost_catalog (
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   sku TEXT NOT NULL,
   product_id TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -45,7 +45,7 @@ CREATE INDEX idx_hynova_product_cost_catalog_active
 
 CREATE TABLE hynova_product_cost_catalog_events (
   event_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   sku TEXT NOT NULL,
   event_type TEXT NOT NULL CHECK (event_type IN ('UPSERT','DEACTIVATE')),
   actor_user_id TEXT REFERENCES users(user_id),
@@ -57,7 +57,7 @@ CREATE INDEX idx_hynova_product_cost_catalog_events
 
 CREATE TABLE project_quote_versions (
   version_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL REFERENCES organizations(organization_id),
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
   workflow_id TEXT NOT NULL REFERENCES project_workflows(workflow_id) ON DELETE CASCADE,
   version_number INTEGER NOT NULL CHECK (version_number >= 1),
   snapshot_json TEXT NOT NULL,
