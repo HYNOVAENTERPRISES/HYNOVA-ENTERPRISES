@@ -36,3 +36,17 @@ Google sign-in uses a Firebase ID token, verified server-side, and the paired D1
 ## End-to-end Preview transaction
 
 Follow [the Preview E2E runbook](docs/PREVIEW_E2E_RUNBOOK.md) after deploying the latest CI-passing branch commit and applying migrations 0005 then 0006 to the Preview database. Do not declare the workflow complete until a test lead, quote acceptance, technician assignment, completion confirmation and payout calculation are verified in Preview D1.
+
+
+## Quotation sizing and commercial controls (Preview only)
+
+The additive migration `migrations/0012_quotation_commercial_controls.sql` adds:
+- structured BOM, pricing mode, recommended subtotal, direct costs, contribution, deposit/balance and commercial risk fields;
+- management exception approval and immutable quotation version history;
+- a D1-backed product cost catalogue and catalogue audit ledger.
+
+Before applying, inspect the Preview migration history and pending files. The Preview D1 database configured in `wrangler.jsonc` is `hynova-enterprises-preview` (binding `DB`). Apply only to Preview after confirming the required earlier project workflow migrations are applied. Do not select the Production environment or the `hynova-enterprises-production` database.
+
+The Project Workflow board exposes a management/Finance-only sync action that copies the administrator-maintained browser product-cost catalogue into D1. Costs older than 30 calendar days are stale for approved-catalogue BOM validation. Material BOM lines must match an active D1 SKU; supplier-quote overrides require a quote reference.
+
+Quote issuance is blocked until BOM and commercial assessment pass. Exceptions for contribution below 20%, deposit shortfall, pricing uncertainty, unresolved technical risk or unusual expenditure require a recorded management approval. Incomplete BOMs cannot be overridden. Internal profitability and version history are restricted to OWNER, ADMIN, EXECUTIVE and FINANCE. Technician briefs omit all internal costs.
