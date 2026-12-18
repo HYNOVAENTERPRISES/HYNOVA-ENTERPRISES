@@ -28,6 +28,7 @@ export interface BillOfMaterialsAssessment {
 export interface CommercialAssessmentInput {
   sellingSubtotalKes: number;
   directCostKes: number;
+  pricingMode?: 'cost_plus' | 'published_fixed';
   upfrontCostKes: number;
   vatBps?: number;
   depositPercent?: number;
@@ -42,6 +43,8 @@ export interface CommercialAssessment {
   bomIssues: string[];
   contributionKes: number;
   contributionMarginBps: number;
+  pricingMode: 'cost_plus' | 'published_fixed';
+  recommendedSubtotalKes: number;
   depositRequiredKes: number;
   balanceDueKes: number;
   upfrontCostKes: number;
@@ -109,6 +112,11 @@ export function assessQuotationCommercials(input: CommercialAssessmentInput): Co
     || !Number.isInteger(minimumMargin) || minimumMargin < 0 || minimumMargin > 10000) {
     throw new Error('Invalid quotation commercial assessment inputs.');
   }
+  const pricingMode = input.pricingMode ?? 'cost_plus';
+  if (pricingMode !== 'cost_plus' && pricingMode !== 'published_fixed') throw new Error('Invalid quotation pricing mode.');
+  const recommendedSubtotalKes = pricingMode === 'cost_plus'
+    ? input.directCostKes + Math.round(input.directCostKes * HYNOVA_COST_MARKUP_BPS / 10000)
+    : input.sellingSubtotalKes;
   const contributionKes = input.sellingSubtotalKes - input.directCostKes;
   const contributionMarginBps = input.sellingSubtotalKes > 0
     ? Math.floor(contributionKes * 10000 / input.sellingSubtotalKes) : -10000;
@@ -122,7 +130,7 @@ export function assessQuotationCommercials(input: CommercialAssessmentInput): Co
   if (!depositCoversUpfrontCosts) approvalReasons.push('The 70% deposit does not cover the verified upfront cash requirement.');
   return {
     bomValid: bom.valid, bomCostKes: bom.bomCostKes, bomIssues: bom.issues,
-    contributionKes, contributionMarginBps, depositRequiredKes, balanceDueKes,
+    contributionKes, contributionMarginBps, pricingMode, recommendedSubtotalKes, depositRequiredKes, balanceDueKes,
     upfrontCostKes: input.upfrontCostKes, depositCoversUpfrontCosts,
     managementApprovalRequired: approvalReasons.length > 0, approvalReasons
   };
