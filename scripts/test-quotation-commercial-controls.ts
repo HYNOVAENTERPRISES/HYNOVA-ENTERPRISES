@@ -53,6 +53,10 @@ const insufficientDeposit = assessQuotationCommercials({
 assert.equal(insufficientDeposit.depositCoversUpfrontCosts, false);
 assert.equal(insufficientDeposit.managementApprovalRequired, true);
 
+assert.throws(() => assessQuotationCommercials({
+  sellingSubtotalKes: 10000, directCostKes: 0, upfrontCostKes: 0, bom, now
+}), /Invalid quotation commercial assessment inputs/);
+
 const incompleteBom = assessQuotationCommercials({
   sellingSubtotalKes: 125000, directCostKes: 100000, upfrontCostKes: 80000,
   bom: { completenessConfirmed: false, lines: [] }, now
