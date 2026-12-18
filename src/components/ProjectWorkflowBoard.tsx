@@ -8,13 +8,14 @@ type Workflow = {
   town:string; county:string; project_scope:string; hardware_subtotal_kes:number; labour_kes:number;
   vat_kes:number; grand_total_kes:number; status:string; technician_ref:string|null; technician_name:string|null;
   technician_level:string|null; approved_hours:number|null; completion_notes:string|null; evidence?:Array<{type:string;url:string;description:string}>;
-  technician_payout_kes:number|null; platform_fee_kes:number|null; payout_status:string|null;
+  technician_payout_kes:number|null; platform_fee_kes:number|null; payout_status:string|null; bom_valid:number; management_approval_required:number; management_approved_by:string|null; commercial_assessed_at:string|null;
 };
 const money=(value:number)=>'KES '+Number(value||0).toLocaleString('en-KE');
 
 export const ProjectWorkflowBoard:React.FC=()=>{
  const [leads,setLeads]=useState<Lead[]>([]),[workflows,setWorkflows]=useState<Workflow[]>([]),[technicians,setTechnicians]=useState<Technician[]>([]);
  const [leadRef,setLeadRef]=useState(''),[scope,setScope]=useState(''),[hardware,setHardware]=useState(''),[labour,setLabour]=useState('');
+ const [bomJson,setBomJson]=useState(''),[directCost,setDirectCost]=useState(''),[upfrontCost,setUpfrontCost]=useState('');
  const [assign,setAssign]=useState<Record<string,{technicianRef:string;level:string;hours:string}>>({});
  const [completion,setCompletion]=useState<Record<string,{notes:string;url:string;description:string}>>({});
  const [links,setLinks]=useState<Record<string,string>>({}),[busy,setBusy]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState(''),[assessment,setAssessment]=useState<{message:string;status:string}|null>(null);
@@ -47,7 +48,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   setBusy(key);setError('');setMessage('');
   try{
    const response=await fetch(getApiUrl(url),{method:body?'POST':'GET',credentials:'include',headers:await getAuthHeaders(),...(body?{body:JSON.stringify(body)}:{})});
-   const data=await response.json() as {success?:boolean;error?:string;customerQuoteUrl?:string;customerCompletionUrl?:string;status?:string};
+   const data=await response.json() as {success?:boolean;error?:string;customerQuoteUrl?:string;customerCompletionUrl?:string;status?:string;workflow?:{workflowId:string}};
    if(!response.ok||!data.success)throw new Error(data.error||'The workflow action failed.');
    if(data.customerQuoteUrl)setLinks(p=>({...p,[key]:data.customerQuoteUrl!}));
    if(data.customerCompletionUrl)setLinks(p=>({...p,[key]:data.customerCompletionUrl!}));
@@ -72,8 +73,14 @@ export const ProjectWorkflowBoard:React.FC=()=>{
  };
  const createQuote=async()=>{
   if(!leadRef||!scope.trim())return;
+  let bom:unknown;
+  try{bom=JSON.parse(bomJson);}catch{setError('BOM must be valid JSON. Add all required items, or explicitly confirm no materials are required.');return;}
+  if(!directCost.trim()||!upfrontCost.trim()){setError('Enter total direct project cost and verified upfront cash requirement.');return;}
   const data=await act('create','/api/operations/project-workflows',{leadRef,projectScope:scope,hardwareSubtotalKes:Number(hardware),labourKes:Number(labour)});
-  if(data?.success){setHardware('');setLabour('');}
+  if(data?.success&&data.workflow?.workflowId){
+   await act(data.workflow.workflowId,`/api/operations/project-workflows/${encodeURIComponent(data.workflow.workflowId)}/commercial`,{bom,directCostKes:Number(directCost),upfrontCostKes:Number(upfrontCost)});
+   setHardware('');setLabour('');setBomJson('');setDirectCost('');setUpfrontCost('');
+  }
  };
 
  const downloadPdf=async(w:Workflow)=>{
