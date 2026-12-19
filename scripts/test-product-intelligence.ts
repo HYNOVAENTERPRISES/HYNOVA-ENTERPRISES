@@ -20,7 +20,9 @@ assert.match(migration, /mapping_status TEXT NOT NULL DEFAULT 'CANDIDATE'/);
 assert.match(migration, /'HYN-SKU-0005','Hikvision','DS-7104NI-Q1\\/4P\\/M'/);
 assert.match(migration, /'mkt_ds7104_novatech_20261219'[\\s\\S]*?'RESEARCH_ESTIMATE'/);
 assert.doesNotMatch(migration, /INSERT INTO hynova_supplier_product_cost_history/i, 'Public listing research must not be written as approved cost');
-assert.match(migration, /'DRAFT','\\[.*Confirm HYN-SKU-0005 maps to the exact model variant/s);
+assert.match(migration, /'bom_draft_4ch_ip_cctv_v1'[\\s\\S]*?'DRAFT'/);
+assert.match(migration, /SOURCE_CLAIM/);
+assert.match(migration, /unresolved_items_json/);
 
 const api = readFileSync(new URL('../functions/api/[[path]].ts', import.meta.url), 'utf8');
 for (const route of [
@@ -35,10 +37,11 @@ assert.match(api, /Google Search grounding/);
 assert.match(api, /AI_GROUNDED_UNREVIEWED/);
 assert.match(api, /RESEARCH_ESTIMATE/);
 assert.match(api, /supplierQuote:false,approvedAcquisitionCost:false/);
-assert.match(api, /Customer answers are limited to technically reviewed\/approved facts/);
-assert.match(api, /Management-only market estimates/);
-assert.match(api, /supplier-cost records are never passed into the AI context/i);
-assert.match(api, /Only HYNOVA management and technical operations/);
-assert.match(api, /All required BOM dependencies must be mapped/);
-assert.match(api, /unresolved_items_json/);
-console.log('Product intelligence provenance, draft BOM, market-price separation, and route contracts passed.');
+assert.match(api, /factStatus=agentType==='customer'\?'IN \\(\\'TECHNICALLY_REVIEWED\\',\\'HYNOVA_APPROVED\\'\\)'/);
+assert.match(api, /MANAGEMENT-ONLY MARKET ESTIMATES \\(NOT QUOTES\\/COSTS\\)/);
+assert.match(api, /Resolve every required dependency and technical uncertainty before approving this BOM/);
+assert.match(api, /Verify the catalogue SKU to manufacturer model mapping before BOM approval/);
+assert.match(api, /INSERT INTO hynova_product_intelligence_events/);
+assert.doesNotMatch(api.slice(api.indexOf("let intelligenceContext="), api.indexOf("const baseInstruction=")), /hynova_supplier_product_cost_history/,
+  'Supplier cost records must not be passed into AI context');
+console.log('Product intelligence provenance, citation review, customer fact gating, market-price separation, BOM gates and audit contracts passed.');
