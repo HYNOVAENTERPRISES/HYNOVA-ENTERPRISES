@@ -10,12 +10,12 @@ This report distinguishes automated checks from live application acceptance. Pas
 
 | Area | Result | Evidence / limitation |
 |---|---|---|
-| Type checks | PASS | GitHub Actions workflow; latest run before test assertion fix passed. Awaiting rerun for current head. |
-| Pages build | PASS | GitHub Actions workflow; latest run before test assertion fix passed. Awaiting rerun for current head. |
+| Type checks | PASS | GitHub Actions run 370 for current head passed. |
+| Pages build | PASS | GitHub Actions run 370 for current head passed. |
 | Existing enquiry and notification flow | NOT PERFORMED | No live enquiry was submitted because it creates customer data and sends notifications. PR #10 path was not intentionally changed. |
 | Enquiry administration/status notifications | NOT PERFORMED | Requires authenticated Preview browser role and controlled test record. |
 | Technician application submission/admin | NOT PERFORMED | No test application submitted; no authorized test identities supplied. |
-| Authentication/logout and role permissions | PARTIAL | Existing auth path retained; automated financial-role response tests passed for Finance, Dispatch, Technician and cross-organization OWNER cases. Live session-backed Preview role requests were NOT PERFORMED. |
+| Authentication/logout and role permissions | PARTIAL | Existing auth path retained; automated financial-role response tests passed for Finance, Dispatch, Technician and cross-organization OWNER cases. Live unauthenticated Preview workflow request correctly returned `Authentication required.` Logout and session-backed role requests were NOT PERFORMED. |
 | Tenant isolation | PARTIAL | Automated organization predicate and 403/redaction checks passed. Authenticated cross-tenant D1-backed API attempts were NOT PERFORMED. |
 | Supplier discovery/approval | CONTRACT CHECKS ONLY | Candidate discovery and manager approval routes/schema asserted by CI. No supplier records were created or approved. |
 | Supplier costs | NOT PERFORMED | No unverified quotations or costs imported. Quote/invoice evidence routes are present; no authorized evidence exists. |
@@ -45,9 +45,9 @@ This report distinguishes automated checks from live application acceptance. Pas
 | Migration | Intended Preview effect | Result |
 |---|---|---|
 | 0017 | Canonical catalogue identity and financial access foundation (stage 1) | APPLIED TWICE previously; both executions succeeded with zero rows written. No legacy product rows were present. |
-| 0018 | Supplier discovery and approval records | PENDING CI and Preview application. |
-| 0019 | Published HYNOVA products and package catalogue | PENDING CI and Preview application. |
-| 0020 | Site survey records and package-to-workflow link | PENDING CI and Preview application. |
+| 0018 | Supplier discovery and approval records | APPLIED to Preview; candidate and event tables verified, both at 0 rows. |
+| 0019 | Published HYNOVA products and package catalogue | APPLIED to Preview; 38 products and 67 packages verified. |
+| 0020 | Site survey records and package-to-workflow link | APPLIED to Preview; survey/event tables verified at 0 rows and `project_workflows.selected_package_code` exists. |
 
 No Production migration has been or will be run for this PR.
 
@@ -58,8 +58,10 @@ No Production migration has been or will be run for this PR.
 3. No confirmed supplier quotations, invoice-verified costs, availability, warranty, or supplier relationships have been provided.
 4. End-to-end authenticated Preview acceptance needs designated test identities/roles and a synthetic-data isolation plan. Live public enquiry/application notification checks also need a controlled mailbox and agreed test record.
 5. Test rollback behavior and concurrency/race conditions remain unverified.
-6. Preview migration application and latest branch Preview deployment URL/status remain pending until current-head CI completes.
+6. No live business flow or authenticated management role was exercised. Preview D1 migrations 0018–0020 are applied and schema/seed counts verified; test records remain to be created in an approved controlled test plan.
 
 ## Environment boundary
+
+Current Preview deployment: [8cbd9193](https://8cbd9193.hynova-enterprises.pages.dev), current branch head `95fcd81b09290af5dc53af479a6b1cbe6a43c0e9`, stage status `success`. Live read-only checks: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned HTTP response body `Authentication required.`
 
 No Production deployment, Production D1 migration/write, secret change, DNS change, or custom-domain change was performed. Production remains untouched.
