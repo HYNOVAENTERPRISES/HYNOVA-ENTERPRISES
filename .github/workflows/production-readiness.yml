@@ -35,6 +35,8 @@ jobs:
         run: npm run test:financial-access
       - name: HYNOVA procurement lifecycle and source provenance tests
         run: npx tsx scripts/test-procurement-schema.ts
+      - name: HYNOVA product intelligence provenance and access contracts
+        run: npx tsx scripts/test-product-intelligence.ts
       - name: HYNOVA project workflow lifecycle tests
         run: npm run test:project-workflow
       - name: HYNOVA quotation commercial control tests
