@@ -2359,29 +2359,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!['customer', 'technician', 'supplier', 'admin'].includes(agentType)) {
       return json({ success: false, error: 'Unsupported AI agent role.' }, 400);
     }
+    let aiAuth:AuthContext|null=null;
     if (agentType !== 'customer') {
       const auth = await requireAuth(request, env);
       if (isResponse(auth)) return auth;
+      aiAuth = auth;
       const allowedRoles: Record<string, string[]> = {
         technician: ['TECHNICIAN', 'DISPATCH', 'OPERATIONS', 'ADMIN', 'EXECUTIVE'],
         supplier: ['SUPPLIER', 'OPERATIONS', 'ADMIN', 'EXECUTIVE'],
         admin: ['OWNER', 'ADMIN', 'EXECUTIVE']
       };
       if (!auth.role || !allowedRoles[agentType].includes(auth.role)) {
-        return json({ success: false, error: 'Your organization role is not authorized to use this AI agent.' }, 403);
-      }
-    }
-    if (!env.GEMINI_API_KEY) return json({ success: false, error: 'Gemini service is not configured.' }, 503);
-    let aiAuth:AuthContext|null=null;
-    if (agentType !== 'customer') {
-      aiAuth = await requireAuth(request, env);
-      if (isResponse(aiAuth)) return aiAuth;
-      const allowedRoles: Record<string, string[]> = {
-        technician: ['TECHNICIAN', 'DISPATCH', 'OPERATIONS', 'ADMIN', 'EXECUTIVE'],
-        supplier: ['SUPPLIER', 'OPERATIONS', 'ADMIN', 'EXECUTIVE'],
-        admin: ['OWNER', 'ADMIN', 'EXECUTIVE']
-      };
-      if (!aiAuth.role || !allowedRoles[agentType].includes(aiAuth.role)) {
         return json({ success: false, error: 'Your organization role is not authorized to use this AI agent.' }, 403);
       }
     }
