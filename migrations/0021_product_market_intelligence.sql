@@ -149,6 +149,19 @@ CREATE TABLE IF NOT EXISTS hynova_bom_template_lines (
     REFERENCES hynova_intelligence_sources(organization_id, source_id)
 );
 
+CREATE TABLE IF NOT EXISTS hynova_product_intelligence_events (
+  event_id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('SOURCE','FACT','MARKET_OBSERVATION','COMPATIBILITY_RULE','BOM_TEMPLATE','RESEARCH_SESSION')),
+  entity_ref TEXT NOT NULL,
+  action TEXT NOT NULL,
+  actor_user_id TEXT REFERENCES users(user_id),
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hynova_intelligence_events
+  ON hynova_product_intelligence_events(organization_id, entity_type, entity_ref, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS hynova_product_research_sessions (
   session_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL REFERENCES tenants(tenant_id),
