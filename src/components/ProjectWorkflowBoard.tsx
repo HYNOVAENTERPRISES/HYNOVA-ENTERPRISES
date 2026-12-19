@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ProcurementPanel } from './ProcurementPanel';
+import { ProductIntelligencePanel } from './ProductIntelligencePanel';
 import { LeadSiteSurveyPanel } from './LeadSiteSurveyPanel';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 import { ProductCostDatabaseService } from '../data/productCostDatabase';
@@ -170,6 +171,7 @@ export const ProjectWorkflowBoard:React.FC=()=>{
   <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-extrabold">HYNOVA Project Workflow</h2><p className="mt-1 max-w-3xl text-sm text-[#5C4D50]">Move a real D1 enquiry through a staff-approved quote, customer acceptance, technician assignment, work evidence, customer sign-off and an internal payout calculation. No live payment is initiated here.</p></div><button onClick={()=>void load()} className="rounded-xl border px-4 py-2 text-sm font-bold">Refresh</button></header>
   {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
   {message&&<p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
+  <ProductIntelligencePanel />
   <section className="rounded-2xl border bg-white p-5 space-y-3"><h3 className="font-extrabold">Prepare a quotation from an enquiry</h3>
    {canViewCommercials&&<button disabled={!!busy} onClick={()=>void syncProductCatalog()} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50">{busy==='catalog-sync'?'Syncing catalogue…':'Sync product identities to canonical catalogue'}</button>}
    {leads.length===0?<p className="text-sm text-[#5C4D50]">No D1 enquiries are available. Submit a test enquiry through the public guided journey first.</p>:<>
