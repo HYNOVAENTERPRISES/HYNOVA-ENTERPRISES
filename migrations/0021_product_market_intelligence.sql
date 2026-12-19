@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS hynova_product_facts (
   unit TEXT,
   source_id TEXT NOT NULL,
   verification_status TEXT NOT NULL DEFAULT 'SOURCE_CLAIM'
-    CHECK (verification_status IN ('SOURCE_CLAIM','TECHNICALLY_REVIEWED','HYNOVA_APPROVED')),
+    CHECK (verification_status IN ('SOURCE_CLAIM','TECHNICALLY_REVIEWED','HYNOVA_APPROVED','REJECTED')),
   notes TEXT,
   reviewed_by TEXT REFERENCES users(user_id),
   reviewed_at TEXT,
