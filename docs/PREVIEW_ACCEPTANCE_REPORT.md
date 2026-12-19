@@ -34,7 +34,7 @@ This report distinguishes automated checks from live application acceptance. Pas
 
 - 38 product catalogue records and 67 package rows are seeded from the supplied HYNOVA OPS workbook and Security and Power Packages PDF, preserving them as HYNOVA-published prices.
 - Published selling prices are never written as supplier acquisition costs.
-- Supplier discovery is separate from approval. No supplier was invented, approved, or linked to a cost.
+- Supplier discovery is separate from approval. No supplier was invented, approved, or linked to a cost. Preview `hynova_supplier_product_cost_history` contains 0 rows.
 - No synthetic customer, supplier, quotation, procurement, inventory, or payment records were created.
 - The PDF/workbook conflict for GBP setup pricing is preserved and the API blocks quoting that package until management resolves it.
 - Deposits do not authorize purchases. Procurement approval, PO approval, and payment verification remain separate.
@@ -62,6 +62,6 @@ No Production migration has been or will be run for this PR.
 
 ## Environment boundary
 
-Current Preview deployment: [8cbd9193](https://8cbd9193.hynova-enterprises.pages.dev), current branch head `95fcd81b09290af5dc53af479a6b1cbe6a43c0e9`, stage status `success`. Live read-only checks: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned HTTP response body `Authentication required.`
+Current Preview deployment: [a3698dea](https://a3698dea.hynova-enterprises.pages.dev), built from branch commit `b6abad9b3d6b22cb4c2522addd061ce878750cb3`, stage status `success`. The current PR head afterward contains only the PR/report summary metadata change, not application code. Live read-only checks on this deployment: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned `Authentication required.` Live read-only checks: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned HTTP response body `Authentication required.`
 
 No Production deployment, Production D1 migration/write, secret change, DNS change, or custom-domain change was performed. Production remains untouched.
