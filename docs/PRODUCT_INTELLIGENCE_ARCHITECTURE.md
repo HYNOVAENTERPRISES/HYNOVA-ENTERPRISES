@@ -2,6 +2,14 @@
 
 Status: Preview implementation milestone; PR #13 remains Draft and unmerged. This document records what exists, what was added, the research snapshot, and what remains unverified.
 
+## Current Preview verification — 2026-12-19
+
+PR head `e47a461a5377805029adeda97af56d4415cef3c6` passed GitHub Actions (type checks and all readiness/regression suites) and its Cloudflare Pages Preview build succeeded at [e368b2a8](https://e368b2a8.hynova-enterprises.pages.dev). Branch alias: [codex-approved-procurement-l](https://codex-approved-procurement-l.hynova-enterprises.pages.dev). No authenticated product-intelligence browser/API test was performed because the only identity supplied was the Owner account and the browser automation did not have an active Preview session for it.
+
+Migration 0021 was applied to Preview D1 only. Read-back verified 9 evidence sources, 1 candidate product/model mapping, 6 source facts, 7 dated research estimates, 1 source-backed capacity rule, 1 draft BOM with 5 lines, 11 discovered supplier candidates, 0 supplier-cost rows, 0 generated research sessions and 0 intelligence audit events. The D1 had no `d1_migrations` table; the SQL was applied through the D1 query endpoint, so the Wrangler migration ledger does not record 0021. No Production database was contacted.
+
+The deployed code's latest CI run found and fixed two blockers before passing: malformed line breaks in the intelligence routes and a duplicate nullable-auth check in AI context integration. It also fixes fact review audit writes to use the new intelligence ledger (the commercial catalog audit table does not accept a `PRODUCT_FACT` entity) and adds audit events for compatibility review and BOM approval. Live tests of those authenticated mutations remain NOT PERFORMED.
+
 ## Repository and branch relationship
 
 PR #13's base `feature/project-procurement-lifecycle` is 23 commits ahead of and 0 commits behind `feature/customer-journey-rebuild`; their merge base is `c59caa3ae67b3f7b2528e764e45a14a825a74996`. The PR branch is 59 commits ahead of and 0 behind that same customer-journey branch. The intended customer-journey history is therefore an ancestor of the procurement branch and is not excluded. The diff from the customer-journey branch adds quotation/procurement foundations, not a replacement customer journey.
