@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS hynova_intelligence_sources (
   content_hash TEXT,
   notes TEXT,
   captured_by TEXT REFERENCES users(user_id),
+  reviewed_by TEXT REFERENCES users(user_id),
+  reviewed_at TEXT,
+  review_notes TEXT,
   UNIQUE (organization_id, source_id),
   UNIQUE (organization_id, source_url)
 );
@@ -158,6 +161,9 @@ CREATE TABLE IF NOT EXISTS hynova_product_research_sessions (
   citations_json TEXT NOT NULL DEFAULT '[]',
   research_status TEXT NOT NULL DEFAULT 'UNREVIEWED'
     CHECK (research_status IN ('UNREVIEWED','REVIEWED','REJECTED')),
+  reviewed_by TEXT REFERENCES users(user_id),
+  reviewed_at TEXT,
+  review_notes TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_hynova_research_sessions
