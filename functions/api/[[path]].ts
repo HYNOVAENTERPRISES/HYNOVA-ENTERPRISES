@@ -1163,7 +1163,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const now=new Date().toISOString();
     await env.DB.batch([
       env.DB.prepare('UPDATE hynova_product_facts SET verification_status=?,reviewed_by=?,reviewed_at=?,notes=? WHERE organization_id=? AND fact_id=?').bind(decision,auth.user.user_id,now,notes,env.PLATFORM_ORGANIZATION_ID,id),
-      env.DB.prepare('INSERT INTO hynova_commercial_catalog_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?,\'PRODUCT_FACT\',?,?,?, ?,?)').bind('cat_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,decision,auth.user.user_id,JSON.stringify({decision,notes}),now)
+      env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'FACT',?,?,?, ?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,decision,auth.user.user_id,JSON.stringify({decision,notes}),now)
     ]);
     return json({success:true,factId:id,verificationStatus:decision});
   }
@@ -1176,7 +1176,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if(!rule)return json({success:false,error:'Compatibility rule was not found.'},404);
     if(decision==='HYNOVA_APPROVED'&&rule.evidence_status!=='TECHNICALLY_REVIEWED')return json({success:false,error:'A compatibility rule must receive technical review before HYNOVA approval.'},409);
     const now=new Date().toISOString();
-    await env.DB.prepare('UPDATE hynova_product_compatibility_rules SET evidence_status=?,reviewed_by=?,reviewed_at=?,notes=? WHERE organization_id=? AND rule_id=?').bind(decision,auth.user.user_id,now,notes,env.PLATFORM_ORGANIZATION_ID,id).run();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE hynova_product_compatibility_rules SET evidence_status=?,reviewed_by=?,reviewed_at=?,notes=? WHERE organization_id=? AND rule_id=?').bind(decision,auth.user.user_id,now,notes,env.PLATFORM_ORGANIZATION_ID,id),
+      env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'COMPATIBILITY_RULE',?,?,?, ?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,decision,auth.user.user_id,JSON.stringify({notes}),now)
+    ]);
     return json({success:true,ruleId:id,evidenceStatus:decision});
   }
   if(method==='POST'&&intelligenceBomApproveMatch){
@@ -1197,7 +1200,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         if(!mapping)return json({success:false,error:'Verify the catalogue SKU to manufacturer model mapping before BOM approval.'},409);
       }
     }
-    await env.DB.prepare("UPDATE hynova_bom_templates SET status='APPROVED',reviewed_by=?,reviewed_at=? WHERE organization_id=? AND template_id=? AND status IN ('DRAFT','TECHNICAL_REVIEW')").bind(auth.user.user_id,new Date().toISOString(),orgId,id).run();
+    const approvedAt=new Date().toISOString();
+    const approved=await env.DB.prepare("UPDATE hynova_bom_templates SET status='APPROVED',reviewed_by=?,reviewed_at=? WHERE organization_id=? AND template_id=? AND status IN ('DRAFT','TECHNICAL_REVIEW')").bind(auth.user.user_id,approvedAt,orgId,id).run();
+    if(!approved.meta.changes)return json({success:false,error:'BOM template is not in an approvable state.'},409);
+    await env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'BOM_TEMPLATE',?,'APPROVED',?,?,?)").bind('intel_evt_'+randomHex(12),orgId,id,auth.user.user_id,JSON.stringify({unresolvedCount:0}),approvedAt).run();
     return json({success:true,templateId:id,status:'APPROVED'});
   }
 
