@@ -921,6 +921,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const intelligenceCatalogueMatch=path.match(/^\/api\/operations\/product-intelligence\/catalogue\/([^/]+)$/);
   const intelligenceBomMatch=path.match(/^\/api\/operations\/product-intelligence\/bom-templates\/([^/]+)$/);
   const intelligenceFactReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/facts\/([^/]+)\/review$/);
+  const intelligenceSourceReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/sources\/([^/]+)\/review$/);
+  const intelligenceBomValidateMatch=path.match(/^\/api\/operations\/product-intelligence\/bom-templates\/([^/]+)\/validate$/);
   const intelligenceRuleReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/compatibility-rules\/([^/]+)\/review$/);
   const intelligenceBomApproveMatch=path.match(/^\/api\/operations\/product-intelligence\/bom-templates\/([^/]+)\/approve$/);
 
@@ -987,6 +989,118 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     try{await env.DB.batch(statements);}catch{return json({success:false,error:'Research result could not be saved with its source evidence.'},500);}
     return json({success:true,sessionId,answer,citations,researchStatus:'UNREVIEWED',marketPriceStatus:'ESTIMATES_ONLY',supplierApproval:false,quotationChanged:false},201);
   }
+  if(method==='GET'&&path==='/api/operations/product-intelligence/sources'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','OPERATIONS','SALES','TECHNICIAN'],'Evidence sources are restricted to authorized HYNOVA staff.');if(denied)return denied;
+    const rows=await env.DB.prepare('SELECT source_id,source_url,title,publisher,source_type,verification_status,published_on,captured_at,notes FROM hynova_intelligence_sources WHERE organization_id=? ORDER BY captured_at DESC LIMIT 200').bind(env.PLATFORM_ORGANIZATION_ID).all<any>();
+    return json({success:true,sources:rows.results||[]});
+  }
+  if(method==='POST'&&path==='/api/operations/product-intelligence/facts'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','OPERATIONS'],'Product fact capture is restricted to HYNOVA management and technical operations.');if(denied)return denied;
+    const sku=typeof body.hynovaSku==='string'?body.hynovaSku.trim().toUpperCase():'',model=typeof body.manufacturerModel==='string'?body.manufacturerModel.trim().slice(0,160):'',key=typeof body.factKey==='string'?body.factKey.trim().slice(0,100):'',unit=typeof body.unit==='string'?body.unit.trim().slice(0,40):null,sourceId=typeof body.sourceId==='string'?body.sourceId.trim():'',notes=typeof body.notes==='string'?body.notes.trim().slice(0,1000):'';
+    if(!key||!sourceId||(!sku&&!model)||body.factValue===undefined||key.length<2)return json({success:false,error:'Provide a product/model identity, fact key/value and a recorded evidence source.'},400);
+    let value:string;try{value=JSON.stringify(body.factValue);if(value.length>4000)throw new Error();}catch{return json({success:false,error:'Fact value must be valid JSON under 4,000 characters.'},400);}
+    if(sku){const p=await env.DB.prepare('SELECT sku FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID,sku).first<any>();if(!p)return json({success:false,error:'HYNOVA SKU is not active in the canonical catalogue.'},404);}
+    const source=await env.DB.prepare('SELECT source_id FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,sourceId).first<any>();if(!source)return json({success:false,error:'Evidence source is not recorded for this organization.'},404);
+    const id='fact_'+randomHex(14),now=new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO hynova_product_facts (fact_id,organization_id,hynova_sku,manufacturer_model,fact_key,fact_value_json,unit,source_id,verification_status,notes,created_at) VALUES (?,?,?,?,?,?,?,?,'SOURCE_CLAIM',?,?)").bind(id,env.PLATFORM_ORGANIZATION_ID,sku||null,model||null,key,value,unit,sourceId,notes||'Source claim; technical approval is pending.',now),
+      env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'FACT',?,'CAPTURED_AS_SOURCE_CLAIM',?,?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,auth.user.user_id,JSON.stringify({hynovaSku:sku||null,manufacturerModel:model||null,sourceId}),now)
+    ]);
+    return json({success:true,factId:id,verificationStatus:'SOURCE_CLAIM',approvalRequired:true},201);
+  }
+  if(method==='POST'&&path==='/api/operations/product-intelligence/market-prices'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','FINANCE','OPERATIONS'],'Market research capture is restricted to HYNOVA management, Finance and Operations.');if(denied)return denied;
+    const sku=typeof body.hynovaSku==='string'?body.hynovaSku.trim().toUpperCase():'',identity=typeof body.externalProductIdentity==='string'?body.externalProductIdentity.trim().slice(0,200):'',candidateId=typeof body.supplierCandidateId==='string'?body.supplierCandidateId.trim():'',sourceId=typeof body.sourceId==='string'?body.sourceId.trim():'',price=Number(body.listedPriceKes),vat=typeof body.vatBasis==='string'?body.vatBasis:'UNKNOWN',observedOn=typeof body.observedOn==='string'?body.observedOn:'',date=Date.parse(observedOn+'T00:00:00Z');
+    if((!sku&&!identity)||!Number.isSafeInteger(price)||price<0||!sourceId||!/^\d{4}-\d{2}-\d{2}$/.test(observedOn)||!Number.isFinite(date)||date>Date.now()||!['EX_VAT','INCL_VAT','UNKNOWN'].includes(vat))return json({success:false,error:'Provide an exact product identity, non-negative integer KES listing price, dated source and explicit VAT basis.'},400);
+    if(sku){const p=await env.DB.prepare('SELECT sku FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID,sku).first<any>();if(!p)return json({success:false,error:'HYNOVA SKU is not active in the canonical catalogue.'},404);}
+    const source=await env.DB.prepare('SELECT source_id,verification_status FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,sourceId).first<any>();if(!source)return json({success:false,error:'Market evidence source is not recorded for this organization.'},404);
+    if(candidateId){const candidate=await env.DB.prepare("SELECT candidate_id FROM hynova_supplier_candidates WHERE organization_id=? AND candidate_id=? AND status='DISCOVERED'").bind(env.PLATFORM_ORGANIZATION_ID,candidateId).first<any>();if(!candidate)return json({success:false,error:'Link only to a discovered, unapproved candidate. Approved supplier cost evidence uses the separate verification process.'},409);}
+    const id='mkt_'+randomHex(14),now=new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO hynova_market_price_observations (observation_id,organization_id,hynova_sku,external_product_identity,supplier_candidate_id,listed_price_kes,vat_basis,availability_claim,terms_claim,observed_on,source_id,status,notes,recorded_by,recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'RESEARCH_ESTIMATE',?,?,?)").bind(id,env.PLATFORM_ORGANIZATION_ID,sku||null,identity,candidateId||null,price,vat,typeof body.availabilityClaim==='string'?body.availabilityClaim.slice(0,500):null,typeof body.termsClaim==='string'?body.termsClaim.slice(0,1000):null,observedOn,sourceId,typeof body.notes==='string'?body.notes.slice(0,1000):'Public listing only; not a supplier quote or approved acquisition cost.',auth.user.user_id,now),
+      env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'MARKET_OBSERVATION',?,'CAPTURED_AS_RESEARCH_ESTIMATE',?,?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,auth.user.user_id,JSON.stringify({hynovaSku:sku||null,listedPriceKes:price,currency:'KES',vatBasis:vat,observedOn,sourceId}),now)
+    ]);
+    return json({success:true,observationId:id,status:'RESEARCH_ESTIMATE',supplierQuote:false,approvedAcquisitionCost:false},201);
+  }
+  if(method==='POST'&&path==='/api/operations/product-intelligence/compatibility-rules'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','OPERATIONS'],'Technical rule capture is restricted to HYNOVA management and technical operations.');if(denied)return denied;
+    const code=typeof body.ruleCode==='string'?body.ruleCode.trim().slice(0,120):'',sku=typeof body.hynovaSku==='string'?body.hynovaSku.trim().toUpperCase():'',model=typeof body.manufacturerModel==='string'?body.manufacturerModel.trim().slice(0,160):'',kind=typeof body.ruleKind==='string'?body.ruleKind:'',sourceId=typeof body.sourceId==='string'?body.sourceId.trim():'';
+    if(!code||!sourceId||!['COMPATIBILITY','CAPACITY','DEPENDENCY','SAFETY'].includes(kind)||(!sku&&!model)||body.rule===undefined)return json({success:false,error:'Provide a rule code, product/model, supported rule type, evidence source and structured rule.'},400);
+    let ruleJson:string;try{ruleJson=JSON.stringify(body.rule);if(ruleJson.length>8000)throw new Error();}catch{return json({success:false,error:'Rule must be valid JSON under 8,000 characters.'},400);}
+    if(sku){const p=await env.DB.prepare('SELECT sku FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID,sku).first<any>();if(!p)return json({success:false,error:'HYNOVA SKU is not active.'},404);}
+    const source=await env.DB.prepare('SELECT source_id FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,sourceId).first<any>();if(!source)return json({success:false,error:'Evidence source is not recorded for this organization.'},404);
+    const id='rule_'+randomHex(14),now=new Date().toISOString();
+    try{await env.DB.batch([
+      env.DB.prepare("INSERT INTO hynova_product_compatibility_rules (rule_id,organization_id,rule_code,hynova_sku,manufacturer_model,rule_kind,rule_json,source_id,evidence_status,notes,created_at) VALUES (?,?,?,?,?,?,?,?,'SOURCE_BACKED',?,?)").bind(id,env.PLATFORM_ORGANIZATION_ID,code,sku||null,model||null,kind,ruleJson,sourceId,typeof body.notes==='string'?body.notes.slice(0,1000):null,now),
+      env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'COMPATIBILITY_RULE',?,'CAPTURED_AS_SOURCE_BACKED',?,?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,auth.user.user_id,JSON.stringify({ruleCode:code,sourceId}),now)
+    ]);}catch{return json({success:false,error:'Technical rule could not be recorded; check for a duplicate rule code.'},409);}
+    return json({success:true,ruleId:id,evidenceStatus:'SOURCE_BACKED',approvalRequired:true},201);
+  }
+  if(method==='POST'&&path==='/api/operations/product-intelligence/bom-templates'){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','OPERATIONS'],'BOM drafting is restricted to HYNOVA management and technical operations.');if(denied)return denied;
+    const code=typeof body.templateCode==='string'?body.templateCode.trim().toUpperCase().slice(0,100):'',title=typeof body.title==='string'?body.title.trim().slice(0,200):'',lines=Array.isArray(body.lines)?body.lines:[],sourceId=typeof body.sourceId==='string'?body.sourceId.trim():'';
+    if(!code||!title||!lines.length||lines.length>100)return json({success:false,error:'Provide a template code, title and 1–100 explicit catalogue items or unresolved dependencies.'},400);
+    const unresolved=Array.isArray(body.unresolvedItems)?body.unresolvedItems.filter((x:any)=>typeof x==='string').map((x:string)=>x.slice(0,500)):[],assumptions=Array.isArray(body.assumptions)?body.assumptions.filter((x:any)=>typeof x==='string').map((x:string)=>x.slice(0,500)):[];
+    if(sourceId&&!await env.DB.prepare('SELECT source_id FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,sourceId).first<any>())return json({success:false,error:'BOM source is not recorded for this organization.'},404);
+    const normalized:any[]=[];
+    for(const item of lines){
+      const type=item?.itemType,sku=typeof item?.hynovaSku==='string'?item.hynovaSku.trim().toUpperCase():'',description=typeof item?.componentDescription==='string'?item.componentDescription.trim().slice(0,300):'',qty=item?.quantity===null||item?.quantity===undefined?null:Number(item.quantity),qtyRule=typeof item?.quantityRule==='string'?item.quantityRule.trim().slice(0,500):'',required=item?.isRequired===false?0:1,reason=typeof item?.unresolvedReason==='string'?item.unresolvedReason.trim().slice(0,500):'',lineSource=typeof item?.sourceId==='string'?item.sourceId.trim():sourceId;
+      if(!['CATALOGUE_SKU','UNMAPPED_DEPENDENCY'].includes(type)||!description||!lineSource&&type==='CATALOGUE_SKU'||(qty!==null&&(!Number.isFinite(qty)||qty<=0))||(!qtyRule&&qty===null&&required))return json({success:false,error:'Every BOM line needs a type, description and quantity/rule, or an explicit unresolved dependency.'},400);
+      if(type==='CATALOGUE_SKU'){
+        if(!sku)return json({success:false,error:'Catalogue BOM lines require a HYNOVA SKU.'},400);
+        const active=await env.DB.prepare('SELECT sku FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID,sku).first<any>();
+        if(!active)return json({success:false,error:'BOM line references an inactive or unknown HYNOVA SKU.'},404);
+      }else if(sku||(!reason&&required))return json({success:false,error:'Unmapped dependencies must not pretend to be catalogue SKUs and must explain what remains unresolved.'},400);
+      if(lineSource&&!await env.DB.prepare('SELECT source_id FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,lineSource).first<any>())return json({success:false,error:'A BOM line source was not recorded for this organization.'},404);
+      normalized.push({type,sku:sku||null,description,qty,qtyRule:qtyRule||null,required,reason:reason||null,sourceId:lineSource||null,lineCode:typeof item?.lineCode==='string'?item.lineCode.trim().toUpperCase().slice(0,100):'LINE_'+normalized.length});
+    }
+    const existing=await env.DB.prepare('SELECT COALESCE(MAX(version),0) AS version FROM hynova_bom_templates WHERE organization_id=? AND template_code=?').bind(env.PLATFORM_ORGANIZATION_ID,code).first<any>(),version=Number(existing?.version||0)+1,id='bom_'+randomHex(14),now=new Date().toISOString();
+    const statements:any[]=[env.DB.prepare("INSERT INTO hynova_bom_templates (template_id,organization_id,template_code,version,title,status,assumptions_json,unresolved_items_json,source_id,created_by,created_at) VALUES (?,?,?,?,?,'DRAFT',?,?,?,?,?)").bind(id,env.PLATFORM_ORGANIZATION_ID,code,version,title,JSON.stringify(assumptions),JSON.stringify(unresolved),sourceId||null,auth.user.user_id,now)];
+    for(const line of normalized)statements.push(env.DB.prepare('INSERT INTO hynova_bom_template_lines (line_id,organization_id,template_id,line_code,item_type,hynova_sku,component_description,quantity,quantity_rule,is_required,unresolved_reason,source_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind('bomline_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,line.lineCode,line.type,line.sku,line.description,line.qty,line.qtyRule,line.required,line.reason,line.sourceId,now));
+    statements.push(env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'BOM_TEMPLATE',?,'CREATED_DRAFT',?,?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,auth.user.user_id,JSON.stringify({templateCode:code,version,lineCount:normalized.length,unresolvedCount:unresolved.length}),now));
+    try{await env.DB.batch(statements);}catch{return json({success:false,error:'BOM draft could not be saved. Check for a duplicate line code or template code.'},409);}
+    return json({success:true,templateId:id,templateCode:code,version,status:'DRAFT',approvalRequired:true},201);
+  }
+  if(method==='POST'&&intelligenceSourceReviewMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE'],'Source review is restricted to HYNOVA management.');if(denied)return denied;
+    const id=decodeURIComponent(intelligenceSourceReviewMatch[1]),notes=typeof body.notes==='string'?body.notes.trim().slice(0,1000):'';
+    if(notes.length<8)return json({success:false,error:'Add review notes describing which source claims were checked.'},400);
+    const source=await env.DB.prepare('SELECT source_id,verification_status FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,id).first<any>();
+    if(!source)return json({success:false,error:'Evidence source was not found.'},404);
+    if(source.verification_status==='HUMAN_REVIEWED')return json({success:false,error:'This source has already been reviewed.'},409);
+    const now=new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE hynova_intelligence_sources SET verification_status='HUMAN_REVIEWED',reviewed_by=?,reviewed_at=?,review_notes=? WHERE organization_id=? AND source_id=?").bind(auth.user.user_id,now,notes,env.PLATFORM_ORGANIZATION_ID,id),
+      env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'SOURCE',?,'HUMAN_REVIEWED',?,?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,auth.user.user_id,JSON.stringify({notes}),now)
+    ]);
+    return json({success:true,sourceId:id,verificationStatus:'HUMAN_REVIEWED'});
+  }
+  if(method==='POST'&&intelligenceBomValidateMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','OPERATIONS','TECHNICIAN'],'BOM validation is restricted to authorized HYNOVA technical staff.');if(denied)return denied;
+    const id=decodeURIComponent(intelligenceBomValidateMatch[1]),orgId=env.PLATFORM_ORGANIZATION_ID,template=await env.DB.prepare('SELECT template_id,status,unresolved_items_json FROM hynova_bom_templates WHERE organization_id=? AND template_id=?').bind(orgId,id).first<any>();
+    if(!template)return json({success:false,error:'BOM template was not found.'},404);
+    const lines=await env.DB.prepare('SELECT bl.line_id,bl.line_code,bl.item_type,bl.hynova_sku,bl.quantity,bl.quantity_rule,bl.is_required,bl.unresolved_reason,p.category FROM hynova_bom_template_lines bl LEFT JOIN hynova_product_catalogue p ON p.organization_id=bl.organization_id AND p.sku=bl.hynova_sku AND p.is_active=1 WHERE bl.organization_id=? AND bl.template_id=? ORDER BY bl.line_code').bind(orgId,id).all<any>();
+    const issues:string[]=[],unresolved=JSON.parse(template.unresolved_items_json||'[]') as string[];
+    if(unresolved.length)issues.push(...unresolved.map((x:string)=>'Unresolved: '+x));
+    for(const line of lines.results||[]){
+      if(!line.is_required)continue;
+      if(line.item_type==='UNMAPPED_DEPENDENCY'){issues.push(line.line_code+': '+(line.unresolved_reason||'Required technical dependency has no selected product or quantity.'));continue;}
+      if(!line.hynova_sku||!line.category){issues.push(line.line_code+': active catalogue product is missing.');continue;}
+      if(line.quantity===null&&!line.quantity_rule)issues.push(line.line_code+': quantity or validated quantity rule is missing.');
+      const mapping=await env.DB.prepare("SELECT mapping_id FROM hynova_product_model_mappings WHERE organization_id=? AND hynova_sku=? AND mapping_status='TECHNICALLY_VERIFIED' LIMIT 1").bind(orgId,line.hynova_sku).first<any>();
+      if(!mapping)issues.push(line.line_code+': catalogue SKU to manufacturer model mapping is not technically verified.');
+    }
+    if(template.status==='APPROVED')return json({success:true,templateId:id,status:template.status,valid:issues.length===0,issues:[]});
+    return json({success:true,templateId:id,status:template.status,valid:issues.length===0,issues});
+  }
+
   if(method==='GET'&&intelligenceCatalogueMatch){
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
     const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE','OPERATIONS','SALES','TECHNICIAN','DISPATCH'],'Product intelligence is restricted to authorized organization staff.');if(denied)return denied;
