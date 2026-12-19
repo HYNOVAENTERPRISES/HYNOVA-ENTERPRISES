@@ -921,7 +921,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const intelligenceCatalogueMatch=path.match(/^\/api\/operations\/product-intelligence\/catalogue\/([^/]+)$/);
   const intelligenceBomMatch=path.match(/^\/api\/operations\/product-intelligence\/bom-templates\/([^/]+)$/);
   const intelligenceFactReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/facts\/([^/]+)\/review$/);
-  const intelligenceSourceReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/sources\/([^/]+)\/review$/);
+  const intelligenceSourceReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/sources\/([^/]+)\/review$/);\n  const intelligenceResearchReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/research\/([^/]+)\/review$/);
   const intelligenceBomValidateMatch=path.match(/^\/api\/operations\/product-intelligence\/bom-templates\/([^/]+)\/validate$/);
   const intelligenceRuleReviewMatch=path.match(/^\/api\/operations\/product-intelligence\/compatibility-rules\/([^/]+)\/review$/);
   const intelligenceBomApproveMatch=path.match(/^\/api\/operations\/product-intelligence\/bom-templates\/([^/]+)\/approve$/);
@@ -1016,7 +1016,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const sku=typeof body.hynovaSku==='string'?body.hynovaSku.trim().toUpperCase():'',identity=typeof body.externalProductIdentity==='string'?body.externalProductIdentity.trim().slice(0,200):'',candidateId=typeof body.supplierCandidateId==='string'?body.supplierCandidateId.trim():'',sourceId=typeof body.sourceId==='string'?body.sourceId.trim():'',price=Number(body.listedPriceKes),vat=typeof body.vatBasis==='string'?body.vatBasis:'UNKNOWN',observedOn=typeof body.observedOn==='string'?body.observedOn:'',date=Date.parse(observedOn+'T00:00:00Z');
     if((!sku&&!identity)||!Number.isSafeInteger(price)||price<0||!sourceId||!/^\d{4}-\d{2}-\d{2}$/.test(observedOn)||!Number.isFinite(date)||date>Date.now()||!['EX_VAT','INCL_VAT','UNKNOWN'].includes(vat))return json({success:false,error:'Provide an exact product identity, non-negative integer KES listing price, dated source and explicit VAT basis.'},400);
     if(sku){const p=await env.DB.prepare('SELECT sku FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID,sku).first<any>();if(!p)return json({success:false,error:'HYNOVA SKU is not active in the canonical catalogue.'},404);}
-    const source=await env.DB.prepare('SELECT source_id,verification_status FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,sourceId).first<any>();if(!source)return json({success:false,error:'Market evidence source is not recorded for this organization.'},404);
+    const source=await env.DB.prepare('SELECT source_id,verification_status FROM hynova_intelligence_sources WHERE organization_id=? AND source_id=?').bind(env.PLATFORM_ORGANIZATION_ID,sourceId).first<any>();if(!source)return json({success:false,error:'Market evidence source is not recorded for this organization.'},404);\n    if(source.verification_status==='AI_GROUNDED_UNREVIEWED')return json({success:false,error:'Human-review the cited source before recording a market observation.'},409);
     if(candidateId){const candidate=await env.DB.prepare("SELECT candidate_id FROM hynova_supplier_candidates WHERE organization_id=? AND candidate_id=? AND status='DISCOVERED'").bind(env.PLATFORM_ORGANIZATION_ID,candidateId).first<any>();if(!candidate)return json({success:false,error:'Link only to a discovered, unapproved candidate. Approved supplier cost evidence uses the separate verification process.'},409);}
     const id='mkt_'+randomHex(14),now=new Date().toISOString();
     await env.DB.batch([
@@ -1065,6 +1065,21 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     statements.push(env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'BOM_TEMPLATE',?,'CREATED_DRAFT',?,?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,auth.user.user_id,JSON.stringify({templateCode:code,version,lineCount:normalized.length,unresolvedCount:unresolved.length}),now));
     try{await env.DB.batch(statements);}catch{return json({success:false,error:'BOM draft could not be saved. Check for a duplicate line code or template code.'},409);}
     return json({success:true,templateId:id,templateCode:code,version,status:'DRAFT',approvalRequired:true},201);
+  }
+  if(method==='POST'&&intelligenceResearchReviewMatch){
+    const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
+    const denied=platformOrganizationRoleResponse(auth,env.PLATFORM_ORGANIZATION_ID,['OWNER','ADMIN','EXECUTIVE'],'Research session review is restricted to HYNOVA management.');if(denied)return denied;
+    const id=decodeURIComponent(intelligenceResearchReviewMatch[1]),decision=typeof body.decision==='string'?body.decision:'',notes=typeof body.notes==='string'?body.notes.trim().slice(0,1000):'';
+    if(!['REVIEWED','REJECTED'].includes(decision)||notes.length<8)return json({success:false,error:'Record a review decision and evidence-based notes.'},400);
+    const session=await env.DB.prepare('SELECT session_id,research_status FROM hynova_product_research_sessions WHERE organization_id=? AND session_id=?').bind(env.PLATFORM_ORGANIZATION_ID,id).first<any>();
+    if(!session)return json({success:false,error:'Research session was not found.'},404);
+    if(session.research_status!=='UNREVIEWED')return json({success:false,error:'Research session has already been reviewed.'},409);
+    const now=new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE hynova_product_research_sessions SET research_status=?,reviewed_by=?,reviewed_at=?,review_notes=? WHERE organization_id=? AND session_id=? AND research_status=\'UNREVIEWED\'').bind(decision,auth.user.user_id,now,notes,env.PLATFORM_ORGANIZATION_ID,id),
+      env.DB.prepare("INSERT INTO hynova_product_intelligence_events (event_id,organization_id,entity_type,entity_ref,action,actor_user_id,details_json,created_at) VALUES (?,?, 'RESEARCH_SESSION',?,?,?, ?,?)").bind('intel_evt_'+randomHex(12),env.PLATFORM_ORGANIZATION_ID,id,decision,auth.user.user_id,JSON.stringify({notes}),now)
+    ]);
+    return json({success:true,sessionId:id,researchStatus:decision});
   }
   if(method==='POST'&&intelligenceSourceReviewMatch){
     const auth=await requireAuth(request,env);if(isResponse(auth))return auth;
@@ -2349,17 +2364,54 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }
     }
     if (!env.GEMINI_API_KEY) return json({ success: false, error: 'Gemini service is not configured.' }, 503);
-    const systemInstruction = agentType === 'customer'
+    let aiAuth:AuthContext|null=null;
+    if (agentType !== 'customer') {
+      aiAuth = await requireAuth(request, env);
+      if (isResponse(aiAuth)) return aiAuth;
+      const allowedRoles: Record<string, string[]> = {
+        technician: ['TECHNICIAN', 'DISPATCH', 'OPERATIONS', 'ADMIN', 'EXECUTIVE'],
+        supplier: ['SUPPLIER', 'OPERATIONS', 'ADMIN', 'EXECUTIVE'],
+        admin: ['OWNER', 'ADMIN', 'EXECUTIVE']
+      };
+      if (!aiAuth.role || !allowedRoles[agentType].includes(aiAuth.role)) {
+        return json({ success: false, error: 'Your organization role is not authorized to use this AI agent.' }, 403);
+      }
+    }
+    if (!env.GEMINI_API_KEY) return json({ success: false, error: 'Gemini service is not configured.' }, 503);
+    let intelligenceContext='';
+    const skuMatch=userQuery.match(/\bHYN-SKU-\d{4}\b/i);
+    const sku=skuMatch?.[0]?.toUpperCase()||'';
+    const canUsePlatformContext=agentType==='customer'||Boolean(aiAuth&&aiAuth.tenantId===env.PLATFORM_ORGANIZATION_ID);
+    if(sku&&canUsePlatformContext){
+      try{
+        const product=await env.DB.prepare('SELECT sku,product_name,category,description,published_price_ex_vat_kes,published_vat_kes,published_price_incl_vat_kes,published_price_source FROM hynova_product_catalogue WHERE organization_id=? AND sku=? AND is_active=1').bind(env.PLATFORM_ORGANIZATION_ID,sku).first<any>();
+        if(product){
+          const factStatus=agentType==='customer'?'IN (\'TECHNICALLY_REVIEWED\',\'HYNOVA_APPROVED\')':"IN ('SOURCE_CLAIM','TECHNICALLY_REVIEWED','HYNOVA_APPROVED')";
+          const facts=await env.DB.prepare('SELECT f.manufacturer_model,f.fact_key,f.fact_value_json,f.unit,f.verification_status,s.title,s.source_url,s.captured_at FROM hynova_product_facts f JOIN hynova_intelligence_sources s ON s.organization_id=f.organization_id AND s.source_id=f.source_id WHERE f.organization_id=? AND f.hynova_sku=? AND f.verification_status '+factStatus+' ORDER BY f.created_at DESC LIMIT 30').bind(env.PLATFORM_ORGANIZATION_ID,sku).all<any>();
+          intelligenceContext='\n\nHYNOVA PRODUCT INTELLIGENCE FOR '+sku+': '+JSON.stringify({product,facts:facts.results||[]});
+          if(agentType==='admin'&&aiAuth?.tenantId===env.PLATFORM_ORGANIZATION_ID){
+            const research=await env.DB.prepare("SELECT answer_text,citations_json,created_at FROM hynova_product_research_sessions WHERE organization_id=? AND hynova_sku=? AND research_status='REVIEWED' ORDER BY created_at DESC LIMIT 3").bind(env.PLATFORM_ORGANIZATION_ID,sku).all<any>();
+            const prices=await env.DB.prepare("SELECT m.listed_price_kes,m.vat_basis,m.observed_on,m.status,m.availability_claim,s.title AS source_title,s.source_url FROM hynova_market_price_observations m JOIN hynova_intelligence_sources s ON s.organization_id=m.organization_id AND s.source_id=m.source_id WHERE m.organization_id=? AND m.hynova_sku=? AND m.status='RESEARCH_ESTIMATE' ORDER BY m.observed_on DESC LIMIT 20").bind(env.PLATFORM_ORGANIZATION_ID,sku).all<any>();
+            intelligenceContext+='\nMANAGEMENT-ONLY REVIEWED RESEARCH: '+JSON.stringify(research.results||[])+'\nMANAGEMENT-ONLY MARKET ESTIMATES (NOT QUOTES/COSTS): '+JSON.stringify(prices.results||[]);
+          }
+        }
+      }catch{
+        // Preserve the existing AI conversation if the additive intelligence schema is not installed.
+      }
+    }
+    const baseInstruction=agentType==='customer'
       ? 'You are HYNOVA Customer AI Advisor. Give practical, safe, Kenya-focused guidance on solar, security, networking, and automation. Keep recommendations within the customer budget and never invent technicians or claim that a booking or payment was completed.'
       : `You are HYNOVA ${agentType} operations assistant. Provide accurate, safety-conscious guidance. Do not claim access to private customer records or perform operational actions.`;
+    const systemInstruction=baseInstruction+' Use the supplied product facts only at their stated verification level; identify the source and date when relying on them. Distinguish HYNOVA published selling prices from public market estimates, supplier-confirmed prices and invoice-verified acquisition costs. Never call a listing a quote, confirm stock, warranty, delivery or supplier relationship without verified evidence. Identify missing BOM and compatibility information. Do not approve purchases, suppliers, payments, quotations or reconciliations, and do not alter an accepted quotation.';
+    const model=env.GEMINI_MODEL||'gemini-2.5-flash';
     const apiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL || 'gemini-2.5-flash')}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: 'user', parts: [{ text: userQuery.slice(0, 12000) }] }],
+          contents: [{ role: 'user', parts: [{ text: userQuery.slice(0, 12000)+intelligenceContext }] }],
           generationConfig: { maxOutputTokens: 1200, temperature: 0.4 }
         })
       }
