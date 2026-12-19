@@ -62,6 +62,6 @@ No Production migration has been or will be run for this PR.
 
 ## Environment boundary
 
-Current Preview deployment: [a3698dea](https://a3698dea.hynova-enterprises.pages.dev), built from branch commit `b6abad9b3d6b22cb4c2522addd061ce878750cb3`, stage status `success`. The current PR head afterward contains only the PR/report summary metadata change, not application code. Live read-only checks on this deployment: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned `Authentication required.` Live read-only checks: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned HTTP response body `Authentication required.`
+Preview deployment after the latest application-code changes: [a3698dea](https://a3698dea.hynova-enterprises.pages.dev), built from commit `b6abad9b3d6b22cb4c2522addd061ce878750cb3`, status `success`. Later report-only commits were also deployed successfully; the latest observed build was `33ddd6b7` from `13a637766b396936092efe1d51e74a16c17f9cd0`. Read-only smoke checks on `33ddd6b7`: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned `Authentication required.` Live read-only checks: `/api/health` returned `success:true`; unauthenticated `/api/operations/project-workflows` returned HTTP response body `Authentication required.`
 
 No Production deployment, Production D1 migration/write, secret change, DNS change, or custom-domain change was performed. Production remains untouched.
