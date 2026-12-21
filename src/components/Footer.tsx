@@ -49,7 +49,7 @@ export const Footer: React.FC<FooterProps> = ({
               <div className="flex items-center gap-2">
                 <Phone className="w-3.5 h-3.5 text-[#BB0D15] shrink-0" />
                 <a href="tel:+254727547310" className="hover:text-[#BB0D15] transition-colors font-bold">
-                  +254 727 547 310 / 0727 547 310
+                  0727 547 310
                 </a>
               </div>
               <div className="flex items-center gap-2">
