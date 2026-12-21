@@ -6,6 +6,9 @@ const randomHex=(n=16)=>{const a=new Uint8Array(n);crypto.getRandomValues(a);ret
 const sha256=async(s:string)=>{const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(d),x=>x.toString(16).padStart(2,'0')).join('')};
 const services=['CCTV installation','Intruder alarm installation','Electric fencing','Razor wire installation','Automatic gate installation','Biometric access control','Video intercom installation','Solar and backup power systems','Structured network cabling','Google Business Profile setup','Website design and development'];
 const sendEmail=async(env:Env,to:string,subject:string,html:string)=>{const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[to],subject,html})});if(!r.ok)throw new Error('Resend returned '+r.status)};
+// Explicitly handle GET requests so a deployed route returns JSON 405 instead of an SPA HTML fallback.
+export const onRequestGet=async()=>json({success:false,error:'Method not allowed. Use POST to submit an enquiry.'},405);
+
 export const onRequestPost=async({request,env}:{request:Request;env:Env})=>{
  let b:Record<string,unknown>;try{const x:unknown=await request.json();if(!x||typeof x!=='object'||Array.isArray(x))return json({success:false,error:'Invalid request.'},400);b=x as Record<string,unknown>}catch{return json({success:false,error:'Invalid request.'},400)}
  const val=(k:string)=>typeof b[k]==='string'?(b[k] as string).trim():'';const name=val('name'),phone=val('phone'),email=val('email').toLowerCase(),service=val('service'),details=val('details'),county=val('county'),town=val('town'),consent=b.consent===true;
