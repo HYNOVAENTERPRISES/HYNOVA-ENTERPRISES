@@ -106,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1E1B1C] hover:text-[#128C7E] px-3.5 py-2.5 rounded-xl border border-[#EEECEC] hover:border-[#25D366]/40 hover:bg-[#25D366]/10 transition-all cursor-pointer"
               title="Click to chat or call 0727 547 310"
             >
-              <Phone className="w-3.5 h-3.5 text-[#C01E25]" />
+              <Phone className="w-3.5 h-3.5 text-[#BB0D15]" />
               <span className="font-extrabold">{directPhone}</span>
             </a>
 
@@ -114,7 +114,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               id="header-primary-ai-btn"
               onClick={() => onNavigate('ai-recommendation')}
-              className="bg-[#C01E25] hover:bg-[#a1181e] text-[#FFFFFF] font-extrabold text-xs sm:text-sm px-4.5 py-2.5 rounded-xl shadow-md shadow-[#C01E25]/25 flex items-center gap-1.5 transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+              className="bg-[#BB0D15] hover:bg-[#920A10] text-[#FFFFFF] font-extrabold text-xs sm:text-sm px-4.5 py-2.5 rounded-xl shadow-md shadow-[#BB0D15]/25 flex items-center gap-1.5 transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               <span>Get a Quote</span>
@@ -126,13 +126,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer border ${
                 isMenuOpen
-                  ? 'bg-[#C01E25] text-white border-[#C01E25] shadow-md shadow-[#C01E25]/20'
-                  : 'bg-[#EEECEC]/60 hover:bg-[#EEECEC] text-[#1E1B1C] hover:text-[#C01E25] border-[#EEECEC]'
+                  ? 'bg-[#BB0D15] text-white border-[#BB0D15] shadow-md shadow-[#BB0D15]/20'
+                  : 'bg-[#EEECEC]/60 hover:bg-[#EEECEC] text-[#1E1B1C] hover:text-[#BB0D15] border-[#EEECEC]'
               }`}
               aria-expanded={isMenuOpen}
               aria-label="Toggle navigation menu"
             >
-              {isMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4 text-[#C01E25]" />}
+              {isMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4 text-[#BB0D15]" />}
               <span>{isMenuOpen ? 'Close' : 'Menu'}</span>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isMenuOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -142,7 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex md:hidden items-center space-x-2">
             <a
               href={telHref}
-              className="p-2 rounded-xl text-[#C01E25] bg-[#F0C9CB]/30 border border-[#DB7D81]/30 flex items-center justify-center min-w-[40px] min-h-[40px]"
+              className="p-2 rounded-xl text-[#BB0D15] bg-[#F0C9CB]/30 border border-[#DB7D81]/30 flex items-center justify-center min-w-[40px] min-h-[40px]"
               title="Call 0727 547 310"
             >
               <Phone className="w-4 h-4" />
@@ -152,7 +152,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               id="mobile-menu-toggle"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className={`p-2 rounded-xl transition-colors cursor-pointer min-w-[44px] min-h-[44px] flex items-center justify-center ${
-                isMenuOpen ? 'bg-[#C01E25] text-white' : 'text-[#1E1B1C] hover:bg-[#EEECEC]'
+                isMenuOpen ? 'bg-[#BB0D15] text-white' : 'text-[#1E1B1C] hover:bg-[#EEECEC]'
               }`}
               aria-label="Toggle navigation menu"
             >
@@ -174,7 +174,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
                   HYNOVA Technology Fulfillment Network
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F0C9CB]/40 text-[#C01E25] border border-[#DB7D81]/40">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F0C9CB]/40 text-[#BB0D15] border border-[#DB7D81]/40">
                   All 47 Counties Supported
                 </span>
                 {isAuthenticated && (
@@ -188,9 +188,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="flex items-center gap-4">
                 <a
                   href={telHref}
-                  className="text-xs font-extrabold text-[#1E1B1C] hover:text-[#C01E25] flex items-center gap-1.5"
+                  className="text-xs font-extrabold text-[#1E1B1C] hover:text-[#BB0D15] flex items-center gap-1.5"
                 >
-                  <Phone className="w-3.5 h-3.5 text-[#C01E25]" />
+                  <Phone className="w-3.5 h-3.5 text-[#BB0D15]" />
                   <span>Direct: {directPhone}</span>
                 </a>
                 <a
@@ -218,14 +218,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* Column 1: Main Navigation (Clean & Uncrowded) */}
               <div className="col-span-7">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 mb-3 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-[#C01E25]" />
+                  <Layers className="w-3.5 h-3.5 text-[#BB0D15]" />
                   Main Navigation
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => handleNavigateAndClose('home')}
                     className={`text-left p-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                      currentView === 'home' ? 'bg-[#F0C9CB]/40 text-[#C01E25] border border-[#DB7D81]/40' : 'text-gray-800 hover:bg-gray-50 border border-gray-100'
+                      currentView === 'home' ? 'bg-[#F0C9CB]/40 text-[#BB0D15] border border-[#DB7D81]/40' : 'text-gray-800 hover:bg-gray-50 border border-gray-100'
                     }`}
                   >
                     <span>Home</span>
@@ -238,7 +238,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         setIsMenuOpen(false);
                       }}
                       className={`text-left p-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                        currentView === item.view ? 'bg-[#F0C9CB]/40 text-[#C01E25] border border-[#DB7D81]/40' : 'text-gray-800 hover:bg-gray-50 border border-gray-100'
+                        currentView === item.view ? 'bg-[#F0C9CB]/40 text-[#BB0D15] border border-[#DB7D81]/40' : 'text-gray-800 hover:bg-gray-50 border border-gray-100'
                       }`}
                     >
                       <span>{item.label}</span>
@@ -255,7 +255,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* Column 2: Quick Action & Sizing Card */}
               <div className="col-span-5 bg-gradient-to-br from-[#F0C9CB]/30 via-white to-gray-50 rounded-2xl p-5 border border-[#DB7D81]/40 flex flex-col justify-between">
                 <div>
-                  <div className="w-10 h-10 rounded-xl bg-[#C01E25] text-white flex items-center justify-center mb-3 shadow-md shadow-[#C01E25]/20">
+                  <div className="w-10 h-10 rounded-xl bg-[#BB0D15] text-white flex items-center justify-center mb-3 shadow-md shadow-[#BB0D15]/20">
                     <Sparkles className="w-5 h-5" />
                   </div>
                   <h4 className="text-sm font-extrabold text-gray-900">
@@ -269,7 +269,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <div className="space-y-2 mt-4 pt-4 border-t border-[#EEECEC]">
                   <button
                     onClick={() => handleNavigateAndClose('ai-recommendation')}
-                    className="w-full bg-[#C01E25] hover:bg-[#a1181e] text-white font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                    className="w-full bg-[#BB0D15] hover:bg-[#920A10] text-white font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                   >
                     <span>Start a quote request</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -287,10 +287,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Quick Helpline Header */}
             <div className="flex items-center justify-between p-3 rounded-2xl bg-[#EEECEC]/40 border border-[#EEECEC]">
               <div className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-[#C01E25]" />
+                <Phone className="w-4 h-4 text-[#BB0D15]" />
                 <div>
                   <span className="text-[10px] text-[#5C4D50] uppercase font-bold block">Direct Helpline</span>
-                  <a href={telHref} className="text-sm font-black text-[#1E1B1C] hover:text-[#C01E25]">
+                  <a href={telHref} className="text-sm font-black text-[#1E1B1C] hover:text-[#BB0D15]">
                     {directPhone}
                   </a>
                 </div>
@@ -310,7 +310,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Customer quotation request in mobile menu */}
             <button
               onClick={() => handleNavigateAndClose('ai-recommendation')}
-              className="w-full p-3.5 rounded-2xl bg-[#C01E25] text-white flex items-center justify-between text-left shadow-md shadow-[#C01E25]/20 cursor-pointer"
+              className="w-full p-3.5 rounded-2xl bg-[#BB0D15] text-white flex items-center justify-between text-left shadow-md shadow-[#BB0D15]/20 cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
@@ -330,7 +330,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => handleNavigateAndClose('home')}
                 className={`w-full text-left px-4 py-3 rounded-xl font-bold text-sm transition-all min-h-[44px] flex items-center justify-between ${
                   currentView === 'home'
-                    ? 'bg-[#F0C9CB]/40 text-[#C01E25]'
+                    ? 'bg-[#F0C9CB]/40 text-[#BB0D15]'
                     : 'text-[#1E1B1C] hover:bg-[#EEECEC]/70'
                 }`}
               >
@@ -348,7 +348,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }}
                     className={`w-full text-left px-4 py-3 rounded-xl font-bold text-sm transition-all min-h-[44px] flex items-center justify-between ${
                       isActive
-                        ? 'bg-[#F0C9CB]/40 text-[#C01E25]'
+                        ? 'bg-[#F0C9CB]/40 text-[#BB0D15]'
                         : 'text-[#1E1B1C] hover:bg-[#EEECEC]/70'
                     }`}
                   >
@@ -367,7 +367,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="space-y-2 pt-2 border-t border-[#EEECEC]">
               <button
                 onClick={() => handleNavigateAndClose('ai-recommendation')}
-                className="w-full bg-[#C01E25] hover:bg-[#a1181e] text-[#FFFFFF] font-extrabold text-sm py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-md shadow-[#C01E25]/25 cursor-pointer min-h-[48px]"
+                className="w-full bg-[#BB0D15] hover:bg-[#920A10] text-[#FFFFFF] font-extrabold text-sm py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-md shadow-[#BB0D15]/25 cursor-pointer min-h-[48px]"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Get a Quote</span>
