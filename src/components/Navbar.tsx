@@ -71,7 +71,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     { label: 'Solutions', view: 'solutions' },
     { label: 'How It Works', view: 'how-it-works' },
     { label: 'About', view: 'about' },
-    { label: 'Join HYNOVA', view: 'technician-apply' },
     { label: 'Get a Quote', view: 'ai-recommendation' },
   ];
 
@@ -110,27 +109,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Phone className="w-3.5 h-3.5 text-[#C01E25]" />
               <span className="font-extrabold">{directPhone}</span>
             </a>
-
-            {/* Customer Login / Google Workspace Status */}
-            {isAuthenticated ? (
-              <button
-                onClick={() => onNavigate(authenticatedView)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 rounded-xl hover:bg-emerald-100 transition-all cursor-pointer"
-                title="Open your HYNOVA account dashboard."
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                <span>My Account</span>
-              </button>
-            ) : (
-              <button
-                id="header-login-btn"
-                onClick={onOpenLoginModal}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1E1B1C] hover:text-[#C01E25] px-3.5 py-2.5 rounded-xl hover:bg-[#EEECEC]/60 transition-all cursor-pointer"
-              >
-                <User className="w-3.5 h-3.5 text-[#C01E25]" />
-                <span>Login</span>
-              </button>
-            )}
 
             {/* Primary Action CTA */}
             <button
@@ -281,10 +259,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Sparkles className="w-5 h-5" />
                   </div>
                   <h4 className="text-sm font-extrabold text-gray-900">
-                    Instant AI Sizing & Cost Assessment
+                    Request a reviewed quotation
                   </h4>
                   <p className="text-xs text-gray-600 mt-1 leading-relaxed">
-                    Answer 4 quick questions to receive preliminary Bill of Quantities, equipment sizing, and technician deployment estimates.
+                    Share your requirements and HYNOVA will review the scope before confirming pricing and next steps.
                   </p>
                 </div>
 
@@ -293,7 +271,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => handleNavigateAndClose('ai-recommendation')}
                     className="w-full bg-[#C01E25] hover:bg-[#a1181e] text-white font-bold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                   >
-                    <span>Launch AI Sizing</span>
+                    <span>Start a quote request</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
 
@@ -329,7 +307,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </a>
             </div>
 
-            {/* Quick AI Sizing Card in Mobile Menu */}
+            {/* Customer quotation request in mobile menu */}
             <button
               onClick={() => handleNavigateAndClose('ai-recommendation')}
               className="w-full p-3.5 rounded-2xl bg-[#C01E25] text-white flex items-center justify-between text-left shadow-md shadow-[#C01E25]/20 cursor-pointer"
@@ -339,8 +317,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <Sparkles className="w-5 h-5 text-white" />
                 </div>
                 <div>
-                  <span className="text-xs font-black uppercase tracking-wider block">Instant Sizing & Cost Assessment</span>
-                  <span className="text-[11px] text-white/80 font-medium">Instant Preliminary BOM • 4 Quick Questions</span>
+                  <span className="text-xs font-black uppercase tracking-wider block">Request a quotation</span>
+                  <span className="text-[11px] text-white/80 font-medium">Reviewed by the HYNOVA team</span>
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 shrink-0" />
@@ -385,19 +363,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               })}
             </div>
 
-            {/* Customer Login & AI Action */}
+            {/* Customer quotation action */}
             <div className="space-y-2 pt-2 border-t border-[#EEECEC]">
-              <button
-                onClick={() => {
-                  onOpenLoginModal();
-                  setIsMenuOpen(false);
-                }}
-                className="w-full bg-[#EEECEC] text-[#1E1B1C] font-bold text-xs py-3 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer border border-[#EEECEC] min-h-[44px]"
-              >
-                <User className="w-4 h-4 text-[#C01E25]" />
-                <span>Login</span>
-              </button>
-
               <button
                 onClick={() => handleNavigateAndClose('ai-recommendation')}
                 className="w-full bg-[#C01E25] hover:bg-[#a1181e] text-[#FFFFFF] font-extrabold text-sm py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-md shadow-[#C01E25]/25 cursor-pointer min-h-[48px]"
