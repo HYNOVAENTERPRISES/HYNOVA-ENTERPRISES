@@ -59,3 +59,37 @@ Safe recovery procedure:
 Cloudflare documents that `d1_migrations` is Wrangler's bookkeeping table and `migrations apply` diffs files against it, applying unrecorded files in numeric order: [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) and [D1 CLI commands](https://developers.cloudflare.com/d1/cli-commands/).
 
 Current check: the 9 migration-0021 tables and 4 indexes are present in Preview; no `d1_migrations` table exists. No migration or ledger write was run during this check. Full per-file historical reconciliation remains outstanding.
+
+## Preview migration audit — current evidence
+
+Read-only reconciliation was performed on the current Preview database against every migration file then present in this branch (0001–0021, 20 files). All expected table and named-index objects were present: 63 expected tables and 76 expected named indexes. The database also had the Cloudflare `_cf_KV` table and a website-enquiry notification table with three equivalent indexes. No `d1_migrations` table was present. No migration or ledger write was performed.
+
+### Per-migration evidence
+
+| File | Read-only evidence | State conclusion |
+|---|---|---|
+| 0001 | Every table and named index declared by the initial multitenancy schema exists. | Schema present; no migration event record. |
+| 0002 | One active `hynova-platform` organization tenant exists. | Seed effect present. |
+| 0003 | Invoice and payment-attempt tables/indexes exist. | Schema present; empty rows are compatible with an unused payment flow. |
+| 0004 | Enquiry and public rate-limit tables/indexes exist. | Schema present. |
+| 0005 | Technician tables/columns exist; the single compensation-settings row has 450/650/850 KES hourly bands, 2500 markup bps and KES 750 minimum platform fee. | Schema and baseline seed match. |
+| 0006 | Workflow tables and indexes exist. | Schema present. |
+| 0007–0008 | Technician email-tracking and submission-key columns/index exist. | Additive schema present. |
+| 0009 | Identity-reconciliation columns/index exist; the named primary application and three duplicate links remain present. | Schema and expected references present; no migration ledger proves when updates ran. |
+| 0010–0011 | Technician rate-limit, amendment, audit and notification tables/indexes exist. | Schema present. |
+| 0012 (quotation) | Commercial tables/indexes and all added `project_workflows` columns exist. | Schema present. |
+| 0013 | No 0013 file exists in this branch. PR #10 separately defines `0012_website_enquiry_status_notifications.sql` and `0013_website_enquiry_status_actor.sql`; PR #10 is still a separate Draft branch. | Not part of the old PR #13 migration set. Preview has a notification table and `actor_user_id`, but its provenance is not in this branch's migration history. |
+| 0014 | The row's current hourly rates equal 0005's baseline, but `updated_by` is NULL; 0014's distinct audit marker is `approved-pricing-policy-2026-12-18`. | **NOT PROVEN APPLIED.** Matching rates alone cannot distinguish 0014 from the 0005 seed. |
+| 0015–0016 | Relational catalogue, quote and procurement tables/indexes exist. | Schema present. |
+| 0017 | The legacy cost catalogue is empty; canonical catalogue now has 38 rows after 0019. | The 0017 copy had no legacy rows to copy at this read; its execution event is not provable. |
+| 0018 | Supplier candidate tables/indexes exist; 11 candidates are `DISCOVERED`. | Schema present; candidate rows include the 0021 research seed. |
+| 0019 | Canonical catalogue has 38 published product-price rows; package catalogue has 67 priced package rows. Supplier cost history is empty. | Seed effects match; selling prices remain distinct from acquisition costs. |
+| 0020 | Site survey tables/indexes and `project_workflows.selected_package_code` exist. | Schema present. |
+| 0021 | Nine intelligence tables and four named indexes exist; observed rows: 9 sources, 1 candidate mapping, 6 source claims, 7 market estimates, 1 compatibility rule, 1 DRAFT BOM, 5 BOM lines, 0 research sessions and 0 intelligence events. | Schema and research seed are present. |
+| 0022 (new branch migration) | Added in this branch after this inventory to make enquiry-notification schema explicit using the exact Preview table/index names. Preview already has the table, nullable actor column and three equivalent named indexes, with 7 notification rows. | State matches the migration shape; it was **not executed**. Existing notification rows were preserved. |
+
+### Reconciliation decision
+
+The object comparison is strong evidence that most DDL effects exist, but it does **not** establish an exact Wrangler history. In particular, 0014's data marker is absent, 0013 belongs to a separate unmerged PR, and some data-only `INSERT OR IGNORE` effects cannot be attributed to an execution from current row state. The Preview notification table's current indexes are `idx_website_enquiry_notifications_*`; PR #10's separate migration uses `idx_website_enquiry_status_notifications_*` names for equivalent definitions. The current branch's new 0022 intentionally adopts the names that already exist in Preview and includes the actor column from table creation.
+
+**Do not create or populate `d1_migrations`.** A safe ledger would need per-file effect evidence, exact migration filenames from all relevant branch histories, and a reviewed baseline for 0014 and PR #10's 0012/0013 lineage. Any migration execution, including 0022, remains blocked until that reconciliation is complete and separately reviewed. Production is out of scope.
