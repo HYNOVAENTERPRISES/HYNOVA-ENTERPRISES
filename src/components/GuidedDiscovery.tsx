@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+declare global { interface Window { turnstile?: { render: (container: string, options: { sitekey: string; callback: (token: string) => void; 'expired-callback': () => void; 'error-callback': () => void }) => string } } }
+
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
 import { getApiUrl } from '../services/apiConfig';
 import { KENYAN_COUNTIES } from '../data/mockData';
@@ -32,6 +34,37 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [error, setError] = useState('');
   const [leadRef, setLeadRef] = useState('');
   const [emailStatus, setEmailStatus] = useState('');
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReady, setTurnstileReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch(getApiUrl('/api/leads')).then((response) => response.json()).then((data: { success?: boolean; turnstileSiteKey?: string }) => {
+      if (active && data.success && data.turnstileSiteKey) setTurnstileSiteKey(data.turnstileSiteKey);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!turnstileSiteKey || step !== 5 || leadRef) return;
+    const renderWidget = () => {
+      const container = document.getElementById('hynova-customer-turnstile');
+      if (!window.turnstile || !container || container.dataset.rendered === 'true') return;
+      container.dataset.rendered = 'true';
+      window.turnstile.render('#hynova-customer-turnstile', {
+        sitekey: turnstileSiteKey,
+        callback: (token: string) => { setTurnstileToken(token); setTurnstileReady(true); },
+        'expired-callback': () => { setTurnstileToken(''); setTurnstileReady(false); },
+        'error-callback': () => { setTurnstileToken(''); setTurnstileReady(false); }
+      });
+    };
+    if (window.turnstile) { renderWidget(); return; }
+    let script = document.querySelector<HTMLScriptElement>('script[data-hynova-turnstile]');
+    if (!script) { script = document.createElement('script'); script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; script.async = true; script.defer = true; script.dataset.hynovaTurnstile = 'true'; document.head.appendChild(script); }
+    const timer = window.setInterval(() => { if (window.turnstile) { renderWidget(); window.clearInterval(timer); } }, 150);
+    return () => window.clearInterval(timer);
+  }, [turnstileSiteKey, step, leadRef]);
 
   const steps = ['Choose a service', 'Tell us what you want to achieve', 'Size & price guide', 'Location', 'Your contact', 'Review'];
   const progress = useMemo(() => ((step + 1) / steps.length) * 100, [step]);
@@ -46,6 +79,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
     : true;
 
   const submit = async () => {
+    if (!turnstileToken) { setError('Please complete the security check before submitting.'); return; }
     setBusy(true);
     setError('');
     try {
@@ -62,6 +96,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
           phone: phone.trim(),
           email: email.trim(),
           consent,
+          turnstileToken,
           website,
           source: 'public-guided-discovery'
         })
@@ -228,6 +263,13 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                 <p className="mt-4 rounded-xl bg-[#f7f3f3] p-3 text-xs leading-relaxed text-[#665b5d]">
                   Any displayed price is an indicative estimate based on the published HYNOVA schedule, not a final quotation. A site survey confirms the final scope, measurements, transport and any excluded items.
                 </p>
+                <div className="mt-5 rounded-xl border border-[#eee8e8] p-4">
+                  <p className="mb-2 text-sm font-semibold text-[#332d2e]">Security verification</p>
+                  <p className="mb-3 text-xs text-[#665b5d]">Complete this quick Cloudflare security check to protect your enquiry from automated spam.</p>
+                  <div id="hynova-customer-turnstile" className="min-h-[65px]"></div>
+                  {!turnstileSiteKey && <p className="text-xs text-amber-800">Security verification is loading. If it does not appear, refresh the page or contact HYNOVA.</p>}
+                  {turnstileReady && <p className="text-xs text-emerald-700">Security check completed.</p>}
+                </div>
               </div>
             )}
 
