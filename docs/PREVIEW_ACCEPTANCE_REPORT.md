@@ -92,3 +92,7 @@ This addendum supersedes older statements in this report where they conflict wit
 The existing repository implementation and CI checks provide contract/regression evidence only. The central product-intelligence goal is an evidence-backed commercial decision packet: exact technical design and compatible alternatives, complete SKU-level BOM, dated and qualified Kenyan listings, cost/price provenance, uncertainties/risks, and a human-reviewed commercial recommendation. Current 4-channel CCTV state remains a DRAFT with unresolved camera/storage/cable/mounting/network/monitor/UPS inputs; it is not quote-ready. No market estimate was promoted to supplier-confirmed cost or used to change an accepted quotation.
 
 Production remains untouched: no Production deployment, Production D1 migration/write, secret update, DNS change or domain change was performed.
+
+### Existing Google OAuth tab observation
+
+During browser inspection, an already-open Firebase Google account chooser showed a pending OAuth request whose URL included Drive and Sheets scopes. No account was selected and no consent was submitted. The tab was pre-existing and not launched from the latest Preview build, so this is **not** proof that current Preview code still requests those scopes; it is a warning requiring a fresh Preview sign-in check. If a newly initiated Preview flow also includes Drive/Sheets scopes, treat that as a defect and resolve the actual source before accepting Google-only sign-in.
