@@ -96,3 +96,22 @@ Every listing is dated 2026-12-19 and saved with source URL, exact model identit
 7. Confirm seller current stock, tax basis, warranty terms, delivery counties, returns and after-sales directly. No discovered candidate has been approved.
 8. Provide distinct Owner/Admin, Finance, Operations/Dispatch and Technician Firebase test identities and a second-tenant test identity before claiming authenticated cross-role acceptance. The only provided identity so far is `info@hynovaenterprises.com`, which is the Owner identity; it cannot prove role isolation.
 9. Full authenticated Preview acceptance is tracked separately in `docs/PREVIEW_ACCEPTANCE_REPORT.md`. Enquiry/technician submissions that send email notifications require a controlled test mailbox and explicit go-ahead before submission.
+
+## Commercial decision intelligence — product direction
+
+The competitive capability is a source-backed decision workflow, not a general chatbot. For a CCTV request, the platform should assemble a decision packet that connects:
+
+1. **Customer/site requirement** — use, coverage, environment, retention, connectivity, power, access and survey measurements. Unknowns remain explicit questions.
+2. **Technical design** — exact manufacturer model identities, compatibility evidence, channel/bandwidth/PoE/storage constraints and alternatives with reasons.
+3. **Complete BOM** — SKU, quantity rule, dependency, source, confidence and unresolved item for each required component. Labour is charged once; package-included installation is not added again.
+4. **Kenyan market comparison** — dated source observations with exact product identity, KES/VAT basis, geography, source claims about stock/delivery/warranty and a verification/confidence status. Public listings remain research estimates.
+5. **Commercial assessment** — distinguish HYNOVA-published selling price, market estimate, supplier-confirmed quote, invoice-verified acquisition cost, and AI recommendation. Apply configured VAT, markup, contribution, deposit and balance rules without changing an accepted quote.
+6. **Risk and decision record** — missing materials, price spread, delivery and warranty uncertainty, technical dependencies, source age and confidence. Present management choices with evidence and preserve the decision, approver and reason in the audit trail.
+
+The agent may research, calculate, compare and recommend. It cannot promote an estimate into an acquisition cost, approve a supplier, alter an accepted quotation, authorize a purchase from a customer deposit, or approve a payment/reconciliation. An authorized person must explicitly verify each commercial input and approve each controlled transition.
+
+The current CCTV example is deliberately a decision packet in progress, not a quote-ready design: the candidate recorder is identified, but camera compatibility, retention/storage, measured cable route, mounting/environment, monitor/network/remote access and backup power remain unresolved. Research should first close those evidence gaps; it must not turn the incomplete draft into a commercial offer.
+
+### Runtime research dependency
+
+Preview's management research UI calls the grounded-research endpoint, which requires `GEMINI_API_KEY`. At this check the Preview variable list did not contain that name. Research-provider calls were therefore **NOT PERFORMED**. Configure the key only as a Preview encrypted secret before testing this capability; do not put it in Wrangler vars, Git, or reports. The existing source-backed market observations are stored research data and do not prove that live Google Search grounding is configured.
