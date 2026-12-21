@@ -17,24 +17,192 @@ const tradeGroups: Record<string,string[]> = {
 };
 const counties = ['Nairobi','Kiambu','Mombasa','Nakuru','Machakos','Kajiado','Uasin Gishu','Kisumu','Nyeri','Meru','Other'];
 const optionSets = {
-  tools: ['Drill / impact driver','Ladders / scaffolding','Crimping tools','Cable tester / network tester','Multimeter','Laptop / configuration tools','CCTV test monitor','Fibre splicing / testing kit','Electrical hand tools','PPE / safety equipment','Solar installation tools','Welding / fabrication tools'],
-  projects: ['Residential homes','Apartments / estates','Shops / retail premises','Offices / commercial buildings','Schools / institutions','Industrial sites / warehouses','Construction sites','Large perimeter / outdoor projects','Maintenance and troubleshooting','New installations'],
-  areas: ['Nairobi','Kiambu','Machakos','Kajiado','Nakuru','Mombasa','Kisumu','Uasin Gishu','Nyeri','Meru','Other / willing to travel'],
-  days: ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'],
-  times: ['Daytime','Evenings','Weekends','Emergency call-outs','Flexible / by agreement'],
-  transport: ['Own car / van','Motorcycle','Public transport','Can arrange transport','No transport currently']
+  "tools": [
+    "Cordless drill / impact driver",
+    "Hammer drill / rotary hammer",
+    "Screwdriver and precision tool set",
+    "Ladders",
+    "Extension ladder",
+    "Scaffolding / work platform",
+    "Crimping tools",
+    "RJ45 crimper and network tester",
+    "Cable toner / tracer",
+    "Multimeter",
+    "Clamp meter",
+    "Insulation resistance tester",
+    "Laptop for configuration",
+    "CCTV test monitor",
+    "PoE tester",
+    "Fibre optic power meter",
+    "OTDR / fibre test kit",
+    "Fusion splicer",
+    "Cable pulling rods / fish tape",
+    "Conduit bender and cutter",
+    "Electrical hand tools",
+    "Earth tester",
+    "Solar installation tools",
+    "MC4 crimper / solar tester",
+    "Battery tester",
+    "Welding machine",
+    "Grinder / cutting tools",
+    "Gate motor programming tools",
+    "Access control programming tools",
+    "Intercom test tools",
+    "PPE / safety harness",
+    "Safety boots / helmet / gloves",
+    "Vehicle / service van",
+    "Other tools available"
+  ],
+  "projects": [
+    "Single-family homes",
+    "Gated communities / residential estates",
+    "Apartments / multi-storey buildings",
+    "Landlords / rental properties",
+    "Retail shops / boutiques",
+    "Supermarkets / shopping centres",
+    "Restaurants / hotels / hospitality",
+    "Offices / corporate premises",
+    "Schools / colleges / universities",
+    "Hospitals / clinics",
+    "Churches / religious facilities",
+    "Factories / industrial facilities",
+    "Warehouses / logistics yards",
+    "Farms / agricultural properties",
+    "Construction sites / new builds",
+    "Government / public facilities",
+    "Parking areas / vehicle yards",
+    "Perimeter security projects",
+    "Large campuses / multi-building sites",
+    "Small repairs / service calls",
+    "Preventive maintenance contracts",
+    "System upgrades / expansions",
+    "New system installations",
+    "Emergency fault response"
+  ],
+  "areas": [
+    "Nairobi CBD",
+    "Westlands / Parklands",
+    "Kilimani / Kileleshwa / Lavington",
+    "Karen / Lang'ata",
+    "Embakasi / Industrial Area",
+    "Roysambu / Kasarani / Ruaraka",
+    "Kahawa / Githurai",
+    "Ruiru / Juja / Thika",
+    "Kiambu / Kiambu Road",
+    "Limuru / Tigoni",
+    "Kikuyu / Kinoo",
+    "Ngong / Kiserian",
+    "Kitengela / Athi River / Syokimau",
+    "Machakos Town",
+    "Nakuru Town",
+    "Naivasha",
+    "Nyeri",
+    "Meru",
+    "Eldoret",
+    "Kisumu",
+    "Mombasa / Nyali",
+    "Other counties / willing to travel"
+  ],
+  "days": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+    "Public holidays"
+  ],
+  "times": [
+    "Early mornings",
+    "Standard daytime hours",
+    "Evenings",
+    "Overnight / night shifts",
+    "Weekends",
+    "Emergency call-outs",
+    "Short-notice assignments",
+    "Flexible / by agreement"
+  ],
+  "transport": [
+    "Own car",
+    "Company / employer vehicle access",
+    "Own motorcycle",
+    "Bicycle",
+    "Public transport",
+    "Can arrange hired transport",
+    "Can travel with a HYNOVA team",
+    "No independent transport currently"
+  ],
+  "roles": [
+    "Lead technician / team leader",
+    "Installer",
+    "Assistant technician / helper",
+    "Site supervisor",
+    "Maintenance technician",
+    "Commissioning / configuration technician",
+    "Survey / assessment technician",
+    "Project coordinator"
+  ],
+  "systems": [
+    "Analogue CCTV",
+    "HD analogue / TVI / CVI / AHD",
+    "IP CCTV",
+    "NVR / DVR configuration",
+    "Remote viewing / mobile apps",
+    "Video intercom",
+    "Audio intercom",
+    "Biometric access control",
+    "Card / keypad access control",
+    "Time attendance systems",
+    "Electric fencing",
+    "Gate automation",
+    "Intruder alarms",
+    "Structured cabling",
+    "LAN / WAN networking",
+    "Wi-Fi / wireless links",
+    "Fibre optic networks",
+    "Solar PV systems",
+    "Inverters and battery backup",
+    "Smart home automation",
+    "PA / public address systems",
+    "Fire detection systems",
+    "AI / software / business automation"
+  ],
+  "qualifications": [
+    "NITA / trade test certificate",
+    "TVET / technical college certificate",
+    "Diploma in electrical / electronics",
+    "Electrical installation qualification",
+    "EPRA licence (where applicable)",
+    "Solar PV training / certification",
+    "Networking certification",
+    "CCTV / security systems training",
+    "Manufacturer product training",
+    "Apprenticeship / on-the-job training",
+    "Currently studying",
+    "No formal certificate; practical experience"
+  ],
+  "safety": [
+    "Working at heights training",
+    "First aid training",
+    "Electrical safety training",
+    "PPE available",
+    "Risk assessment / method statement experience",
+    "Fire safety training",
+    "No formal safety training yet"
+  ]
 };
 const OptionPicker:React.FC<{label:string;options:string[];selected:string[];onChange:(value:string[])=>void;hint?:string}> = ({label,options,selected,onChange,hint}) => <fieldset className="rounded-xl border border-[#EEECEC] p-4"><legend className="px-1 text-sm font-bold">{label}</legend>{hint&&<p className="mb-3 text-xs text-[#716669]">{hint}</p>}<div className="grid gap-3 sm:grid-cols-2">{options.map(option=><label key={option} className="flex items-start gap-2 text-sm font-normal"><input type="checkbox" checked={selected.includes(option)} onChange={()=>onChange(selected.includes(option)?selected.filter(x=>x!==option):[...selected,option])} className="mt-0.5 accent-[#C01E25]"/>{option}</label>)}</div></fieldset>;
 
 type FormState = {
   fullName:string;preferredName:string;phone:string;whatsapp:string;email:string;county:string;town:string;workLocations:string;
-  experienceYears:string;specialties:string[];otherSkills:string;systemsKnowledge:string;tools:string[];projectExperience:string[];serviceAreas:string[];availabilityDays:string[];availabilityWindows:string[];transportOptions:string[];qualifications:string;trainingInstitutions:string;
+  experienceYears:string;specialties:string[];otherSkills:string;systemsKnowledge:string;tools:string[];projectExperience:string[];serviceAreas:string[];availabilityDays:string[];availabilityWindows:string[];transportOptions:string[];projectRoles:string[];systemsWorked:string[];qualificationTypes:string[];safetyTraining:string[];qualifications:string;trainingInstitutions:string;
   availability:string;workingHours:string;engagement:string;emergency:boolean;travel:boolean;typicalCharge:string;chargeBasis:string;
   typicalHours:string;transport:string;materials:string;preferredHourlyRate:string;projectPayment:boolean;paymentMethod:string;
   experienceSummary:string;references:string;privacyConsent:boolean;termsAccepted:boolean;website:string;
   idType:'NATIONAL_ID'|'PASSPORT';idCountry:string;identityNumber:string;turnstileToken:string;
 };
-const initialForm:FormState={fullName:'',preferredName:'',phone:'',whatsapp:'',email:'',county:'Nairobi',town:'',workLocations:'',experienceYears:'',specialties:[],otherSkills:'',systemsKnowledge:'',tools:[],projectExperience:[],serviceAreas:[],availabilityDays:[],availabilityWindows:[],transportOptions:[],qualifications:'',trainingInstitutions:'',availability:'',workingHours:'',engagement:'Part-time',emergency:false,travel:false,typicalCharge:'',chargeBasis:'Per project',typicalHours:'',transport:'',materials:'',preferredHourlyRate:'',projectPayment:true,paymentMethod:'M-Pesa',experienceSummary:'',references:'',privacyConsent:false,termsAccepted:false,website:'',idType:'NATIONAL_ID',idCountry:'KE',identityNumber:'',turnstileToken:''};
+const initialForm:FormState={fullName:'',preferredName:'',phone:'',whatsapp:'',email:'',county:'Nairobi',town:'',workLocations:'',experienceYears:'',specialties:[],otherSkills:'',systemsKnowledge:'',tools:[],projectExperience:[],serviceAreas:[],availabilityDays:[],availabilityWindows:[],transportOptions:[],projectRoles:[],systemsWorked:[],qualificationTypes:[],safetyTraining:[],qualifications:'',trainingInstitutions:'',availability:'',workingHours:'',engagement:'Part-time',emergency:false,travel:false,typicalCharge:'',chargeBasis:'Per project',typicalHours:'',transport:'',materials:'',preferredHourlyRate:'',projectPayment:true,paymentMethod:'M-Pesa',experienceSummary:'',references:'',privacyConsent:false,termsAccepted:false,website:'',idType:'NATIONAL_ID',idCountry:'KE',identityNumber:'',turnstileToken:''};
 const steps=['Welcome','Personal information','Location','Technical expertise','Experience & qualifications','Availability & preferences','Tools & equipment','Review & submit'];
 const inputClass='mt-1 w-full rounded-xl border border-[#DDD7D8] bg-white p-3 text-sm font-normal focus:border-[#C01E25] focus:outline-none focus:ring-2 focus:ring-[#C01E25]/15';
 const Field:React.FC<{label:string;children:React.ReactNode;hint?:string;required?:boolean}>=({label,children,hint,required})=><label className="block text-sm font-semibold text-[#1E1B1C]">{label}{required&&<span className="text-[#C01E25]"> *</span>}{children}{hint&&<span className="mt-1 block text-xs font-normal text-[#716669]">{hint}</span>}</label>;
@@ -119,10 +287,10 @@ export const TechnicianApplication: React.FC<TechnicianApplicationProps> = ({ on
       {step===1&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Personal information</h2><p className="text-sm text-[#5C4D50]">How can we identify and contact you?</p><div className="grid gap-4 sm:grid-cols-2"><Field label="Full legal name" required><input autoComplete="name" required value={form.fullName} onChange={e=>update('fullName',e.target.value)} className={inputClass}/></Field><Field label="Preferred name"><input value={form.preferredName} onChange={e=>update('preferredName',e.target.value)} className={inputClass}/></Field><Field label="Mobile number" required hint="Use a Kenyan mobile number, e.g. 0712 345 678."><input type="tel" autoComplete="tel" required value={form.phone} onChange={e=>update('phone',e.target.value)} className={inputClass}/></Field><Field label="WhatsApp number"><input type="tel" value={form.whatsapp} onChange={e=>update('whatsapp',e.target.value)} className={inputClass}/></Field><Field label="Email address" required><input type="email" autoComplete="email" required value={form.email} onChange={e=>update('email',e.target.value)} className={inputClass}/></Field><div className="sm:col-span-2 rounded-xl border border-[#EEECEC] bg-[#FAF9F9] p-4 space-y-3"><h3 className="font-bold">Identity verification</h3><p className="text-xs text-[#5C4D50]">Your document number is converted to a keyed cryptographic fingerprint for duplicate checks. HYNOVA does not store the document number itself or include it in emails.</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Issuing country (2-letter ISO code)" required><input value={form.idCountry} onChange={e=>{const country=e.target.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,2);update('idCountry',country);update('idType',country==='KE'?'NATIONAL_ID':'PASSPORT');}} placeholder="KE" maxLength={2} pattern="[A-Za-z]{2}" className={inputClass}/></Field><Field label="Document type" required><select value={form.idType} onChange={e=>update('idType',e.target.value)} className={inputClass}><option value="NATIONAL_ID">National ID</option><option value="PASSPORT">Passport</option></select></Field><Field label={form.idType==='NATIONAL_ID'?'National ID number':'Passport number'} required><input type="password" autoComplete="off" value={form.identityNumber} onChange={e=>update('identityNumber',e.target.value)} className={inputClass} maxLength={16}/></Field></div><p className="text-xs text-[#716669]">Kenyan applicants must use a National ID. Applicants from other countries must use a passport. Identity data is used only for secure duplicate detection and restricted verification.</p></div></div></div>}
       {step===2&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Where are you based?</h2><p className="text-sm text-[#5C4D50]">Tell us your home base and the places you can reasonably serve.</p><div className="grid gap-4 sm:grid-cols-2"><Field label="County" required><select value={form.county} onChange={e=>update('county',e.target.value)} className={inputClass}>{counties.map(x=><option key={x}>{x}</option>)}</select></Field><Field label="Town or area" required><input value={form.town} onChange={e=>update('town',e.target.value)} placeholder="e.g. Ruiru, Nyali, Eldoret" className={inputClass}/></Field><div className="sm:col-span-2"><OptionPicker label="Service areas you can cover" options={optionSets.areas} selected={form.serviceAreas} onChange={v=>update('serviceAreas',v)} hint="Select counties or areas where you can reliably take assignments."/><Field label="Other locations / travel notes (optional)"><input value={form.workLocations} onChange={e=>update('workLocations',e.target.value)} placeholder="Add any other towns or travel limits" className={inputClass}/></Field></div></div></div>}
       {step===3&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Technical expertise</h2><p className="text-sm text-[#5C4D50]">Choose the trade areas that best describe your work. Select all that apply.</p><div className="space-y-4">{Object.entries(tradeGroups).map(([trade,items])=><fieldset key={trade} className="rounded-xl border border-[#EEECEC] p-4"><legend className="px-1 text-sm font-bold">{trade}</legend><div className="grid gap-3 sm:grid-cols-2">{items.map(skill=><label key={skill} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.specialties.includes(skill)} onChange={()=>toggleSkill(skill)} className="mt-0.5 accent-[#C01E25]"/>{skill}</label>)}</div></fieldset>)}</div><Field label="Other specialisations" hint="Add a skill not listed above."><input value={form.otherSkills} onChange={e=>update('otherSkills',e.target.value)} placeholder="Describe other technical services" className={inputClass}/></Field></div>}
-      {step===4&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Experience and qualifications</h2><p className="text-sm text-[#5C4D50]">Tell us what you have done and include credentials relevant to your selected trade.</p><div className="grid gap-4 sm:grid-cols-2"><Field label="Years of practical experience" required><input type="number" min="0" max="60" value={form.experienceYears} onChange={e=>update('experienceYears',e.target.value)} className={inputClass}/></Field><Field label="Training institution(s)"><input value={form.trainingInstitutions} onChange={e=>update('trainingInstitutions',e.target.value)} className={inputClass}/></Field></div><OptionPicker label="Types of projects you have worked on" options={optionSets.projects} selected={form.projectExperience} onChange={v=>update('projectExperience',v)} hint="Select all that apply. This helps us match you to suitable work."/><Field label="Brief project experience notes (optional)" hint="Add a short example only if useful."><textarea rows={2} value={form.experienceSummary} onChange={e=>update('experienceSummary',e.target.value)} placeholder="e.g. Installed 16-camera systems for homes and shops." className={inputClass}/></Field>{selectedTrades.some(x=>x==='Electrical & solar')&&<Field label="Electrical / solar licences or qualifications" hint="If applicable to the work you undertake."><textarea rows={3} value={form.qualifications} onChange={e=>update('qualifications',e.target.value)} placeholder="List relevant licence type, level and status, or write Not applicable." className={inputClass}/></Field>}{!selectedTrades.some(x=>x==='Electrical & solar')&&<Field label="Relevant certificates or qualifications" hint="Optional; list only credentials relevant to your trade."><textarea rows={3} value={form.qualifications} onChange={e=>update('qualifications',e.target.value)} placeholder="Name the certificate, issuer and status, if applicable." className={inputClass}/></Field>}<Field label="Professional references (optional)"><textarea rows={2} value={form.references} onChange={e=>update('references',e.target.value)} className={inputClass}/></Field><p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Do not enter National ID numbers or upload identity documents here. If identity or licence verification is required, HYNOVA will provide a separate restricted verification process.</p></div>}
+      {step===4&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Experience and qualifications</h2><p className="text-sm text-[#5C4D50]">Tell us what you have done and include credentials relevant to your selected trade.</p><div className="grid gap-4 sm:grid-cols-2"><Field label="Years of practical experience" required><input type="number" min="0" max="60" value={form.experienceYears} onChange={e=>update('experienceYears',e.target.value)} className={inputClass}/></Field><div className="sm:col-span-2"><OptionPicker label="Training and qualifications" options={optionSets.qualifications} selected={form.qualificationTypes} onChange={v=>update('qualificationTypes',v)} hint="Select all that apply. Licences are checked separately where required."/></div><Field label="Training institution(s)"><input value={form.trainingInstitutions} onChange={e=>update('trainingInstitutions',e.target.value)} className={inputClass}/></Field></div><OptionPicker label="Types of projects you have worked on" options={optionSets.projects} selected={form.projectExperience} onChange={v=>update('projectExperience',v)} hint="Select all that apply. This helps us match you to suitable work."/><OptionPicker label="Your usual project role" options={optionSets.roles} selected={form.projectRoles} onChange={v=>update('projectRoles',v)}/><OptionPicker label="Systems you have worked with" options={optionSets.systems} selected={form.systemsWorked} onChange={v=>update('systemsWorked',v)} hint="Select only systems you have practical experience with."/><Field label="Brief project experience notes (optional)" hint="Add a short example only if useful."><textarea rows={2} value={form.experienceSummary} onChange={e=>update('experienceSummary',e.target.value)} placeholder="e.g. Installed 16-camera systems for homes and shops." className={inputClass}/></Field>{selectedTrades.some(x=>x==='Electrical & solar')&&<Field label="Electrical / solar licences or qualifications" hint="If applicable to the work you undertake."><textarea rows={3} value={form.qualifications} onChange={e=>update('qualifications',e.target.value)} placeholder="List relevant licence type, level and status, or write Not applicable." className={inputClass}/></Field>}{!selectedTrades.some(x=>x==='Electrical & solar')&&<Field label="Relevant certificates or qualifications" hint="Optional; list only credentials relevant to your trade."><textarea rows={3} value={form.qualifications} onChange={e=>update('qualifications',e.target.value)} placeholder="Name the certificate, issuer and status, if applicable." className={inputClass}/></Field>}<Field label="Professional references (optional)"><textarea rows={2} value={form.references} onChange={e=>update('references',e.target.value)} className={inputClass}/></Field><p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Do not enter National ID numbers or upload identity documents here. If identity or licence verification is required, HYNOVA will provide a separate restricted verification process.</p></div>}
       {step===5&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Availability and work preferences</h2><div className="grid gap-4 sm:grid-cols-2"><div className="sm:col-span-2"><OptionPicker label="Available days" options={optionSets.days} selected={form.availabilityDays} onChange={v=>update('availabilityDays',v)}/><div className="mt-3"><OptionPicker label="Availability" options={optionSets.times} selected={form.availabilityWindows} onChange={v=>update('availabilityWindows',v)}/></div></div><Field label="Engagement preference"><select value={form.engagement} onChange={e=>update('engagement',e.target.value)} className={inputClass}><option>Full-time</option><option>Part-time</option><option>Project-based</option></select></Field><Field label="Preferred payment method"><select value={form.paymentMethod} onChange={e=>update('paymentMethod',e.target.value)} className={inputClass}><option>M-Pesa</option><option>Bank transfer</option><option>Other</option></select></Field></div><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.emergency} onChange={e=>update('emergency',e.target.checked)} className="accent-[#C01E25]"/>Available for emergency call-outs</label><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.travel} onChange={e=>update('travel',e.target.checked)} className="accent-[#C01E25]"/>Willing to travel outside my home area</label></div>}
-      {step===6&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Tools and equipment</h2><p className="text-sm text-[#5C4D50]">List the tools, test equipment, transport or resources you can access for the trades you selected.</p><OptionPicker label="Tools and equipment you own or can access" options={optionSets.tools} selected={form.tools} onChange={v=>update('tools',v)} hint="Select the tools you can reliably bring to a project."/><Field label="Other tools (optional)"><input value={form.systemsKnowledge} onChange={e=>update('systemsKnowledge',e.target.value)} placeholder="Add any tools not listed" className={inputClass}/></Field><OptionPicker label="Transport available" options={optionSets.transport} selected={form.transportOptions} onChange={v=>update('transportOptions',v)}/><Field label="Materials arrangements (optional)"><select value={form.materials} onChange={e=>update('materials',e.target.value)} className={inputClass}><option value="">Select an option</option><option>HYNOVA / client supplies materials</option><option>I can source materials with approval</option><option>Depends on the project</option></select></Field><Field label="Typical project charge (optional)"><input value={form.typicalCharge} onChange={e=>update('typicalCharge',e.target.value)} className={inputClass}/></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Charging basis"><select value={form.chargeBasis} onChange={e=>update('chargeBasis',e.target.value)} className={inputClass}><option>Per project</option><option>Per camera / unit</option><option>Per hour</option><option>Per day</option></select></Field><Field label="Typical project duration"><input value={form.typicalHours} onChange={e=>update('typicalHours',e.target.value)} className={inputClass}/></Field><Field label="Preferred hourly compensation (optional)"><input value={form.preferredHourlyRate} onChange={e=>update('preferredHourlyRate',e.target.value)} className={inputClass}/></Field></div><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.projectPayment} onChange={e=>update('projectPayment',e.target.checked)} className="accent-[#C01E25]"/>I am willing to discuss an agreed project-based payment structure.</label></div>}
-      {step===7&&<div className="space-y-5"><h2 className="text-xl font-extrabold">Review your application</h2><p className="text-sm text-[#5C4D50]">Check your answers below. Use Back to make any corrections before submitting.</p><div className="grid gap-3 sm:grid-cols-2">{[['Name',form.fullName],['Phone',form.phone],['Email',form.email],['Location',`${form.town}, ${form.county}`],['Service areas',[...form.serviceAreas,form.workLocations].filter(Boolean).join(', ')||'Not specified'],['Trade skills',form.specialties.join(', ')],['Other skills',form.otherSkills||'Not specified'],['Experience',`${form.experienceYears} years`],['Project types',form.projectExperience.join(', ')],['Project notes',form.experienceSummary||'Not specified'],['Qualifications',form.qualifications||'Not specified'],['Availability',[...form.availabilityDays,...form.availabilityWindows].join(', ')||'Not specified'],['Tools / equipment',[...form.tools,form.systemsKnowledge].filter(Boolean).join(', ')||'Not specified'],['Transport',form.transportOptions.join(', ')||'Not specified'],['Commercial preferences',`${form.engagement}; ${form.chargeBasis}; ${form.paymentMethod}`]].map(([label,value])=><div key={label} className="rounded-xl bg-[#FAF9F9] p-3"><p className="text-xs font-bold uppercase tracking-wide text-[#716669]">{label}</p><p className="mt-1 break-words text-sm text-[#1E1B1C]">{value}</p></div>)}</div><div className="rounded-xl border border-[#EEECEC] p-4"><p className="text-sm font-bold">Security verification</p><p className="mb-3 text-xs text-[#5C4D50]">Complete the security check before submitting. Your identity document number is not shown in this review.</p><div id="hynova-technician-turnstile" className="min-h-[65px]"></div>{!turnstileSiteKey&&<p className="text-xs text-amber-800">Security verification is loading. If it does not appear, refresh the page or contact HYNOVA.</p>}{turnstileReady&&<p className="text-xs text-emerald-700">Security check completed.</p>}</div><div className="space-y-3 border-t border-[#EEECEC] pt-4"><p className="text-sm font-bold">Professional commitments</p><ul className="list-disc space-y-1 pl-5 text-xs text-[#5C4D50]"><li>I will provide accurate information and accept assignments only within my competence.</li><li>I will follow approved project scopes, safety requirements and customer privacy rules.</li><li>I will not collect unofficial payments from HYNOVA customers.</li><li>I will provide completion evidence; additional hours require approval.</li><li>Compensation and engagement terms will be agreed before accepting any assignment.</li></ul><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.termsAccepted} onChange={e=>update('termsAccepted',e.target.checked)} className="mt-1 accent-[#C01E25]"/>I accept the professional commitments above.</label><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.privacyConsent} onChange={e=>update('privacyConsent',e.target.checked)} className="mt-1 accent-[#C01E25]"/>I consent to HYNOVA processing this application for recruitment, verification and network administration.</label></div><input aria-hidden="true" tabIndex={-1} autoComplete="off" value={form.website} onChange={e=>update('website',e.target.value)} className="hidden"/></div>}
+      {step===6&&<div className="space-y-4"><h2 className="text-xl font-extrabold">Tools and equipment</h2><p className="text-sm text-[#5C4D50]">List the tools, test equipment, transport or resources you can access for the trades you selected.</p><OptionPicker label="Tools and equipment you own or can access" options={optionSets.tools} selected={form.tools} onChange={v=>update('tools',v)} hint="Select the tools you can reliably bring to a project."/><Field label="Other tools (optional)"><input value={form.systemsKnowledge} onChange={e=>update('systemsKnowledge',e.target.value)} placeholder="Add any tools not listed" className={inputClass}/></Field><OptionPicker label="Transport available" options={optionSets.transport} selected={form.transportOptions} onChange={v=>update('transportOptions',v)}/><OptionPicker label="Safety training and readiness" options={optionSets.safety} selected={form.safetyTraining} onChange={v=>update('safetyTraining',v)}/><Field label="Materials arrangements (optional)"><select value={form.materials} onChange={e=>update('materials',e.target.value)} className={inputClass}><option value="">Select an option</option><option>HYNOVA / client supplies materials</option><option>I can source materials with approval</option><option>Depends on the project</option></select></Field><Field label="Typical project charge (optional)"><input value={form.typicalCharge} onChange={e=>update('typicalCharge',e.target.value)} className={inputClass}/></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Charging basis"><select value={form.chargeBasis} onChange={e=>update('chargeBasis',e.target.value)} className={inputClass}><option>Per project</option><option>Per camera / unit</option><option>Per hour</option><option>Per day</option></select></Field><Field label="Typical project duration"><input value={form.typicalHours} onChange={e=>update('typicalHours',e.target.value)} className={inputClass}/></Field><Field label="Preferred hourly compensation (optional)"><input value={form.preferredHourlyRate} onChange={e=>update('preferredHourlyRate',e.target.value)} className={inputClass}/></Field></div><label className="flex gap-2 text-sm"><input type="checkbox" checked={form.projectPayment} onChange={e=>update('projectPayment',e.target.checked)} className="accent-[#C01E25]"/>I am willing to discuss an agreed project-based payment structure.</label></div>}
+      {step===7&&<div className="space-y-5"><h2 className="text-xl font-extrabold">Review your application</h2><p className="text-sm text-[#5C4D50]">Check your answers below. Use Back to make any corrections before submitting.</p><div className="grid gap-3 sm:grid-cols-2">{[['Name',form.fullName],['Phone',form.phone],['Email',form.email],['Location',`${form.town}, ${form.county}`],['Service areas',[...form.serviceAreas,form.workLocations].filter(Boolean).join(', ')||'Not specified'],['Trade skills',form.specialties.join(', ')],['Other skills',form.otherSkills||'Not specified'],['Experience',`${form.experienceYears} years`],['Project types',form.projectExperience.join(', ')],['Project roles',form.projectRoles.join(', ')],['Systems worked on',form.systemsWorked.join(', ')],['Training',form.qualificationTypes.join(', ')],['Safety readiness',form.safetyTraining.join(', ')],['Project notes',form.experienceSummary||'Not specified'],['Qualifications',form.qualifications||'Not specified'],['Availability',[...form.availabilityDays,...form.availabilityWindows].join(', ')||'Not specified'],['Tools / equipment',[...form.tools,form.systemsKnowledge].filter(Boolean).join(', ')||'Not specified'],['Transport',form.transportOptions.join(', ')||'Not specified'],['Commercial preferences',`${form.engagement}; ${form.chargeBasis}; ${form.paymentMethod}`]].map(([label,value])=><div key={label} className="rounded-xl bg-[#FAF9F9] p-3"><p className="text-xs font-bold uppercase tracking-wide text-[#716669]">{label}</p><p className="mt-1 break-words text-sm text-[#1E1B1C]">{value}</p></div>)}</div><div className="rounded-xl border border-[#EEECEC] p-4"><p className="text-sm font-bold">Security verification</p><p className="mb-3 text-xs text-[#5C4D50]">Complete the security check before submitting. Your identity document number is not shown in this review.</p><div id="hynova-technician-turnstile" className="min-h-[65px]"></div>{!turnstileSiteKey&&<p className="text-xs text-amber-800">Security verification is loading. If it does not appear, refresh the page or contact HYNOVA.</p>}{turnstileReady&&<p className="text-xs text-emerald-700">Security check completed.</p>}</div><div className="space-y-3 border-t border-[#EEECEC] pt-4"><p className="text-sm font-bold">Professional commitments</p><ul className="list-disc space-y-1 pl-5 text-xs text-[#5C4D50]"><li>I will provide accurate information and accept assignments only within my competence.</li><li>I will follow approved project scopes, safety requirements and customer privacy rules.</li><li>I will not collect unofficial payments from HYNOVA customers.</li><li>I will provide completion evidence; additional hours require approval.</li><li>Compensation and engagement terms will be agreed before accepting any assignment.</li></ul><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.termsAccepted} onChange={e=>update('termsAccepted',e.target.checked)} className="mt-1 accent-[#C01E25]"/>I accept the professional commitments above.</label><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.privacyConsent} onChange={e=>update('privacyConsent',e.target.checked)} className="mt-1 accent-[#C01E25]"/>I consent to HYNOVA processing this application for recruitment, verification and network administration.</label></div><input aria-hidden="true" tabIndex={-1} autoComplete="off" value={form.website} onChange={e=>update('website',e.target.value)} className="hidden"/></div>}
       {error&&<p role="alert" aria-live="polite" className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       <div className="mt-8 flex flex-col-reverse gap-3 border-t border-[#EEECEC] pt-5 sm:flex-row sm:items-center sm:justify-between"><button type="button" onClick={goBack} disabled={step===0||busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#DDD7D8] px-5 py-3 text-sm font-bold text-[#332d2e] disabled:invisible"><ArrowLeft className="h-4 w-4"/>Back</button>{step<7?<button type="button" onClick={goNext} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#C01E25] px-6 py-3 text-sm font-extrabold text-white hover:bg-[#a1181e]"> {step===0?'Start Application':'Continue'} <ArrowRight className="h-4 w-4"/></button>:<button type="submit" disabled={busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#C01E25] px-6 py-3 text-sm font-extrabold text-white disabled:opacity-60">{busy?'Submitting application…':'Submit HYNOVA Technician Application'} <CheckCircle2 className="h-4 w-4"/></button>}</div>
       <p className="mt-4 text-center text-xs text-[#716669]">Registration is free. Applications are reviewed and are not automatically approved. Your answers are submitted securely to HYNOVA for review.</p>
