@@ -4,6 +4,7 @@ import { isAllowedProjectWorkflowTransition } from '../shared/project-workflow';
 import { assessQuotationCommercials, HYNOVA_COST_MARKUP_BPS, HYNOVA_DEPOSIT_PERCENT } from '../shared/quotation-commercial-controls';
 import { hasPlatformOrganizationRole, platformOrganizationRoleResponse, redactWorkflowFinancials } from '../shared/financial-access';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
+import { resolveNotificationRecipient } from '../shared/notification-test-routing';
 interface D1Result<T = unknown> {
   results: T[];
   success: boolean;
@@ -31,6 +32,9 @@ interface Env {
   RESEND_API_KEY?: string;
   BUSINESS_NOTIFICATION_EMAIL?: string;
   RESEND_FROM_EMAIL?: string;
+  CF_PAGES_BRANCH?: string;
+  NOTIFICATION_TEST_MODE?: string;
+  NOTIFICATION_TEST_SINK_EMAIL?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   IDENTITY_HASH_KEY?: string;
@@ -377,11 +381,14 @@ const sendLeadEmails = async (env: Env, lead: LeadEmailPayload): Promise<{ statu
     { recipient: env.BUSINESS_NOTIFICATION_EMAIL, suffix: 'business', subject: `New HYNOVA website enquiry: ${lead.lead_ref}`, text: [...common, 'Follow-up status: New'].join('\n') },
     { recipient: lead.customer_email, suffix: 'customer', subject: `We received your HYNOVA enquiry: ${lead.lead_ref}`, text: [`Jambo ${lead.customer_name},`, '', 'Thank you for contacting HYNOVA Enterprises. Here is a copy of your enquiry for your records:', '', ...common, '', 'Our team will review your request and contact you to agree on the next step. This acknowledgement is not a confirmed survey booking or final quotation.', '', 'HYNOVA Enterprises'].join('\n') }
   ];
+  const syntheticLead = lead.customer_email.toLowerCase().endsWith('.invalid');
   const results = await Promise.allSettled(messages.map(async (message) => {
+    const recipient = resolveNotificationRecipient({ testMode: env.NOTIFICATION_TEST_MODE, pagesBranch: env.CF_PAGES_BRANCH, testSinkEmail: env.NOTIFICATION_TEST_SINK_EMAIL }, message.recipient, syntheticLead);
+    if (!recipient) throw new Error('Isolated notification test is blocked until a synthetic enquiry, Preview branch and test sink are configured.');
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `hynova-lead-${lead.lead_ref}-${message.suffix}` },
-      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [message.recipient], subject: message.subject, text: message.text })
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [recipient], subject: message.subject, text: message.text })
     });
     if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status} for ${message.suffix} copy`);
   }));
@@ -399,11 +406,13 @@ const sendTechnicianStatusEmail = async (env: Env, application: TechnicianStatus
     APPROVED: { subject: `Your HYNOVA technician application has been approved — ${application.applicationRef}`, body: `Hello ${application.fullName},\n\nGood news. Your application to join the HYNOVA technician network (${application.applicationRef}) has been APPROVED.\n\nOur operations team will contact you with the next onboarding steps, including any outstanding profile, compliance or orientation requirements. Approval does not guarantee an immediate project assignment; assignments depend on customer demand, location, skills and availability.\n\nPlease keep your application reference for future communication.\n\nWelcome to the HYNOVA network.\n\nKind regards,\nHYNOVA Enterprises` },
     REJECTED: { subject: `HYNOVA technician application update — ${application.applicationRef}`, body: `Hello ${application.fullName},\n\nThank you for your interest in joining the HYNOVA technician network and for the time you invested in your application (${application.applicationRef}). After review, we are unable to approve your application at this time.\n\nIf you have questions about the process or believe additional information should be considered, please contact HYNOVA Enterprises and quote your application reference.\n\nWe appreciate your interest and wish you well.\n\nKind regards,\nHYNOVA Enterprises` }
   };
+  const recipient = resolveNotificationRecipient({ testMode: env.NOTIFICATION_TEST_MODE, pagesBranch: env.CF_PAGES_BRANCH, testSinkEmail: env.NOTIFICATION_TEST_SINK_EMAIL }, application.email, application.email.toLowerCase().endsWith('.invalid'));
+  if (!recipient) return { status: 'pending_configuration', error: 'Isolated notification test is blocked until a synthetic application, Preview branch and test sink are configured.' };
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `hynova-technician-status-${application.applicationRef}-${application.status.toLowerCase().replace(/[^a-z]+/g, '-')}` },
-      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [application.email], subject: messages[application.status].subject, text: messages[application.status].body })
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [recipient], subject: messages[application.status].subject, text: messages[application.status].body })
     });
     if (!response.ok) throw new Error(`Email provider returned HTTP ${response.status}.`);
     return { status: 'sent', error: null };
@@ -460,11 +469,13 @@ const sendLeadStatusEmail = async (
     '', 'LIMITLESS ACCESS', 'HYNOVA ENTERPRISES'
   ].join('\n');
   const htmlBody = `<div style="margin:0;padding:28px 12px;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;color:#2D2D2D"><div style="max-width:620px;margin:0 auto;background:#FFFFFF;border:1px solid #e5e5e5;border-radius:12px;overflow:hidden"><div style="padding:22px 28px;background:#2D2D2D;color:#FFFFFF"><div style="font-size:22px;font-weight:800;letter-spacing:1px">HYNOVA ENTERPRISES</div><div style="margin-top:5px;color:#F1CFD0;font-size:11px;letter-spacing:2px">LIMITLESS ACCESS</div></div><div style="padding:28px"><p>Hello ${escapeHtml(lead.customer_name)},</p><h1 style="margin:0 0 14px;color:#BB0D15;font-size:22px">${escapeHtml(copy.heading)}</h1><p style="line-height:1.65">${escapeHtml(copy.message)}</p><p style="line-height:1.65">${escapeHtml(copy.nextStep)}</p><div style="margin:22px 0;padding:16px;border:1px solid #e5e5e5;border-left:4px solid #BB0D15;border-radius:8px"><div style="font-size:12px;color:#777">ENQUIRY REFERENCE</div><div style="font-weight:800;margin:4px 0 14px">${escapeHtml(lead.lead_ref)}</div><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><td style="padding:7px 0;color:#666">Service requested</td><td style="padding:7px 0;font-weight:600">${escapeHtml(lead.requested_service)}</td></tr><tr><td style="padding:7px 0;color:#666">Previous status</td><td style="padding:7px 0">${escapeHtml(notification.previous_status)}</td></tr><tr><td style="padding:7px 0;color:#666">Current status</td><td style="padding:7px 0;font-weight:700;color:#BB0D15">${escapeHtml(notification.new_status)}</td></tr><tr><td style="padding:7px 0;color:#666">Updated</td><td style="padding:7px 0">${escapeHtml(updatedAt)} EAT</td></tr></table></div><p style="line-height:1.6">For assistance, contact us on <strong>0727 547 310</strong> or <a href="mailto:info@hynovaenterprises.com" style="color:#BB0D15">info@hynovaenterprises.com</a>.</p></div><div style="padding:16px 28px;background:#2D2D2D;color:#FFFFFF;font-size:12px">HYNOVA ENTERPRISES · <a href="https://hynovaenterprises.com/" style="color:#FFFFFF">hynovaenterprises.com</a></div></div></div>`;
+  const recipient = resolveNotificationRecipient({ testMode: env.NOTIFICATION_TEST_MODE, pagesBranch: env.CF_PAGES_BRANCH, testSinkEmail: env.NOTIFICATION_TEST_SINK_EMAIL }, notification.recipient_email, Boolean(lead.customer_email?.toLowerCase().endsWith('.invalid')));
+  if (!recipient) return { status: 'pending_configuration', error: 'Isolated notification test is blocked until a synthetic enquiry, Preview branch and test sink are configured.' };
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': `hynova-enquiry-status-${notification.notification_id}` },
-      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [notification.recipient_email], subject: notification.subject, text: textBody, html: htmlBody })
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [recipient], subject: notification.subject, text: textBody, html: htmlBody })
     });
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 160);
@@ -2196,7 +2207,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         `Skills / specialities: ${skillsSummary}`,
         `Application status: PENDING REVIEW`,
       ].join('\n');
-      const sendApplicationEmail = async (recipient: string, subject: string, text: string, suffix: string) => {
+      const sendApplicationEmail = async (originalRecipient: string, subject: string, text: string, suffix: string, syntheticApplicant: boolean) => {
+        const recipient = resolveNotificationRecipient({ testMode: env.NOTIFICATION_TEST_MODE, pagesBranch: env.CF_PAGES_BRANCH, testSinkEmail: env.NOTIFICATION_TEST_SINK_EMAIL }, originalRecipient, syntheticApplicant);
+        if (!recipient) throw new Error('Isolated notification test is blocked until a synthetic application, Preview branch and test sink are configured.');
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
@@ -2214,12 +2227,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           `New HYNOVA Technician Application: ${applicationRef}`,
           `A new HYNOVA Technician Application has been submitted.\n\n${applicationSummary}\n\nPlease sign in to the HYNOVA Operations Portal to review the full application.`,
           'business',
+          email.toLowerCase().endsWith('.invalid'),
         ),
         sendApplicationEmail(
           email,
           `HYNOVA Technician Application Received: ${applicationRef}`,
           `Hello ${fullName},\n\nThank you for applying to join the HYNOVA technician network. We have received your application successfully.\n\nYOUR APPLICATION SUMMARY\n${applicationSummary}\n\nOur operations team will review your information and contact you using the details provided. Submission does not mean approval or a confirmed engagement. Please keep your application reference for future communication.\n\nKind regards,\nHYNOVA Enterprises`,
           'applicant',
+          email.toLowerCase().endsWith('.invalid'),
         ),
       ]);
       businessEmailStatus = businessResult.status === 'fulfilled' ? 'sent' : 'failed';
