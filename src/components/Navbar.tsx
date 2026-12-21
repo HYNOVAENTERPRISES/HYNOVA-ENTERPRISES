@@ -72,6 +72,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { label: 'How It Works', view: 'how-it-works' },
     { label: 'About', view: 'about' },
     { label: 'Get a Quote', view: 'ai-recommendation' },
+    { label: 'Join HYNOVA', view: 'technician-apply' },
   ];
 
   const handleNavigateAndClose = (view: AppView) => {
