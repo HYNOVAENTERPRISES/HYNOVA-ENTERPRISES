@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
 import { getApiUrl } from '../services/apiConfig';
 import { KENYAN_COUNTIES } from '../data/mockData';
-import { CustomerPricingAgent } from './CustomerPricingAgent';
 import { SERVICE_CATEGORIES } from '../data/hynovaPricingPolicy';
 
 type Service = string;
@@ -17,7 +16,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [step, setStep] = useState(0);
   const [service, setService] = useState<Service | ''>('');
   const [details, setDetails] = useState('');
-  const [pricingSummary, setPricingSummary] = useState('');
+  const [additionalDetails, setAdditionalDetails] = useState('');
   const [county, setCounty] = useState(() => {
     const requested = initialCounty.replace(/ County$/i, '').trim().toLowerCase();
     return KENYAN_COUNTIES.find((item) => item.name.toLowerCase() === requested)?.name || 'Nairobi';
@@ -33,7 +32,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
   const [leadRef, setLeadRef] = useState('');
   const [emailStatus, setEmailStatus] = useState('');
 
-  const steps = ['Choose a service', 'Tell us what you want to achieve', 'Size & price guide', 'Location', 'Your contact', 'Review'];
+  const steps = ['Choose a service', 'Tell us what you want to achieve', 'Additional details', 'Location', 'Your contact', 'Review'];
   const progress = useMemo(() => ((step + 1) / steps.length) * 100, [step]);
 
   const validPhone = /^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g, ''));
@@ -55,7 +54,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
         credentials: 'omit',
         body: JSON.stringify({
           service,
-          details: [details.trim(), pricingSummary].filter(Boolean).join('\n\n'),
+          details: [details.trim(), additionalDetails.trim()].filter(Boolean).join('\n\n'),
           county,
           town: town.trim(),
           name: name.trim(),
@@ -85,7 +84,6 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
       `Enquiry reference: ${leadRef}`,
       `Service requested: ${service}`,
       `My request: ${details.trim()}`,
-      pricingSummary,
       `Location: ${town.trim()}, ${county}`,
       `Name: ${name.trim()}`,
       `Phone: ${phone.trim()}`,
@@ -150,7 +148,16 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
               </div>
             )}
 
-            {step === 2 && <CustomerPricingAgent service={service} onQuote={setPricingSummary} />}
+            {step === 2 && (
+              <div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1E1B1C]">Anything else we should know?</h2>
+                <p className="mt-2 text-sm text-[#6c6263]">Share any extra context, preferred timing or site considerations. HYNOVA will review your requirements and prepare a quotation where appropriate. No automated price is generated at this stage.</p>
+                <label className="mt-5 block text-sm font-semibold text-[#332d2e]">Additional information (optional)
+                  <textarea rows={5} maxLength={1200} value={additionalDetails} onChange={(e) => setAdditionalDetails(e.target.value)} placeholder="Any additional information about your project…" className={`${inputClass} mt-2 resize-y`} />
+                </label>
+                <p className="mt-2 text-xs text-[#817678]">This information will be included with your enquiry for HYNOVA's review.</p>
+              </div>
+            )}
 
             {step === 3 && (
               <div>
@@ -198,7 +205,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                   {[
                     ['Service', service],
                     ['What you need', details],
-                    ['Sizing / estimate', pricingSummary || 'To be confirmed by HYNOVA'],
+                    ['Additional details', additionalDetails.trim() || 'None provided'],
                     ['Location', `${town}, ${county}`],
                     ['Name', name],
                     ['Phone', phone],
@@ -206,7 +213,7 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
                   ].map(([label, value]) => <div key={label} className="py-3"><dt className="text-xs font-semibold text-[#817678]">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm text-[#332d2e]">{value}</dd></div>)}
                 </dl>
                 <p className="mt-4 rounded-xl bg-[#f7f3f3] p-3 text-xs leading-relaxed text-[#665b5d]">
-                  Any displayed price is an indicative estimate based on the published HYNOVA schedule, not a final quotation. A site survey confirms the final scope, measurements, transport and any excluded items.
+                  This request is not a confirmed booking or final quotation. HYNOVA will review the requirements and confirm scope, measurements, availability and pricing before issuing a quotation.
                 </p>
               </div>
             )}
