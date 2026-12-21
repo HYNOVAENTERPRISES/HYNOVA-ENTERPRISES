@@ -66,7 +66,27 @@ export const GuidedDiscovery: React.FC<{ initialCounty?: string }> = ({ initialC
           source: 'public-guided-discovery'
         })
       });
-      const result = await response.json() as LeadResponse;
+      const contentType = response.headers.get('content-type') || '';
+      let result: LeadResponse;
+      if (contentType.toLowerCase().includes('application/json')) {
+        try {
+          result = await response.json() as LeadResponse;
+        } catch {
+          throw new Error('The enquiry service returned an unreadable response. Please try again or contact HYNOVA on 0727 547 310.');
+        }
+      } else {
+        const responseText = await response.text();
+        console.error('HYNOVA enquiry API returned a non-JSON response', {
+          status: response.status,
+          contentType,
+          responsePreview: responseText.slice(0, 160)
+        });
+        throw new Error(
+          response.status === 404
+            ? 'The enquiry service is currently unavailable. Please contact HYNOVA on 0727 547 310.'
+            : `The enquiry service returned an unexpected response (HTTP ${response.status}). Please try again or contact HYNOVA on 0727 547 310.`
+        );
+      }
       if (!response.ok || !result.success || !result.leadRef) {
         throw new Error(result.error || 'We could not save your request. Please try again.');
       }
