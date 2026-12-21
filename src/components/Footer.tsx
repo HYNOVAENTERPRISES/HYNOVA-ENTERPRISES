@@ -43,78 +43,65 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="space-y-4 max-w-sm">
             <HynovaLogo variant="horizontal" size="md" />
             <p className="text-xs text-[#5C4D50] leading-relaxed">
-              We are Kenya&apos;s trusted technology advisor and turnkey infrastructure solutions provider. We deliver sizing, certified installation, and M-Pesa escrow protection for homes, businesses, and institutions.
+              Smart security and technology solutions for homes, apartments, businesses, schools and commercial properties. We design, install and maintain systems that help protect and connect the places that matter.
             </p>
             <div className="space-y-1.5 text-xs text-[#5C4D50]">
               <div className="flex items-center gap-2">
-                <Phone className="w-3.5 h-3.5 text-[#C01E25] shrink-0" />
-                <a href="tel:+254727547310" className="hover:text-[#C01E25] transition-colors font-bold">
+                <Phone className="w-3.5 h-3.5 text-[#BB0D15] shrink-0" />
+                <a href="tel:+254727547310" className="hover:text-[#BB0D15] transition-colors font-bold">
                   +254 727 547 310 / 0727 547 310
                 </a>
               </div>
               <div className="flex items-center gap-2">
-                <Mail className="w-3.5 h-3.5 text-[#C01E25] shrink-0" />
-                <a href="mailto:info@hynovaenterprises.com" className="hover:text-[#C01E25] transition-colors">
+                <Mail className="w-3.5 h-3.5 text-[#BB0D15] shrink-0" />
+                <a href="mailto:info@hynovaenterprises.com" className="hover:text-[#BB0D15] transition-colors">
                   info@hynovaenterprises.com
                 </a>
               </div>
               <div className="flex items-center gap-2">
-                <MapPin className="w-3.5 h-3.5 text-[#C01E25] shrink-0" />
-                <span>Nairobi, Kenya • Active in all 47 Counties</span>
+                <MapPin className="w-3.5 h-3.5 text-[#BB0D15] shrink-0" />
+                <span>Nairobi, Kenya • Service availability confirmed by location</span>
               </div>
             </div>
           </div>
 
-          {/* STRICT FOOTER LINKS: About, Solutions, Privacy Policy, Terms, Contact, Login */}
+          {/* Public customer navigation */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-8 text-sm font-bold text-[#5C4D50]">
             <button
               onClick={() => onNavigate('about')}
-              className="hover:text-[#C01E25] transition-colors cursor-pointer"
+              className="hover:text-[#BB0D15] transition-colors cursor-pointer"
             >
               About
             </button>
 
             <button
               onClick={() => onNavigate('solutions')}
-              className="hover:text-[#C01E25] transition-colors cursor-pointer"
+              className="hover:text-[#BB0D15] transition-colors cursor-pointer"
             >
               Solutions
             </button>
 
             <button
               onClick={() => handlePrivacyClick('privacy')}
-              className="hover:text-[#C01E25] transition-colors cursor-pointer"
+              className="hover:text-[#BB0D15] transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
 
             <button
               onClick={() => handlePrivacyClick('terms')}
-              className="hover:text-[#C01E25] transition-colors cursor-pointer"
+              className="hover:text-[#BB0D15] transition-colors cursor-pointer"
             >
               Terms
             </button>
 
             <button
-              onClick={() => onNavigate('technician-apply')}
-              className="hover:text-[#C01E25] transition-colors cursor-pointer"
-            >
-              Join HYNOVA
-            </button>
-
-            <button
               onClick={handleContactClick}
-              className="hover:text-[#C01E25] transition-colors cursor-pointer"
+              className="hover:text-[#BB0D15] transition-colors cursor-pointer"
             >
               Request a Quote
             </button>
 
-            <button
-              onClick={onOpenLoginModal}
-              className="hover:text-[#C01E25] text-[#C01E25] transition-colors cursor-pointer"
-            >
-              Login
-            </button>
           </div>
         </div>
 
@@ -126,12 +113,9 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
 
           <div className="flex items-center gap-4 text-xs">
-            <span className="text-[#C01E25] font-semibold flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Safaricom M-Pesa Escrow Protected
-            </span>
+            <span className="text-[#BB0D15] font-semibold">LIMITLESS ACCESS</span>
             <span>•</span>
-            <span>EPRA / NCA Standard Compliant</span>
+            <span>Smart security &amp; technology solutions</span>
           </div>
         </div>
       </div>
