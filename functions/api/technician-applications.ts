@@ -75,6 +75,15 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     if (projectExperience.length===0) return json({success:false,error:'Select at least one type of project you have worked on.'},400);
     if (summary.length>4000) return json({success:false,error:'Please shorten your project experience notes.'},400);
     if (body.privacyConsent!==true || body.termsAccepted!==true) return json({success:false,error:'Accept the professional commitments and privacy notice before submitting.'},400);
+    const applicantType=body.applicantType==='COMPANY'?'COMPANY':body.applicantType==='INDIVIDUAL'?'INDIVIDUAL':'';
+    if(!applicantType)return json({success:false,error:'Choose whether you are applying as an individual technician or a registered company.'},400);
+    if(applicantType==='COMPANY'){
+      const companyName=typeof body.companyName==='string'?body.companyName.trim():'';
+      const registration=typeof body.companyRegistrationNumber==='string'?body.companyRegistrationNumber.trim():'';
+      const documents=Array.isArray(body.companyDocuments)?body.companyDocuments.filter((v):v is string=>typeof v==='string'):[];
+      if(!companyName||companyName.length>180||!registration||registration.length>100||documents.length===0)
+        return json({success:false,error:'Company applications require the registered business name, registration number and selection of available statutory documents.'},400);
+    }
     const ip=request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
     if (!await verifyTurnstile(typeof body.turnstileToken==='string'?body.turnstileToken:'',env.TURNSTILE_SECRET_KEY||'',ip))
       return json({success:false,error:'Security verification failed. Please complete the security check and try again.'},400);
@@ -115,7 +124,7 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
         duplicateIdentity?'DUPLICATE_PENDING_REVIEW':'NOT_REQUIRED',duplicateIdentity?.application_ref||null).run();
     let notificationStatus='pending_configuration', businessEmailStatus='pending_configuration', customerEmailStatus='pending_configuration';
     if(env.RESEND_API_KEY&&env.BUSINESS_NOTIFICATION_EMAIL&&env.RESEND_FROM_EMAIL){
-      const summaryText=`Application reference: ${applicationRef}\\nApplicant: ${fullName}\\nPhone: ${phone}\\nEmail: ${email}\\nLocation: ${town}, ${county}\\nSkills: ${specialties.join(', ')}\\nStatus: PENDING REVIEW`;
+      const summaryText=`Application reference: ${applicationRef}\\nApplicant type: ${applicantType}\\nCompany: ${typeof body.companyName==='string'?body.companyName:'Not applicable'}\\nApplicant: ${fullName}\\nPhone: ${phone}\\nEmail: ${email}\\nLocation: ${town}, ${county}\\nSkills: ${specialties.join(', ')}\\nStatus: PENDING REVIEW`;
       const send=async(to:string,subject:string,text:string,suffix:string)=>{
         const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`hynova-technician-application-${applicationRef}-${suffix}`},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[to],subject,text})});
         if(!res.ok)throw new Error(`Email provider returned HTTP ${res.status}.`);
