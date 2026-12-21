@@ -80,9 +80,9 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
       return json({success:false,error:'Security verification failed. Please complete the security check and try again.'},400);
     const idType=body.idType==='PASSPORT'?'PASSPORT':body.idType==='NATIONAL_ID'?'NATIONAL_ID':'';
     const idCountry=typeof body.idCountry==='string'?body.idCountry.trim().toUpperCase():'';
-    const rawIdentity=typeof body.identityNumber==='string'?body.identityNumber.trim().toUpperCase().replace(/[\\s-]/g,''):'';
+    const rawIdentity=typeof body.identityNumber==='string'?body.identityNumber.trim().toUpperCase().replace(/[\s-]/g,''):'';
     if(!env.IDENTITY_HASH_KEY||!idType||!idCountry||idCountry.length!==2||(idCountry==='KE'&&idType!=='NATIONAL_ID')||
-      (idCountry!=='KE'&&idType!=='PASSPORT')||(idType==='NATIONAL_ID'&&!/^\\d{7,9}$/.test(rawIdentity))||
+      (idCountry!=='KE'&&idType!=='PASSPORT')||(idType==='NATIONAL_ID'&&!/^\d{7,9}$/.test(rawIdentity))||
       (idType==='PASSPORT'&&!/^[A-Z0-9]{6,12}$/.test(rawIdentity)))
       return json({success:false,error:'Enter a valid identity document type, issuing country and document number.'},400);
     const identityHash=await hmacSha256(env.IDENTITY_HASH_KEY,`hynova-technician-identity:v1:${idCountry}:${idType}:${rawIdentity}`);
