@@ -40,3 +40,22 @@ Migrations 0018 and 0019 are Preview-only for this implementation. Before applyi
 
 
 Migration 0020 records lead site surveys and adds a selected package code to each project workflow. Survey-dependent package quotations are blocked unless the lead has a completed, evidence-backed site survey. The quote API rejects a separate customer labour charge when the selected package already includes installation. Fixed-published package pricing cannot receive an additional cost-plus markup. The Google Business Profile package is blocked until management resolves the workbook/PDF KSh 20,000 versus KSh 15,000 published-price conflict. Survey records and status events are retained; no existing quote or enquiry is rewritten. Apply 0020 only after 0018 and 0019 on Preview. Production remains untouched.
+
+## Preview migration-ledger reconciliation
+
+Preview D1 currently has the schema and research seed from migration 0021, but has no `d1_migrations` table. Migration 0021 was applied through the D1 SQL endpoint and is not recorded in Wrangler's ledger. This is a bookkeeping gap; the verified schema is not evidence that earlier migrations are all represented in the ledger.
+
+**Do not run `wrangler d1 migrations apply` against this Preview database yet.** With no ledger, the command creates the bookkeeping table and treats every migration file as unapplied, applying them in numeric order. Some historical migrations may collide with existing objects or repeat data changes.
+
+Safe recovery procedure:
+
+1. Export/backup Preview D1 and pause automated remote migration application.
+2. Enumerate the exact migration filenames from the branch used for the deployment. For each migration, compare its complete DDL/DML effects with the Preview schema and data, and record evidence for whether it was applied. Do not infer application from a later table existing when an earlier data change or seed might be absent.
+3. Review duplicate numeric prefixes and ordering (including the two distinct 0012 files) against the deployed branch's actual migration set.
+4. Only after every historical file is accounted for, create/adopt the official Wrangler `d1_migrations` bookkeeping schema and record the exact relative filenames proven applied. Do not mark an unverified migration as applied.
+5. Read the ledger back, run `wrangler d1 migrations list` in Preview mode, and confirm only genuinely new migrations remain. Then apply one reviewed Preview migration at a time and verify its schema/data effects.
+6. Keep Production completely separate; do not use this Preview reconciliation as authorization to migrate Production.
+
+Cloudflare documents that `d1_migrations` is Wrangler's bookkeeping table and `migrations apply` diffs files against it, applying unrecorded files in numeric order: [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) and [D1 CLI commands](https://developers.cloudflare.com/d1/cli-commands/).
+
+Current check: the 9 migration-0021 tables and 4 indexes are present in Preview; no `d1_migrations` table exists. No migration or ledger write was run during this check. Full per-file historical reconciliation remains outstanding.
