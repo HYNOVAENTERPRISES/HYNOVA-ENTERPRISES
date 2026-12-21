@@ -39,7 +39,6 @@ import { KENYAN_COUNTIES } from '../data/mockData';
 import { GoogleMapsEngineService } from '../services/googleMapsEngine';
 import { SiteSurveyModal } from './SiteSurveyModal';
 import { GoogleMapsLocationPicker } from './GoogleMapsLocationPicker';
-import { googleSheetsOps } from '../services/googleSheetsService';
 import { getApiUrl } from '../services/apiConfig';
 
 interface AIRecommendationPortalProps {
@@ -70,6 +69,9 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   // Contact capture for CRM & Quotation Locking
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
+  const [town, setTown] = useState('');
+  const [contactConsent, setContactConsent] = useState(false);
   const [leadSuccessMsg, setLeadSuccessMsg] = useState(false);
   const [createdQuoteRef, setCreatedQuoteRef] = useState<string | null>(null);
   const [leadSaveError, setLeadSaveError] = useState<string | null>(null);
@@ -209,43 +211,53 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
   const handleSaveToCRM = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSolution || !recommendation) return;
-
+    if (!clientName.trim() || !clientPhone.trim() || !clientEmail.trim() || !town.trim() || !contactConsent) {
+      setLeadSaveError('Please complete your contact details, location and consent.');
+      return;
+    }
     setLeadSaveError(null);
     setIsSavingLead(true);
     try {
-      await googleSheetsOps.addCustomer({
-        purchaserName: clientName || 'Prospective Client',
-        purchaserPhone: clientPhone || '+254 7XX XXX XXX',
-        purchaserEmail: '',
-        installationRecipient: `${clientName || 'Client'} (Self)`,
-        installationLocation: county || 'Nairobi County',
-        propertyType: propertyType,
+      const service = selectedNeeds.some((n) => /solar|power/i.test(n))
+        ? 'Solar and backup power systems'
+        : selectedNeeds.some((n) => /network|starlink|wi-fi/i.test(n))
+          ? 'Structured network cabling'
+          : selectedNeeds.some((n) => /access|gate|biometric/i.test(n))
+            ? 'Biometric access control'
+            : 'CCTV installation';
+      const itemLines = activeSolution.items.map((item) =>
+        `- ${item.quantity} ${item.uom} ${item.name}: KES ${item.lineTotalInclVatKES.toLocaleString()} incl. VAT`
+      ).join('\n');
+      const details = [
+        `AI-generated indicative estimate: KES ${activeSolution.grandTotalInclVatKES.toLocaleString()} including VAT.`,
+        `Selected option: ${activeSolution.tierLabel} — ${activeSolution.headline}.`,
+        `Property: ${propertyType}. Budget ceiling: KES ${budgetKES.toLocaleString()}.`,
+        `Requirements: ${goals}`,
+        `Indicative itemisation:\n${itemLines}`,
+        `Subtotal before VAT: KES ${activeSolution.subtotalExclVatKES.toLocaleString()}; VAT: KES ${activeSolution.vatKES.toLocaleString()}.`,
+        'This is an indicative estimate for planning. HYNOVA will validate quantities, product availability, site conditions, costs and final scope before issuing an approved quotation. No booking or payment is created by this request.'
+      ].join('\n\n');
+      const response = await fetch(getApiUrl('/api/leads'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: clientName.trim(), phone: clientPhone.trim(), email: clientEmail.trim(),
+          service, details, county, town: town.trim(), consent: true
+        })
       });
-
-      const addedQuote = await googleSheetsOps.addQuote({
-        purchaserName: clientName || 'Prospective Client',
-        projectScope: `${recommendation.packageName} [${activeSolution.tierLabel}]: ${activeSolution.headline}`,
-        hardwareSubtotalKES: activeSolution.hardwareSubtotalExclVatKES,
-        labourKES: activeSolution.servicesSubtotalExclVatKES,
-        terms: '40% Mobilization Escrow, 40% Delivery, 20% Signoff',
-      });
-
-      setCreatedQuoteRef(addedQuote.quoteRef);
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Could not submit your estimate request.');
+      setCreatedQuoteRef(result.leadRef || null);
       setLeadSuccessMsg(true);
-      if (onLeadCaptured) {
-        onLeadCaptured({
-          name: clientName || 'Client Inquiry',
-          phone: clientPhone,
-          county,
-          budgetKES,
-          propertyType,
-          goals,
-          packageName: `${recommendation.packageName} (${activeSolution.tierLabel})`,
-          timestamp: new Date().toISOString(),
-        });
-      }
+      if (onLeadCaptured) onLeadCaptured({
+        name: clientName.trim(), phone: clientPhone.trim(), email: clientEmail.trim(),
+        county, town: town.trim(), budgetKES, propertyType, goals,
+        packageName: `${recommendation.packageName} (${activeSolution.tierLabel})`,
+        indicativeTotalKES: activeSolution.grandTotalInclVatKES, reference: result.leadRef,
+        timestamp: new Date().toISOString()
+      });
     } catch (err) {
-      setLeadSaveError(err instanceof Error ? err.message : 'Could not save your quote.');
+      setLeadSaveError(err instanceof Error ? err.message : 'Could not submit your estimate request.');
     } finally {
       setIsSavingLead(false);
     }
@@ -259,24 +271,24 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
         <header className="mb-8 sm:mb-10 text-center max-w-4xl mx-auto">
           <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-full bg-[#F0C9CB]/40 border border-[#DB7D81]/40 text-xs font-extrabold text-[#C01E25] mb-3">
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>Integrated Operations Engine • Kenya Nationwide</span>
+            <span>HYNOVA quotation planning assistant</span>
           </div>
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-[#1E1B1C] tracking-tight">
             AI Technology Solutions Advisor
           </h1>
           <p className="mt-3 text-sm sm:text-base text-[#5C4D50] max-w-2xl mx-auto leading-relaxed">
-            Enter your requirements in plain language. Our engine builds exactly three viable, catalog-grounded options bounded strictly by your budget ceiling with deterministic 16% VAT.
+            Describe your project and receive three product-based indicative options. HYNOVA can validate and revise the selected estimate before issuing the final quotation.
           </p>
 
           {/* Quick Integrity Badges */}
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-[#5C4D50]">
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Real Equipment SKUs</span>
+              <span>Catalog product references</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <Coins className="w-3.5 h-3.5 text-[#C01E25]" />
-              <span>Hard Budget Ceiling</span>
+              <span>Budget-aware options</span>
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <Receipt className="w-3.5 h-3.5 text-blue-600" />
@@ -284,7 +296,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
             </span>
             <span className="px-2.5 py-1 rounded-full bg-white border border-[#EEECEC] shadow-2xs flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-              <span>Truthful Zero-Technician State</span>
+              <span>Human-reviewed final quotation</span>
             </span>
           </div>
         </header>
@@ -1034,7 +1046,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 {/* LOCK QUOTATION & TRANSFER TO WORKFLOW */}
                 <div className="pt-2 border-t border-[#EEECEC] space-y-3">
                   <h4 className="text-xs font-black uppercase tracking-wider text-[#1E1B1C]">
-                    Lock Quotation & Transfer Exact Specification into Workflow
+                    Send Estimate to HYNOVA for Review
                   </h4>
 
                   {leadSuccessMsg ? (
@@ -1042,9 +1054,9 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
                         <div>
-                          <strong>Quotation #{createdQuoteRef || 'HYN-Q-EST'} Locked & Recorded in our Operations Registry!</strong>
+                          <strong>Estimate request received — Reference {createdQuoteRef || 'Pending'}</strong>
                           <p className="text-[11px] text-emerald-800">
-                            The exact bill of materials for {activeSolution.tierLabel} (KES {activeSolution.grandTotalInclVatKES.toLocaleString()}) has been transferred to your customer file.
+                            Your indicative estimate of KES {activeSolution.grandTotalInclVatKES.toLocaleString()} has been sent to HYNOVA for review. It is not a final quotation or payment request.
                           </p>
                         </div>
                       </div>
@@ -1067,29 +1079,18 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                       </p>
                     )}
                     <form onSubmit={handleSaveToCRM} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        placeholder="Your Name (e.g. Samuel Mutiso)"
-                        value={clientName}
-                        onChange={(e) => setClientName(e.target.value)}
-                        required
-                        className="text-xs bg-[#EEECEC]/50 border border-[#EEECEC] rounded-xl px-3 py-2.5 text-[#1E1B1C] outline-none focus:border-[#C01E25]"
-                      />
-                      <input
-                        type="tel"
-                        placeholder="M-Pesa Phone (e.g. 0722 000 000)"
-                        value={clientPhone}
-                        onChange={(e) => setClientPhone(e.target.value)}
-                        required
-                        className="text-xs bg-[#EEECEC]/50 border border-[#EEECEC] rounded-xl px-3 py-2.5 text-[#1E1B1C] outline-none focus:border-[#C01E25]"
-                      />
+                      <input type="text" placeholder="Your name" value={clientName} onChange={(e) => setClientName(e.target.value)} required className="text-xs bg-[#EEECEC]/50 border border-[#EEECEC] rounded-xl px-3 py-2.5 text-[#1E1B1C] outline-none focus:border-[#C01E25]" />
+                      <input type="tel" placeholder="Phone number (e.g. 0722 000 000)" value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} required className="text-xs bg-[#EEECEC]/50 border border-[#EEECEC] rounded-xl px-3 py-2.5 text-[#1E1B1C] outline-none focus:border-[#C01E25]" />
+                      <input type="email" placeholder="Email address" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} required className="text-xs bg-[#EEECEC]/50 border border-[#EEECEC] rounded-xl px-3 py-2.5 text-[#1E1B1C] outline-none focus:border-[#C01E25]" />
+                      <input type="text" placeholder="Town / Estate" value={town} onChange={(e) => setTown(e.target.value)} required className="text-xs bg-[#EEECEC]/50 border border-[#EEECEC] rounded-xl px-3 py-2.5 text-[#1E1B1C] outline-none focus:border-[#C01E25]" />
+                      <label className="sm:col-span-3 flex items-start gap-2 text-[11px] text-[#5C4D50]"><input type="checkbox" checked={contactConsent} onChange={(e) => setContactConsent(e.target.checked)} required className="mt-0.5 accent-[#BB0D15]" /> I agree that HYNOVA may contact me about this estimate and related project requirements.</label>
                       <button
                         type="submit"
                         disabled={isSavingLead}
                         className="bg-[#C01E25] hover:bg-[#a1181e] text-white text-xs font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>{isSavingLead ? 'Saving…' : `Lock Quote (${activeSolution.tierLabel})`}</span>
+                        <span>{isSavingLead ? 'Saving…' : `Request HYNOVA Review`}</span>
                       </button>
                     </form>
                     </>
