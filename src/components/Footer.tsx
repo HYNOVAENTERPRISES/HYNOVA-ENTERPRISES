@@ -68,6 +68,13 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Public customer navigation */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 sm:gap-8 text-sm font-bold text-[#5C4D50]">
             <button
+              onClick={() => onNavigate('technician-apply')}
+              className="hover:text-[#BB0D15] transition-colors cursor-pointer"
+            >
+              Join HYNOVA
+            </button>
+
+            <button
               onClick={() => onNavigate('about')}
               className="hover:text-[#BB0D15] transition-colors cursor-pointer"
             >
