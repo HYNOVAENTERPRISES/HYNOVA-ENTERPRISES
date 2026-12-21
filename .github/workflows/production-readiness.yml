@@ -2,7 +2,7 @@ name: Production readiness
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/project-procurement-lifecycle]
 
 permissions:
   contents: read
@@ -31,6 +31,14 @@ jobs:
         run: npx tsx scripts/test-hynova-technician-branding.ts
       - name: Approved public page content regression checks
         run: npx tsx scripts/test-public-page-content.ts
+      - name: Financial role and response security tests
+        run: npm run test:financial-access
+      - name: Isolated Preview notification routing tests
+        run: npx tsx scripts/test-notification-routing.ts
+      - name: HYNOVA procurement lifecycle and source provenance tests
+        run: npx tsx scripts/test-procurement-schema.ts
+      - name: HYNOVA product intelligence provenance and access contracts
+        run: npx tsx scripts/test-product-intelligence.ts
       - name: HYNOVA project workflow lifecycle tests
         run: npm run test:project-workflow
       - name: HYNOVA quotation commercial control tests

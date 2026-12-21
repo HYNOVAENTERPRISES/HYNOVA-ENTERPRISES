@@ -21,4 +21,7 @@ PRODUCTION_SMOKE_EXPECTED_TENANT_ID=replace-with-smoke-account-tenant-id
 # Optional server-side lead notification provider (never expose as VITE_ variables).
 RESEND_API_KEY=replace-with-resend-api-key
 BUSINESS_NOTIFICATION_EMAIL=info@hynovaenterprises.com
+# With TEST_MODE=true, email delivery is redirected only for synthetic *.invalid test records on a non-main Pages branch.
+NOTIFICATION_TEST_MODE=false
+NOTIFICATION_TEST_SINK_EMAIL=preview-sink@example.invalid
 RESEND_FROM_EMAIL="HYNOVA Website <notifications@hynovaenterprises.com>"

@@ -11,6 +11,7 @@ for migration in (
     "0002_seed_platform_organization.sql",
     "0003_paystack_invoices.sql",
     "0004_public_lead_enquiries.sql",
+    "0022_website_enquiry_status_notifications.sql",
 ):
     db.executescript((root / "migrations" / migration).read_text(encoding="utf-8"))
 
@@ -30,6 +31,10 @@ required = {
     "public_lead_rate_limits",
     "idx_lead_enquiries_org_created",
     "idx_lead_enquiries_followup",
+    "website_enquiry_status_notifications",
+    "idx_website_enquiry_notifications_idempotency",
+    "idx_website_enquiry_notifications_updated",
+    "idx_website_enquiry_notifications_lead",
 }
 assert required <= objects, f"Missing migrated objects: {required - objects}"
 
@@ -98,6 +103,45 @@ assert db.execute(
     ("HYN-ENQ-2026-TEST",),
 ).fetchone()[0] == "New"
 
+# Status notification constraints only: this test never calls Resend or sends email.
+def insert_status_notification(notification_id: str, previous: str, new: str, key: str) -> None:
+    db.execute(
+        """INSERT INTO website_enquiry_status_notifications
+           (notification_id, lead_ref, previous_status, new_status, idempotency_key,
+            actor_user_id, recipient_email, subject, delivery_status, attempts,
+            triggered_at, created_at, updated_at)
+           VALUES (?, 'HYN-ENQ-2026-TEST', ?, ?, ?, 'test-user',
+                   'test@example.invalid', 'Synthetic status update', 'pending', 0,
+                   '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z')""",
+        (notification_id, previous, new, key),
+    )
+
+insert_status_notification("status-event-1", "New", "Contacted", "request-key-1")
+try:
+    insert_status_notification("status-event-replay", "New", "Contacted", "request-key-1")
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("Repeated idempotency key was not rejected")
+insert_status_notification("status-event-2", "Contacted", "New", "request-key-2")
+insert_status_notification("status-event-3", "New", "Contacted", "request-key-3")
+assert db.execute(
+    "SELECT COUNT(*) FROM website_enquiry_status_notifications WHERE lead_ref = ?",
+    ("HYN-ENQ-2026-TEST",),
+).fetchone()[0] == 3
+try:
+    insert_status_notification("status-event-unchanged", "New", "New", "request-key-4")
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("Unchanged enquiry status was accepted")
+try:
+    insert_status_notification("status-event-invalid", "New", "Bogus", "request-key-5")
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("Invalid enquiry status was accepted")
+
 try:
     db.execute(
         """INSERT INTO lead_enquiries
@@ -113,4 +157,4 @@ except sqlite3.IntegrityError:
 else:
     raise AssertionError("Lead schema accepted an unapproved service or missing consent")
 
-print("Paystack and public lead migration constraint checks passed.")
+print("Paystack, public lead and enquiry status notification migration constraint checks passed.")
