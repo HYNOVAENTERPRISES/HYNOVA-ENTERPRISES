@@ -98,7 +98,7 @@ export const TechnicianApplication: React.FC<TechnicianApplicationProps> = ({ on
     if(step===1&&(!form.fullName.trim()||!/^((\+?254)|0)?[17]\d{8}$/.test(form.phone.replace(/[\s-]/g,''))||!/^\S+@\S+\.\S+$/.test(form.email)))return 'Enter your full name, a valid Kenyan mobile number and email address.';
     if(step===2&&(!form.county||!form.town.trim()))return 'Choose your county and enter your town or area.';
     if(step===3&&form.specialties.length===0)return 'Select at least one service you are experienced in.';
-    if(step===4&&(!form.experienceYears||!/^\d+$/.test(form.experienceYears)||Number(form.experienceYears)>60||form.experienceSummary.trim().length<20))return 'Enter your years of experience and describe your practical work in at least 20 characters.';
+    if(step===4&&(!form.experienceYears||!/^\d+$/.test(form.experienceYears)||Number(form.experienceYears)>60||form.projectExperience.length===0))return 'Select your years of experience and at least one project type.';
     if(step===1&&(!form.identityNumber.trim()||!form.idCountry||!form.idType))return 'Enter your identity document details to continue.';
     if(step===7&&(!form.termsAccepted||!form.privacyConsent))return 'Please accept the professional commitments and privacy notice before submitting.';
     return '';
