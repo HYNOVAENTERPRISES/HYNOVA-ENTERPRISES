@@ -144,7 +144,7 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
       const applicantHtml=emailShell('Application confirmation',applicantTitle,applicantBody);
       const applicantText=`Hello ${fullName},\n\nThank you. We have successfully received your ${isCompany?'company application to join the HYNOVA Network':'application to join the HYNOVA Technician Network'}.\n\nAPPLICATION REFERENCE\n${applicationRef}\n\nYour application is pending review. Our team will assess the information provided and contact you if clarification or supporting documents are required.\n\nSubmitting an application does not mean approval, appointment or confirmed work engagement.\n\nKind regards,\nHYNOVA Enterprises\nLIMITLESS ACCESS`;
       const send=async(to:string,subject:string,textBody:string,htmlBody:string,suffix:string)=>{
-        const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`hynova-network-application-${applicationRef}-${suffix}`},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[to],subject,text:textBody,html:htmlBody})});
+        const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`hynova-network-application-${applicationRef}-${suffix}`},body:JSON.stringify({from:`HYNOVA ENTERPRISES <${env.RESEND_FROM_EMAIL.match(/<([^>]+)>/)?.[1]||env.RESEND_FROM_EMAIL}>`,to:[to],subject,text:textBody,html:htmlBody})});
         if(!res.ok)throw new Error(`Email provider returned HTTP ${res.status}.`);
       };
       const results=await Promise.allSettled([
