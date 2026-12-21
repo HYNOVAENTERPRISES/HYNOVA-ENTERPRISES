@@ -65,12 +65,16 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     const experience = Number(body.experienceYears);
     const summary = typeof body.experienceSummary === 'string' ? body.experienceSummary.trim() : '';
     const specialties = Array.isArray(body.specialties) ? body.specialties.filter((v): v is string => typeof v === 'string').slice(0,30) : [];
-    if (!fullName || fullName.length>120 || !/^((\\+?254)|0)?[17]\\d{8}$/.test(phone.replace(/[\\s-]/g,'')) ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length>160 || !county || county.length>100 ||
-      !town || town.length>120 || !Number.isInteger(experience) || experience<0 || experience>60 ||
-      summary.length<20 || summary.length>4000 || specialties.length===0 || body.privacyConsent!==true || body.termsAccepted!==true) {
-      return json({success:false,error:'Complete the required fields, select at least one skill, and accept the privacy and professional commitments.'},400);
-    }
+    const projectExperience = Array.isArray(body.projectExperience) ? body.projectExperience.filter((v): v is string => typeof v === 'string').slice(0,30) : [];
+    if (!fullName || fullName.length>120) return json({success:false,error:'Enter your full legal name.'},400);
+    if (!/^((\+?254)|0)?[17]\d{8}$/.test(phone.replace(/[\s-]/g,''))) return json({success:false,error:'Enter a valid Kenyan mobile number.'},400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>160) return json({success:false,error:'Enter a valid email address.'},400);
+    if (!county || county.length>100 || !town || town.length>120) return json({success:false,error:'Choose your county and enter your town or area.'},400);
+    if (!Number.isInteger(experience) || experience<0 || experience>60) return json({success:false,error:'Select your years of practical experience.'},400);
+    if (specialties.length===0) return json({success:false,error:'Select at least one trade skill.'},400);
+    if (projectExperience.length===0) return json({success:false,error:'Select at least one type of project you have worked on.'},400);
+    if (summary.length>4000) return json({success:false,error:'Please shorten your project experience notes.'},400);
+    if (body.privacyConsent!==true || body.termsAccepted!==true) return json({success:false,error:'Accept the professional commitments and privacy notice before submitting.'},400);
     const ip=request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
     if (!await verifyTurnstile(typeof body.turnstileToken==='string'?body.turnstileToken:'',env.TURNSTILE_SECRET_KEY||'',ip))
       return json({success:false,error:'Security verification failed. Please complete the security check and try again.'},400);
