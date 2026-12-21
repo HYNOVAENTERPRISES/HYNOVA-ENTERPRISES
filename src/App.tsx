@@ -5,6 +5,7 @@ import { AppView, UserRole } from './types';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
 import { GuidedDiscovery } from './components/GuidedDiscovery';
+import { TechnicianApplication } from './components/TechnicianApplication';
 import { Footer } from './components/Footer';
 import { WhatsAppFloatingButton } from './components/WhatsAppFloatingButton';
 import { PortalLoginModal } from './components/PortalLoginModal';
@@ -128,6 +129,7 @@ export default function App() {
 
         {/* DEDICATED PUBLIC VIEWS */}
         {currentView === 'ai-recommendation' && <GuidedDiscovery initialCounty={selectedCounty} />}
+        {currentView === 'technician-apply' && <TechnicianApplication onNavigate={handleNavigate} />}
 
         {currentView === 'solutions' && (
           <SolutionsView
