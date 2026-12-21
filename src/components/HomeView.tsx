@@ -5,7 +5,7 @@ import { AppView } from '../types';
 interface HomeViewProps { onNavigate: (view: AppView) => void; }
 
 export const HomeView: React.FC<HomeViewProps> = ({ onNavigate }) => {
-  const benefits = ['Professional installation', 'Clear quotation process', 'Installation and maintenance'];
+  const benefits = ['Vetted Professionals', 'Transparent Pricing', 'Reliable Coordination'];
   const steps = [
     { title: 'Tell us what you need', description: 'Share your service request, property details and priorities.', icon: ClipboardList },
     { title: 'Review your quotation', description: 'We assess the scope and prepare a quotation for your approval.', icon: FileText },
@@ -18,7 +18,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate }) => {
           <div>
             <span className="inline-flex rounded-full bg-[#F0C9CB]/50 px-3 py-1.5 text-xs font-bold text-[#BB0D15]">HYNOVA ENTERPRISES • LIMITLESS ACCESS</span>
             <h1 className="mt-5 max-w-2xl text-4xl font-black leading-tight tracking-tight text-[#1E1B1C] sm:text-5xl lg:text-6xl">Your Property. Trusted Technicians. One Reliable Connection.</h1>
-            <p className="mt-6 max-w-xl text-base leading-relaxed text-[#5C4D50] sm:text-lg">From CCTV and access control to networking, solar and automation, HYNOVA designs, installs and maintains technology systems for homes and businesses.</p>
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-[#5C4D50] sm:text-lg">From CCTV installations to electrical work and property maintenance, HYNOVA connects you with vetted technical professionals and makes getting work done easier.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <button onClick={() => onNavigate('ai-recommendation')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#BB0D15] px-6 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">GET A QUOTE <ArrowRight className="h-4 w-4" /></button>
               <button onClick={() => onNavigate('solutions')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#DB7D81]/60 bg-white px-6 py-3 text-sm font-bold text-[#1E1B1C] transition hover:bg-[#F0C9CB]/30">EXPLORE OUR SERVICES</button>
@@ -32,12 +32,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate }) => {
               <div className="rounded-2xl bg-[#F0C9CB]/30 p-5">
                 <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#BB0D15] text-white"><Home className="h-5 w-5" /></div>
                 <h2 className="text-lg font-extrabold text-[#1E1B1C]">HYNOVA HOME</h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Security and technology systems for homes, apartments and private properties.</p>
+                <p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Technical solutions for your home, land and property.</p>
               </div>
               <div className="rounded-2xl bg-[#EEECEC]/70 p-5">
                 <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#1E1B1C] text-white"><Building2 className="h-5 w-5" /></div>
                 <h2 className="text-lg font-extrabold text-[#1E1B1C]">HYNOVA BUSINESS</h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Security, connectivity and automation systems for offices and commercial properties.</p>
+                <p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Technical solutions for offices, commercial properties and organisations.</p>
               </div>
             </div>
             <p className="mt-5 text-xs leading-relaxed text-[#817678]">Tell us about your property and requirements. Our team will help clarify the scope and next steps.</p>

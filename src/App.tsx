@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { AppView, UserRole } from './types';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
-import { GuidedDiscovery } from './components/GuidedDiscovery';
+import { AIRecommendationPortal } from './components/AIRecommendationPortal';
 import { Footer } from './components/Footer';
 import { WhatsAppFloatingButton } from './components/WhatsAppFloatingButton';
 import { PortalLoginModal } from './components/PortalLoginModal';
@@ -127,7 +127,7 @@ export default function App() {
         {currentView === 'home' && <HomeView onNavigate={handleNavigate} />}
 
         {/* DEDICATED PUBLIC VIEWS */}
-        {currentView === 'ai-recommendation' && <GuidedDiscovery initialCounty={selectedCounty} />}
+        {currentView === 'ai-recommendation' && <AIRecommendationPortal onNavigate={handleNavigate} initialPrompt={quickPrompt} selectedCounty={selectedCounty} onLeadCaptured={handleLeadCaptured} />}
 
         {currentView === 'solutions' && (
           <SolutionsView
