@@ -226,15 +226,15 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
             ? 'Biometric access control'
             : 'CCTV installation';
       const itemLines = activeSolution.items.map((item) =>
-        \`- \${item.quantity} \${item.uom} \${item.name}: KES \${item.lineTotalInclVatKES.toLocaleString()} incl. VAT\`
+        `- ${item.quantity} ${item.uom} ${item.name}: KES ${item.lineTotalInclVatKES.toLocaleString()} incl. VAT`
       ).join('\n');
       const details = [
-        \`AI-generated indicative estimate: KES \${activeSolution.grandTotalInclVatKES.toLocaleString()} including VAT.\`,
-        \`Selected option: \${activeSolution.tierLabel} — \${activeSolution.headline}.\`,
-        \`Property: \${propertyType}. Budget ceiling: KES \${budgetKES.toLocaleString()}.\`,
-        \`Requirements: \${goals}\`,
-        \`Indicative itemisation:\n\${itemLines}\`,
-        \`Subtotal before VAT: KES \${activeSolution.subtotalExclVatKES.toLocaleString()}; VAT: KES \${activeSolution.vatKES.toLocaleString()}.\`,
+        `AI-generated indicative estimate: KES ${activeSolution.grandTotalInclVatKES.toLocaleString()} including VAT.`,
+        `Selected option: ${activeSolution.tierLabel} — ${activeSolution.headline}.`,
+        `Property: ${propertyType}. Budget ceiling: KES ${budgetKES.toLocaleString()}.`,
+        `Requirements: ${goals}`,
+        `Indicative itemisation:\n${itemLines}`,
+        `Subtotal before VAT: KES ${activeSolution.subtotalExclVatKES.toLocaleString()}; VAT: KES ${activeSolution.vatKES.toLocaleString()}.`,
         'This is an indicative estimate for planning. HYNOVA will validate quantities, product availability, site conditions, costs and final scope before issuing an approved quotation. No booking or payment is created by this request.'
       ].join('\n\n');
       const response = await fetch(getApiUrl('/api/leads'), {
@@ -252,7 +252,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
       if (onLeadCaptured) onLeadCaptured({
         name: clientName.trim(), phone: clientPhone.trim(), email: clientEmail.trim(),
         county, town: town.trim(), budgetKES, propertyType, goals,
-        packageName: \`\${recommendation.packageName} (\${activeSolution.tierLabel})\`,
+        packageName: `${recommendation.packageName} (${activeSolution.tierLabel})`,
         indicativeTotalKES: activeSolution.grandTotalInclVatKES, reference: result.leadRef,
         timestamp: new Date().toISOString()
       });
