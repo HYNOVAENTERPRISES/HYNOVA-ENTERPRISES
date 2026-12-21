@@ -1046,7 +1046,7 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                 {/* LOCK QUOTATION & TRANSFER TO WORKFLOW */}
                 <div className="pt-2 border-t border-[#EEECEC] space-y-3">
                   <h4 className="text-xs font-black uppercase tracking-wider text-[#1E1B1C]">
-                    Lock Quotation & Transfer Exact Specification into Workflow
+                    Send Estimate to HYNOVA for Review
                   </h4>
 
                   {leadSuccessMsg ? (
@@ -1054,9 +1054,9 @@ export const AIRecommendationPortal: React.FC<AIRecommendationPortalProps> = ({
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
                         <div>
-                          <strong>Quotation #{createdQuoteRef || 'HYN-Q-EST'} Locked & Recorded in our Operations Registry!</strong>
+                          <strong>Estimate request received — Reference {createdQuoteRef || 'Pending'}</strong>
                           <p className="text-[11px] text-emerald-800">
-                            Your indicative estimate of KES {activeSolution.grandTotalInclVatKES.toLocaleString()} has been sent to HYNOVA for review. This is not yet a formally approved quotation.
+                            Your indicative estimate of KES {activeSolution.grandTotalInclVatKES.toLocaleString()} has been sent to HYNOVA for review. It is not a final quotation or payment request.
                           </p>
                         </div>
                       </div>
