@@ -75,3 +75,20 @@ No Production migration has been or will be run for this PR.
 Latest Preview deployment: [df65fefc](https://df65fefc.hynova-enterprises.pages.dev), built from docs-only head `3cc54617de4842738396c43bf2976395b2386106`, status `success`. Application code is the same as [e368b2a8](https://e368b2a8.hynova-enterprises.pages.dev), built from `e47a461a5377805029adeda97af56d4415cef3c6`. Stable branch Preview alias: [codex-approved-procurement-l](https://codex-approved-procurement-l.hynova-enterprises.pages.dev). Preview URLs are publicly reachable unless an existing access policy restricts them; that policy was not verified. Authenticated browser sign-in and live workflow/API tests on this build are NOT PERFORMED.
 
 No Production deployment, Production D1 migration/write, secret change, DNS change, or custom-domain change was performed. Production remains untouched.
+
+## Recheck addendum — environment, migration ledger and research
+
+This addendum supersedes older statements in this report where they conflict with the recheck below. It does not convert contract tests or data inspection into authenticated end-to-end acceptance.
+
+| Check | Actual result |
+|---|---|
+| Preview `GEMINI_API_KEY` | **ABSENT** from the Pages Preview variable-name/type list. No secret value was read. Live Google Search-grounded research and provider behavior are **NOT PERFORMED**. Required setup to test: add `GEMINI_API_KEY` as a Preview encrypted secret, then deploy Preview and execute the management research flow. |
+| Preview D1 migration 0021 objects | **PRESENT**: all 9 `hynova_*` tables and 4 expected indexes were found. |
+| Wrangler migration ledger | **ABSENT**: no `d1_migrations` table. No migration or bookkeeping write was performed during this recheck. Do not run Wrangler apply until all historical migration files have been compared with Preview and the missing history can be reconciled safely; see [migration notes](../migrations/README.md). |
+| Preview build | Last observed successful deployment `8cef2784` was for docs/code head `7011336820992432db28694a97533edd164f04ac`. Subsequent documentation commits may trigger a newer Preview build; verify its completion before using the updated report as deployment evidence. |
+| Authenticated application flows | Still **NOT PERFORMED**. `info@hynovaenterprises.com` is the only supplied identity and is Owner-only. It cannot establish Finance, Operations/Dispatch, Technician, Customer or second-tenant permissions. No role or membership was changed. |
+| Enquiry/application notifications | **NOT PERFORMED** against live recipients. No isolated notification sink or controlled mailbox was available in this recheck. |
+
+The existing repository implementation and CI checks provide contract/regression evidence only. The central product-intelligence goal is an evidence-backed commercial decision packet: exact technical design and compatible alternatives, complete SKU-level BOM, dated and qualified Kenyan listings, cost/price provenance, uncertainties/risks, and a human-reviewed commercial recommendation. Current 4-channel CCTV state remains a DRAFT with unresolved camera/storage/cable/mounting/network/monitor/UPS inputs; it is not quote-ready. No market estimate was promoted to supplier-confirmed cost or used to change an accepted quotation.
+
+Production remains untouched: no Production deployment, Production D1 migration/write, secret update, DNS change or domain change was performed.
