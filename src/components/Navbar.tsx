@@ -175,7 +175,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   HYNOVA Technology Fulfillment Network
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F0C9CB]/40 text-[#BB0D15] border border-[#DB7D81]/40">
-                  All 47 Counties Supported
+                  Service availability confirmed by location
                 </span>
                 {isAuthenticated && (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
@@ -212,7 +212,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             </div>
 
-            {/* 2-Column Clean Mega Grid: Main Navigation & Instant Sizing Card */}
+            {/* 2-Column Clean Mega Grid: Main Navigation & Request a Quotation Card */}
             <div className="grid grid-cols-12 gap-8 items-start">
               
               {/* Column 1: Main Navigation (Clean & Uncrowded) */}
