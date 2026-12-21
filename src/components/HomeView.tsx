@@ -16,7 +16,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate }) => {
       <section className="relative overflow-hidden bg-gradient-to-br from-[#FFFFFF] via-[#F0C9CB]/25 to-[#EEECEC]/70">
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-16 sm:px-6 sm:py-24 lg:grid-cols-2 lg:px-8">
           <div>
-            <span className="inline-flex rounded-full bg-[#F0C9CB]/50 px-3 py-1.5 text-xs font-bold text-[#BB0D15]">HYNOVA ENTERPRISES</span>
+            <span className="inline-flex rounded-full bg-[#F0C9CB]/50 px-3 py-1.5 text-xs font-bold text-[#BB0D15]">HYNOVA ENTERPRISES • LIMITLESS ACCESS</span>
             <h1 className="mt-5 max-w-2xl text-4xl font-black leading-tight tracking-tight text-[#1E1B1C] sm:text-5xl lg:text-6xl">Your Property. Trusted Technicians. One Reliable Connection.</h1>
             <p className="mt-6 max-w-xl text-base leading-relaxed text-[#5C4D50] sm:text-lg">From CCTV installations to electrical work and property maintenance, HYNOVA connects you with vetted technical professionals and makes getting work done easier.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
