@@ -178,9 +178,31 @@ function pageHtml(page) {
       ['Smart home automation', 'Smart home automation and property technology solutions.'],
     ]) graph.push({ '@type': 'Service', name, description, provider: { '@id': `${SITE}/#organization` }, areaServed: { '@type': 'Country', name: 'Kenya' } });
   }
-  let html = template.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(page.title)}</title>`);
-  html = html.replace(/<meta name="description" content="[^"]*"\s*\/>/, `<meta name="description" content="${escapeHtml(page.description)}" />`);
-  html = html.replace('</head>', `<meta name="robots" content="index,follow,max-image-preview:large" />\n    <link rel="canonical" href="${canonical}" />\n    <meta property="og:type" content="website" />\n    <meta property="og:site_name" content="HYNOVA Enterprises" />\n    <meta property="og:title" content="${escapeHtml(page.title)}" />\n    <meta property="og:description" content="${escapeHtml(page.description)}" />\n    <meta property="og:url" content="${canonical}" />\n    <meta property="og:image" content="${image}" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="${escapeHtml(page.title)}" />\n    <meta name="twitter:description" content="${escapeHtml(page.description)}" />\n    <meta name="twitter:image" content="${image}" />\n    <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>\n  </head>`);
+  let html = template.replace(/<title>[^<]*<\\/title>/, `<title>${escapeHtml(page.title)}</title>`);
+  const upsertMeta = (attribute, key, value) => {
+    const tag = `<meta ${attribute}="${key}" content="${escapeHtml(value)}" />`;
+    const needle = `<meta ${attribute}="${key}"`;
+    const position = html.indexOf(needle);
+    if (position >= 0) {
+      const tagEnd = html.indexOf('>', position) + 1;
+      html = `${html.slice(0, position)}${tag}${html.slice(tagEnd)}`;
+    } else {
+      html = html.replace('</head>', `    ${tag}\\n  </head>`);
+    }
+  };
+  upsertMeta('name', 'description', page.description);
+  upsertMeta('name', 'robots', 'index,follow,max-image-preview:large');
+  upsertMeta('property', 'og:type', 'website');
+  upsertMeta('property', 'og:site_name', 'HYNOVA Enterprises');
+  upsertMeta('property', 'og:title', page.title);
+  upsertMeta('property', 'og:description', page.description);
+  upsertMeta('property', 'og:url', canonical);
+  upsertMeta('property', 'og:image', image);
+  upsertMeta('name', 'twitter:card', 'summary_large_image');
+  upsertMeta('name', 'twitter:title', page.title);
+  upsertMeta('name', 'twitter:description', page.description);
+  upsertMeta('name', 'twitter:image', image);
+  html = html.replace('</head>', `<link rel="canonical" href="${canonical}" />\\n    <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\\\u003c')}</script>\\n  </head>`);
   html = html.replace(/<div id="root"><\/div>/, `<div id="root">${body}</div>`);
   return html;
 }
