@@ -3,7 +3,7 @@ import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 
 type Identity = { email: string | null; role: string | null; platformAdmin: boolean };
 interface Props { onSignOut: () => void }
-const STAFF_ROLES = new Set(['SALES','OPERATIONS','FINANCE','DISPATCH']);
+const STAFF_ROLES = new Set(['SALES','OPERATIONS','FINANCE','DISPATCH','ADMIN','EXECUTIVE']);
 
 const areas = [
   ['Website enquiries','Review new customer requests and manage follow-up.','SALES · OPERATIONS'],
