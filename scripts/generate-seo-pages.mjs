@@ -176,7 +176,7 @@ function pageHtml(page) {
       ['Access control and intercom systems', 'Access control and intercom solutions for managed properties.'],
       ['Electric fencing and automated gates', 'Electric fencing and gate automation project coordination.'],
       ['Smart home automation', 'Smart home automation and property technology solutions.'],
-    ]) graph.push({ '@type': 'Service', name, description, provider: { '@id': `${SITE}/#organization` }, areaServed: { '@type': 'Country', name: 'Kenya' } });
+    ]) graph.push({ '@type': 'Service', name, description, provider: { '@id': `${SITE}/#organization` }, areaServed: ['Nairobi County', 'Kiambu County', 'Kajiado County'].map((name) => ({ '@type': 'AdministrativeArea', name })) });
   }
   let html = template.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(page.title)}</title>`);
   const upsertMeta = (attribute, key, value) => {
