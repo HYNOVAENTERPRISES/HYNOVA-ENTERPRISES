@@ -64,7 +64,7 @@ export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, 
     <div className="bg-white">
       <section className="border-b border-[#EEECEC] bg-gradient-to-br from-white via-[#F0C9CB]/15 to-[#EEECEC]/40">
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-          <button onClick={() => onNavigate('resources')} className="inline-flex items-center gap-2 text-sm font-bold text-[#BB0D15] hover:text-[#920A10]"><ArrowLeft className="h-4 w-4" /> All resources</button>
+          <a href="/resources/" onClick={(event) => { event.preventDefault(); onNavigate('resources'); }} className="inline-flex items-center gap-2 text-sm font-bold text-[#BB0D15] hover:text-[#920A10]"><ArrowLeft className="h-4 w-4" /> All resources</a>
           <div className="mt-8 max-w-3xl">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#817678]"><BookOpen className="h-4 w-4 text-[#BB0D15]" /><span>HYNOVA Resources</span><ChevronRight className="h-3 w-3" /><span>{article.category}</span></div>
             <h1 className="mt-4 text-3xl font-black leading-tight tracking-tight text-[#1E1B1C] sm:text-4xl lg:text-5xl">{article.title}</h1>
@@ -105,7 +105,7 @@ export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, 
         <aside className="h-fit rounded-2xl border border-[#EEECEC] bg-[#FAF9F9] p-5">
           <p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">Related guides</p>
           <div className="mt-3 space-y-1">
-            {relatedArticles.map((item) => item && <button key={item.slug} onClick={() => onOpenArticle(item.slug)} className="group flex w-full items-start justify-between gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold text-[#5C4D50] transition hover:bg-white hover:text-[#BB0D15]"><span>{item.title}</span><ChevronRight className="mt-0.5 h-4 w-4 shrink-0" /></button>)}
+            {relatedArticles.map((item) => item && <a key={item.slug} href={`/resources/${item.slug}/`} onClick={(event) => { event.preventDefault(); onOpenArticle(item.slug); }} className="group flex w-full items-start justify-between gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold text-[#5C4D50] transition hover:bg-white hover:text-[#BB0D15]"><span>{item.title}</span><ChevronRight className="mt-0.5 h-4 w-4 shrink-0" /></a>)}
           </div>
           <a href="/solutions/" className="mt-4 inline-flex items-center gap-2 text-sm font-extrabold text-[#BB0D15]">Explore HYNOVA solutions <ArrowRight className="h-4 w-4" /></a>
           <a href={campaignUrl} className="mt-4 flex items-center gap-2 rounded-xl bg-[#BB0D15] px-4 py-3 text-sm font-extrabold text-white">Assess My Property <ArrowRight className="h-4 w-4" /></a>
