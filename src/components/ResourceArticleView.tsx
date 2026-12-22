@@ -21,6 +21,9 @@ export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, 
       document.head.appendChild(description);
     }
     description.setAttribute('content', article.description);
+    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
+    canonical.href = `https://hynovaenterprises.com/resources/${article.slug}/`;
     return () => { document.title = 'HYNOVA Enterprises | Kenya Property Technology & Technical Solutions'; };
   }, [article]);
 
