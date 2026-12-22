@@ -25,17 +25,32 @@ import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
 import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
-import { ResourcesView } from './components/ResourcesView';
+import { ResourcesView, resourceArticles } from './components/ResourcesView';
+import { applySeoMetadata } from './services/seo';
 import { ResourceArticleView } from './components/ResourceArticleView';
 import { ApartmentSecurityMaintenanceView } from './components/ApartmentSecurityMaintenanceView';
 
-const getInitialPublicView = (): AppView => {
-  const path = window.location.pathname.replace(/\/$/, '');
+const publicViewPaths: Partial<Record<AppView, string>> = {
+  home: '/',
+  solutions: '/solutions/',
+  'how-it-works': '/how-it-works/',
+  about: '/about/',
+  contact: '/contact/',
+  'technician-apply': '/join/',
+  resources: '/resources/',
+  'security-maintenance': '/apartment-security-system-maintenance-nairobi/',
+};
+
+const getPublicViewFromPath = (pathname: string): AppView => {
+  const path = pathname.replace(/\/$/, '') || '/';
   if (path === '/resources') return 'resources';
   if (path === '/apartment-security-system-maintenance-nairobi') return 'security-maintenance';
   if (path.startsWith('/resources/')) return 'resource-article';
-  return 'home';
+  const match = Object.entries(publicViewPaths).find(([, route]) => (route || '/').replace(/\/$/, '') === path);
+  return (match?.[0] as AppView | undefined) || 'home';
 };
+
+const getInitialPublicView = (): AppView => getPublicViewFromPath(window.location.pathname);
 
 export default function App() {
   const [currentView, setCurrentView] = useState<AppView>(getInitialPublicView);
@@ -52,20 +67,23 @@ export default function App() {
   const [isSiteSurveyModalOpen, setIsSiteSurveyModalOpen] = useState<boolean>(false);
   const [privacyTermsType, setPrivacyTermsType] = useState<'privacy' | 'terms' | null>(null);
 
-  // Keep public resource URLs shareable and support browser back/forward.
+  // Keep public URLs shareable and support browser back/forward navigation.
   useEffect(() => {
     const syncPath = () => {
       const path = window.location.pathname.replace(/\/$/, '');
-      if (path === '/resources') setCurrentView('resources');
-      else if (path === '/apartment-security-system-maintenance-nairobi') setCurrentView('security-maintenance');
-      else if (path.startsWith('/resources/')) {
-        setCurrentView('resource-article');
-        setResourceSlug(path.split('/').filter(Boolean)[1] || '');
-      } else setCurrentView('home');
+      setCurrentView(getPublicViewFromPath(path));
+      if (path.startsWith('/resources/')) setResourceSlug(path.split('/').filter(Boolean)[1] || '');
+      else setResourceSlug('');
     };
     window.addEventListener('popstate', syncPath);
     return () => window.removeEventListener('popstate', syncPath);
-  }, [currentView]);
+  }, []);
+
+  // Keep search metadata aligned with the active public page.
+  useEffect(() => {
+    const article = resourceArticles.find((item) => item.slug === resourceSlug);
+    applySeoMetadata(currentView, resourceSlug, article);
+  }, [currentView, resourceSlug]);
 
   // Scroll to top on view change
   useEffect(() => {
@@ -88,14 +106,13 @@ export default function App() {
       setPrivacyTermsType('terms');
       return;
     }
-    if (view === 'resources') {
-      window.history.pushState({}, '', '/resources/');
-      setCurrentView('resources');
+    const publicPath = publicViewPaths[view];
+    if (publicPath) {
+      window.history.pushState({}, '', publicPath);
       setResourceSlug('');
-      return;
-    }
-    if (currentView === 'resources' || currentView === 'resource-article' || currentView === 'security-maintenance') {
+    } else if (currentView === 'resources' || currentView === 'resource-article' || currentView === 'security-maintenance') {
       window.history.pushState({}, '', '/');
+      setResourceSlug('');
     }
     setCurrentView(view);
   };
