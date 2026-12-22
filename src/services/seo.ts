@@ -142,7 +142,7 @@ export function applySeoMetadata(view: AppView, slug: string, article?: ArticleM
       name,
       description,
       provider: { '@id': `${SITE_URL}/#organization` },
-      areaServed: { '@type': 'Country', name: 'Kenya' },
+      areaServed: ['Nairobi County', 'Kiambu County', 'Kajiado County'].map((name) => ({ '@type': 'AdministrativeArea', name })),
     })));
   }
 
