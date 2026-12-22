@@ -94,7 +94,7 @@ export default function App() {
       setResourceSlug('');
       return;
     }
-    if (currentView === 'resources' || currentView === 'resource-article') {
+    if (currentView === 'resources' || currentView === 'resource-article' || currentView === 'security-maintenance') {
       window.history.pushState({}, '', '/');
     }
     setCurrentView(view);
