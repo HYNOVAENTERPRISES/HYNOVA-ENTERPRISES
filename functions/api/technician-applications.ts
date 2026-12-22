@@ -99,10 +99,14 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     if(!/^[A-Za-z0-9_-]{8,100}$/.test(submissionKey)) return json({success:false,error:'Your application session has expired. Please refresh the form and try again.'},400);
     const existing=await env.DB.prepare('SELECT application_ref,status,notification_status FROM technician_applications WHERE submission_key=?').bind(submissionKey).first<any>();
     if(existing)return json({success:true,applicationRef:existing.application_ref,status:existing.status,notificationStatus:existing.notification_status,alreadySubmitted:true});
-    const duplicateIdentity=await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE id_hash=? LIMIT 1').bind(identityHash).first<{application_ref:string}>();
     const emailNormalized=email;
-    const duplicateEmail=await env.DB.prepare('SELECT application_ref FROM technician_applications WHERE email_normalized=? LIMIT 1').bind(emailNormalized).first<any>();
-    if(duplicateEmail)return json({success:false,error:'An application already exists for this email address. Contact HYNOVA support if you need to amend it.'},409);
+    const findIdentityApplication=()=>env.DB.prepare("SELECT application_ref,status,notification_status FROM technician_applications WHERE id_hash=? AND COALESCE(identity_review_status,'') <> 'DUPLICATE_PENDING_REVIEW' ORDER BY created_at ASC LIMIT 1").bind(identityHash).first<{application_ref:string;status:string;notification_status:string}>();
+    const findEmailApplication=()=>env.DB.prepare('SELECT application_ref,status,notification_status FROM technician_applications WHERE email_normalized=? ORDER BY created_at ASC LIMIT 1').bind(emailNormalized).first<{application_ref:string;status:string;notification_status:string}>();
+    const duplicateResponse=(existing:{application_ref:string;status:string;notification_status:string},reason:'identity'|'email')=>json({success:false,duplicate:true,applicationRef:existing.application_ref,status:existing.status,notificationStatus:existing.notification_status,message:reason==='identity'?'An application already exists for this identity document. Please keep the existing application reference below; you do not need to submit another application.':'An application already exists for this email address. Please keep the existing application reference below or contact HYNOVA support if you need to amend it.'},409);
+    const duplicateIdentity=await findIdentityApplication();
+    if(duplicateIdentity)return duplicateResponse(duplicateIdentity,'identity');
+    const duplicateEmail=await findEmailApplication();
+    if(duplicateEmail)return duplicateResponse(duplicateEmail,'email');
     const nowMs=Date.now(), ipHash=await sha256('hynova-technician-application-ip:'+ip), emailHash=await sha256('hynova-technician-application-email:'+emailNormalized);
     const phoneHash=await sha256('hynova-technician-application-phone:'+phone.replace(/[\\s-]/g,''));
     const limits=await Promise.all([
@@ -114,14 +118,22 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     if(limits[0]>10||limits[1]>30||limits[2]>3||limits[3]>3||limits[4]>globalLimit)return json({success:false,error:'Application limit reached. Please try again later.'},429);
     const now=new Date().toISOString(), applicationId='hna_'+randomHex(16), applicationRef='HYN-TECH-'+new Date().getUTCFullYear()+'-'+randomHex(4).toUpperCase();
     const safe={...body,identityNumber:undefined,turnstileToken:undefined,submissionKey:undefined,website:undefined,privacyConsent:true,termsAccepted:true};
-    await env.DB.prepare(`INSERT INTO technician_applications
-      (application_id,application_ref,full_name,phone,email,county,town,specialties_json,application_json,status,created_at,updated_at,
-       notification_status,notification_error,submission_key,email_normalized,id_type,id_hash,id_last4,id_country,identity_review_status,duplicate_of_application_ref)
-      VALUES(?,?,?,?,?,?,?,?,?,'PENDING REVIEW',?,?,'pending_configuration',?,?,?,?,?,?,?,?,?)`)
-      .bind(applicationId,applicationRef,fullName,phone,email,county,town,JSON.stringify(specialties),JSON.stringify(safe),now,now,
-        (!env.RESEND_API_KEY||!env.BUSINESS_NOTIFICATION_EMAIL||!env.RESEND_FROM_EMAIL)?'Email notification provider is not configured.':null,
-        submissionKey,emailNormalized,idType,identityHash,rawIdentity.slice(-4),idCountry,
-        duplicateIdentity?'DUPLICATE_PENDING_REVIEW':'NOT_REQUIRED',duplicateIdentity?.application_ref||null).run();
+    try {
+      await env.DB.prepare(`INSERT INTO technician_applications
+        (application_id,application_ref,full_name,phone,email,county,town,specialties_json,application_json,status,created_at,updated_at,
+         notification_status,notification_error,submission_key,email_normalized,id_type,id_hash,id_last4,id_country,identity_review_status,duplicate_of_application_ref)
+        VALUES(?,?,?,?,?,?,?,?,?,'PENDING REVIEW',?,?,'pending_configuration',?,?,?,?,?,?,?,?,?)`)
+        .bind(applicationId,applicationRef,fullName,phone,email,county,town,JSON.stringify(specialties),JSON.stringify(safe),now,now,
+          (!env.RESEND_API_KEY||!env.BUSINESS_NOTIFICATION_EMAIL||!env.RESEND_FROM_EMAIL)?'Email notification provider is not configured.':null,
+          submissionKey,emailNormalized,idType,identityHash,rawIdentity.slice(-4),idCountry,'NOT_REQUIRED',null).run();
+    } catch (insertError) {
+      const insertErrorMessage=insertError instanceof Error?insertError.message:String(insertError);
+      if(!insertErrorMessage.includes('UNIQUE constraint failed'))throw insertError;
+      const [identityMatch,emailMatch]=await Promise.all([findIdentityApplication(),findEmailApplication()]);
+      if(identityMatch)return duplicateResponse(identityMatch,'identity');
+      if(emailMatch)return duplicateResponse(emailMatch,'email');
+      throw insertError;
+    }
     let notificationStatus='pending_configuration', businessEmailStatus='pending_configuration', customerEmailStatus='pending_configuration';
     if(env.RESEND_API_KEY&&env.BUSINESS_NOTIFICATION_EMAIL&&env.RESEND_FROM_EMAIL){
       const isCompany=applicantType==='COMPANY';
