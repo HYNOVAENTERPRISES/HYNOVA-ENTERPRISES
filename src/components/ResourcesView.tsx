@@ -99,6 +99,14 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) =
         <div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">Property technology guides</p><h2 className="mt-2 text-2xl font-extrabold text-[#1E1B1C]">Explore our latest resources</h2></div>
         <p className="max-w-md text-sm text-[#5C4D50]">Straightforward information to help you plan, maintain and improve your property's systems.</p>
       </div>
+      <div className="mb-8 rounded-2xl border border-[#DB7D81]/40 bg-[#F0C9CB]/20 p-6 sm:flex sm:items-center sm:justify-between sm:gap-8 sm:p-8">
+        <div className="max-w-2xl">
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">Property security support</p>
+          <h2 className="mt-2 text-xl font-extrabold text-[#1E1B1C]">Need help with your apartment or property's security systems?</h2>
+          <p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Explore HYNOVA's coordinated assessment, repair, upgrade and maintenance support for CCTV, access control, intercoms, electric fencing and automated gates.</p>
+        </div>
+        <a href="/apartment-security-system-maintenance-nairobi/#assess-property" className="mt-5 inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10] sm:mt-0">Assess My Property <ArrowRight className="h-4 w-4" /></a>
+      </div>
       <div className="grid gap-5 md:grid-cols-2">
         {resourceArticles.map((article, index) => (
           <a key={article.slug} href={`/resources/${article.slug}/`} onClick={(event) => { event.preventDefault(); onOpenArticle(article.slug); }} className="group rounded-2xl border border-[#EEECEC] bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#DB7D81]/60 hover:shadow-md">
