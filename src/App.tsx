@@ -25,9 +25,21 @@ import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
 import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
+import { ResourcesView } from './components/ResourcesView';
+import { ResourceArticleView } from './components/ResourceArticleView';
+import { ApartmentSecurityMaintenanceView } from './components/ApartmentSecurityMaintenanceView';
+
+const getInitialPublicView = (): AppView => {
+  const path = window.location.pathname.replace(/\/$/, '');
+  if (path === '/resources') return 'resources';
+  if (path === '/apartment-security-system-maintenance-nairobi') return 'security-maintenance';
+  if (path.startsWith('/resources/')) return 'resource-article';
+  return 'home';
+};
 
 export default function App() {
-  const [currentView, setCurrentView] = useState<AppView>('home');
+  const [currentView, setCurrentView] = useState<AppView>(getInitialPublicView);
+  const [resourceSlug, setResourceSlug] = useState<string>(() => window.location.pathname.split('/').filter(Boolean)[1] || '');
   const [activeRole, setActiveRole] = useState<UserRole>('customer');
   const [selectedCounty, setSelectedCounty] = useState<string>('Nairobi County');
   const [quickPrompt, setQuickPrompt] = useState<string>('');
@@ -39,6 +51,21 @@ export default function App() {
   const [isContactModalOpen, setIsContactModalOpen] = useState<boolean>(false);
   const [isSiteSurveyModalOpen, setIsSiteSurveyModalOpen] = useState<boolean>(false);
   const [privacyTermsType, setPrivacyTermsType] = useState<'privacy' | 'terms' | null>(null);
+
+  // Keep public resource URLs shareable and support browser back/forward.
+  useEffect(() => {
+    const syncPath = () => {
+      const path = window.location.pathname.replace(/\/$/, '');
+      if (path === '/resources') setCurrentView('resources');
+      else if (path === '/apartment-security-system-maintenance-nairobi') setCurrentView('security-maintenance');
+      else if (path.startsWith('/resources/')) {
+        setCurrentView('resource-article');
+        setResourceSlug(path.split('/').filter(Boolean)[1] || '');
+      } else setCurrentView('home');
+    };
+    window.addEventListener('popstate', syncPath);
+    return () => window.removeEventListener('popstate', syncPath);
+  }, [currentView]);
 
   // Scroll to top on view change
   useEffect(() => {
@@ -61,7 +88,22 @@ export default function App() {
       setPrivacyTermsType('terms');
       return;
     }
+    if (view === 'resources') {
+      window.history.pushState({}, '', '/resources/');
+      setCurrentView('resources');
+      setResourceSlug('');
+      return;
+    }
+    if (currentView === 'resources' || currentView === 'resource-article' || currentView === 'security-maintenance') {
+      window.history.pushState({}, '', '/');
+    }
     setCurrentView(view);
+  };
+
+  const handleOpenResourceArticle = (slug: string) => {
+    window.history.pushState({}, '', `/resources/${slug}/`);
+    setResourceSlug(slug);
+    setCurrentView('resource-article');
   };
 
   const handleQuickPrompt = (prompt: string) => {
@@ -154,6 +196,10 @@ export default function App() {
         {currentView === 'about' && (
           <AboutView onNavigate={handleNavigate} />
         )}
+
+        {currentView === 'security-maintenance' && <ApartmentSecurityMaintenanceView onNavigate={handleNavigate} />}
+        {currentView === 'resources' && <ResourcesView onOpenArticle={handleOpenResourceArticle} />}
+        {currentView === 'resource-article' && <ResourceArticleView slug={resourceSlug} onNavigate={handleNavigate} onOpenArticle={handleOpenResourceArticle} />}
 
         {currentView === 'contact' && (
           <ContactView 
