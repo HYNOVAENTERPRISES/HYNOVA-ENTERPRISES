@@ -43,8 +43,8 @@ for (const route of routes) {
   htmlByRoute.set(route, html);
   const canonical = site + route;
   if (!html.includes('rel="canonical" href="' + canonical + '"')) errors.push('Missing or incorrect canonical: ' + route);
-  if (!/<h1(?:\\s|>)/i.test(html)) errors.push('Missing H1: ' + route);
-  if (!/<meta\\s+name="description"\\s+content="[^"]{30,}"/i.test(html)) errors.push('Missing or too-short meta description: ' + route);
+  if (!/<h1(?:\s|>)/i.test(html)) errors.push('Missing H1: ' + route);
+  if (!/<meta\s+name="description"\s+content="[^"]{30,}"/i.test(html)) errors.push('Missing or too-short meta description: ' + route);
   if (!html.includes('application/ld+json')) errors.push('Missing structured data: ' + route);
 }
 
@@ -62,7 +62,7 @@ for (const route of articleRoutes) {
 // Every same-site link in the prerendered output must resolve to one of the
 // generated routes. This catches broken links before Cloudflare publishes them.
 for (const [sourceRoute, html] of htmlByRoute) {
-  for (const match of html.matchAll(/\\bhref="([^"]+)"/g)) {
+  for (const match of html.matchAll(/\bhref="([^"]+)"/g)) {
     const target = routeFromHref(match[1]);
     if (!target) continue;
     if (!routes.includes(target)) {
@@ -74,7 +74,7 @@ for (const [sourceRoute, html] of htmlByRoute) {
 const sitemapPath = path.join(root, 'sitemap.xml');
 const sitemap = fs.existsSync(sitemapPath) ? fs.readFileSync(sitemapPath, 'utf8') : '';
 if (!sitemap) errors.push('Missing sitemap.xml');
-const sitemapUrls = [...sitemap.matchAll(/<loc>([^<]+)<\\/loc>/g)].map((match) => match[1]);
+const sitemapUrls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
 const expectedUrls = routes.map((route) => site + route);
 for (const url of expectedUrls) if (!sitemapUrls.includes(url)) errors.push('Missing sitemap URL: ' + url);
 for (const url of sitemapUrls) if (!expectedUrls.includes(url)) errors.push('Unexpected sitemap URL: ' + url);
@@ -85,7 +85,7 @@ const robots = fs.existsSync(robotsPath) ? fs.readFileSync(robotsPath, 'utf8') :
 if (!robots.includes('Sitemap: ' + site + '/sitemap.xml')) errors.push('robots.txt does not reference sitemap.xml');
 
 if (errors.length) {
-  console.error('SEO validation failed:\\n- ' + errors.join('\\n- '));
+  console.error('SEO validation failed:\n- ' + errors.join('\n- '));
   process.exit(1);
 }
 console.log('SEO validation passed for all ' + routes.length + ' routes, article content, FAQs, assessment CTAs, related/internal links, canonicals, sitemap and robots.txt.');
