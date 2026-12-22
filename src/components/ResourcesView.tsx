@@ -61,7 +61,7 @@ export const resourceArticles: ResourceArticle[] = [
     title: 'How to Coordinate CCTV, Access Control and Perimeter Security in One Property',
     description: 'A guide for property managers planning connected security systems, maintenance responsibilities, privacy and contractor coordination.',
     category: 'Integrated Property Technology',
-    intro: 'CCTV, access control, intercoms and perimeter systems serve different purposes. Coordinating them starts with understanding the property, defining each system's role and planning how faults and maintenance will be handled.',
+    intro: 'CCTV, access control, intercoms and perimeter systems serve different purposes. Coordinating them starts with understanding the property, defining the role of each system and planning how faults and maintenance will be handled.',
     sections: [
       { heading: 'Begin with the property operating requirements', paragraphs: ['Map entrances, shared spaces, parking, boundaries, staff workflows and visitor processes. Identify the problems the systems need to address before selecting equipment.'] },
       { heading: 'Give each system a clear role', paragraphs: ['CCTV supports visual monitoring and recorded evidence; access control manages authorised entry; intercoms support visitor communication; and perimeter systems form part of boundary protection. No single system replaces all the others.'] },
