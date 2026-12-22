@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { PropertyAssessmentForm } from './PropertyAssessmentForm';
-import { ArrowRight, Camera, DoorOpen, Fence, Wrench, ClipboardCheck, Building2, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, Camera, DoorOpen, Fence, Wrench, ClipboardCheck, Building2, CheckCircle2, ChevronRight } from 'lucide-react';
 import { AppView } from '../types';
 
 interface Props { onNavigate: (view: AppView) => void; }
@@ -54,6 +54,26 @@ export const ApartmentSecurityMaintenanceView: React.FC<Props> = ({ onNavigate }
       <div className="grid gap-10 lg:grid-cols-2">
         <div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">Service areas</p><h2 className="mt-2 text-2xl font-extrabold text-[#1E1B1C]">Nairobi and surrounding counties</h2><p className="mt-4 text-sm leading-relaxed text-[#5C4D50]">Nairobi County, Kiambu County and Kajiado County are priority areas for this campaign. Enquiries from specific neighbourhoods and other locations are assessed according to project scope, contractor availability and logistics. Contact HYNOVA to confirm coverage for your property.</p></div>
         <div className="rounded-2xl border border-[#DB7D81]/40 bg-[#F0C9CB]/20 p-6 sm:p-8"><h2 className="text-xl font-extrabold text-[#1E1B1C]">Need help with a building's security systems?</h2><p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Tell us what is installed, what is not working and where the property is located.</p><a href="#assess-property" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">Assess My Property <ArrowRight className="h-4 w-4" /></a></div>
+      </div>
+    </section>
+    <section className="bg-[#EEECEC]/45">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">Property security FAQs</p>
+        <h2 className="mt-2 text-2xl font-extrabold text-[#1E1B1C] sm:text-3xl">Common questions about apartment security maintenance</h2>
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          {[
+            { q: 'Which security systems can HYNOVA help assess?', a: 'We coordinate assessment and project support for CCTV, access control, intercoms, electric fencing, automated gates and related property systems.' },
+            { q: 'Can HYNOVA maintain systems installed by another provider?', a: 'Existing equipment can be reviewed as part of an assessment. The proposed scope depends on its condition, compatibility, documentation and site requirements.' },
+            { q: 'What happens after I submit a property assessment request?', a: 'HYNOVA reviews the information provided and follows up to clarify requirements and agree on the appropriate next step. A quotation is prepared for review where applicable.' },
+            { q: 'Can several security systems be assessed together?', a: 'Yes. A property assessment can help identify connected issues across CCTV, access control, intercoms and perimeter systems so that the scope can be coordinated.' }
+          ].map((faq) => <details key={faq.q} className="rounded-xl border border-[#EEECEC] bg-white p-5 group"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-bold text-[#1E1B1C]">{faq.q}<ChevronRight className="h-4 w-4 shrink-0 text-[#BB0D15] transition group-open:rotate-90" /></summary><p className="mt-3 text-sm leading-7 text-[#5C4D50]">{faq.a}</p></details>)}
+        </div>
+        <div className="mt-7 flex flex-wrap gap-x-6 gap-y-3 text-sm font-bold">
+          <a className="text-[#BB0D15] hover:underline" href="/resources/apartment-cctv-maintenance-kenya/">Read the apartment CCTV maintenance checklist <ArrowRight className="inline h-4 w-4" /></a>
+          <a className="text-[#BB0D15] hover:underline" href="/resources/apartment-security-maintenance-plan/">See what a maintenance plan should include <ArrowRight className="inline h-4 w-4" /></a>
+          <a className="text-[#BB0D15] hover:underline" href="/resources/automatic-gate-intercom-maintenance/">Read the gate and intercom guide <ArrowRight className="inline h-4 w-4" /></a>
+          <a className="text-[#BB0D15] hover:underline" href="/resources/property-security-systems-coordination/">Explore coordinated security systems <ArrowRight className="inline h-4 w-4" /></a>
+        </div>
       </div>
     </section>
     <PropertyAssessmentForm />
