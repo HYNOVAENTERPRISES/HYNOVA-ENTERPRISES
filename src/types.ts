@@ -2,6 +2,7 @@ export type AppView =
   | 'home' 
   | 'resources' 
   | 'resource-article' 
+  | 'security-maintenance' 
   | 'solutions' 
   | 'how-it-works'
   | 'about' 
