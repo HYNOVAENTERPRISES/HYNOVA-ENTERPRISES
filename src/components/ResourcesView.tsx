@@ -91,12 +91,12 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) =
       </div>
       <div className="grid gap-5 md:grid-cols-2">
         {resourceArticles.map((article, index) => (
-          <button key={article.slug} onClick={() => onOpenArticle(article.slug)} className="group rounded-2xl border border-[#EEECEC] bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#DB7D81]/60 hover:shadow-md">
+          <a key={article.slug} href={`/resources/${article.slug}/`} onClick={(event) => { event.preventDefault(); onOpenArticle(article.slug); }} className="group rounded-2xl border border-[#EEECEC] bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#DB7D81]/60 hover:shadow-md">
             <div className="flex items-center justify-between gap-3"><span className="rounded-full bg-[#F0C9CB]/35 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#BB0D15]">{article.category}</span><span className="text-xs font-bold text-[#817678]">GUIDE 0{index + 1}</span></div>
             <h3 className="mt-5 text-xl font-extrabold leading-snug text-[#1E1B1C] group-hover:text-[#BB0D15]">{article.title}</h3>
             <p className="mt-3 text-sm leading-relaxed text-[#5C4D50]">{article.description}</p>
             <span className="mt-6 inline-flex items-center gap-2 text-sm font-extrabold text-[#BB0D15]">Read guide <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></span>
-          </button>
+          </a>
         ))}
       </div>
     </section>
