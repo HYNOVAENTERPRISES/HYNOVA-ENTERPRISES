@@ -25,14 +25,20 @@ function outputFile(route) {
   return path.join(root, route === '/' ? 'index.html' : route.slice(1), ...(route === '/' ? [] : ['index.html']));
 }
 
-function routeFromHref(href) {
+function routeFromHref(href, sourceRoute) {
   if (!href || href.startsWith('#') || /^(mailto:|tel:|sms:|javascript:|data:)/i.test(href)) return null;
+
+  // Resolve relative URLs against the page containing the link, not the site root.
   let url;
-  try { url = new URL(href, site); } catch { return null; }
+  try { url = new URL(href, site + sourceRoute); } catch { return null; }
   if (url.origin !== site) return null;
-  // Static files (stylesheets, scripts, images, fonts and icons) are assets, not routes.
-  if (/\\.(?:css|js|mjs|map|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|eot|pdf|xml)$/i.test(url.pathname)) return null;
-  return url.pathname.endsWith('/') ? url.pathname : url.pathname + '/';
+
+  // Static files are assets, never generated HTML routes.
+  const pathname = decodeURIComponent(url.pathname);
+  if (pathname.startsWith('/assets/')) return null;
+  if (/\.(?:css|js|mjs|map|svg|png|jpg|jpeg|webp|avif|gif|ico|woff|woff2|ttf|eot|pdf|json|txt|xml)$/i.test(pathname)) return null;
+
+  return pathname.endsWith('/') ? pathname : pathname + '/';
 }
 
 for (const route of routes) {
@@ -57,7 +63,7 @@ for (const route of articleRoutes) {
     if (!html.includes(required)) errors.push('Missing "' + required + '" in ' + route);
   }
   if (!html.includes('"@type":"FAQPage"')) errors.push('Missing FAQPage structured data: ' + route);
-  const sectionCount = (html.match(/<section>/g) || []).length;
+  const sectionCount = (html.match(/<section(?:\s|>)/g) || []).length;
   if (sectionCount < 8) errors.push('Article appears incomplete in prerendered HTML (' + sectionCount + ' sections): ' + route);
 }
 
@@ -65,7 +71,7 @@ for (const route of articleRoutes) {
 // generated routes. This catches broken links before Cloudflare publishes them.
 for (const [sourceRoute, html] of htmlByRoute) {
   for (const match of html.matchAll(/\bhref="([^"]+)"/g)) {
-    const target = routeFromHref(match[1]);
+    const target = routeFromHref(match[1], sourceRoute);
     if (!target) continue;
     if (!routes.includes(target)) {
       errors.push('Internal link from ' + sourceRoute + ' points to an ungenerated route: ' + match[1]);
