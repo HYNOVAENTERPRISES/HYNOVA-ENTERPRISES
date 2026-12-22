@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ArrowRight, Camera, DoorOpen, Fence, Wrench, ClipboardCheck, Building2, CheckCircle2 } from 'lucide-react';
 import { AppView } from '../types';
 
@@ -13,7 +13,17 @@ const services = [
   { title: 'Technical coordination', text: 'Bring equipment sourcing and vetted specialist contractors together under an agreed project scope.', icon: Wrench },
 ];
 
-export const ApartmentSecurityMaintenanceView: React.FC<Props> = ({ onNavigate }) => (
+export const ApartmentSecurityMaintenanceView: React.FC<Props> = ({ onNavigate }) => {
+  useEffect(() => {
+    document.title = 'Apartment Security System Maintenance in Nairobi | HYNOVA Enterprises';
+    let description = document.querySelector('meta[name="description"]');
+    if (!description) { description = document.createElement('meta'); description.setAttribute('name', 'description'); document.head.appendChild(description); }
+    description.setAttribute('content', 'Coordinated CCTV, access control, intercom, electric fence and gate-system assessment, repair and maintenance for apartments and commercial properties in Nairobi, Kiambu and Kajiado.');
+    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
+    canonical.href = 'https://hynovaenterprises.com/apartment-security-system-maintenance-nairobi/';
+  }, []);
+  return (
   <div className="bg-white">
     <section className="relative overflow-hidden border-b border-[#EEECEC] bg-gradient-to-br from-white via-[#F0C9CB]/25 to-[#EEECEC]/70">
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
@@ -46,4 +56,5 @@ export const ApartmentSecurityMaintenanceView: React.FC<Props> = ({ onNavigate }
       </div>
     </section>
   </div>
-);
+  );
+};
