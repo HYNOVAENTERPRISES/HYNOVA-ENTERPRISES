@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { PropertyAssessmentForm } from './PropertyAssessmentForm';
-import { ArrowRight, Camera, DoorOpen, Fence, Wrench, ClipboardCheck, Building2, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, Camera, DoorOpen, Fence, Wrench, ClipboardCheck, Building2, CheckCircle2, ChevronRight } from 'lucide-react';
 import { AppView } from '../types';
 
 interface Props { onNavigate: (view: AppView) => void; }
