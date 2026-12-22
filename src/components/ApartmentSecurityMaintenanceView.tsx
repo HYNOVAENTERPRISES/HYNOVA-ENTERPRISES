@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { PropertyAssessmentForm } from './PropertyAssessmentForm';
 import { ArrowRight, Camera, DoorOpen, Fence, Wrench, ClipboardCheck, Building2, CheckCircle2 } from 'lucide-react';
 import { AppView } from '../types';
 
@@ -32,7 +33,7 @@ export const ApartmentSecurityMaintenanceView: React.FC<Props> = ({ onNavigate }
         <h1 className="mt-4 max-w-4xl text-4xl font-black leading-tight tracking-tight text-[#1E1B1C] sm:text-5xl lg:text-6xl">Apartment Security System Maintenance in Nairobi</h1>
         <p className="mt-6 max-w-3xl text-base leading-relaxed text-[#5C4D50] sm:text-lg">Keep your property's CCTV, access control, intercoms, electric fencing and automated gates working as intended. HYNOVA coordinates technical assessment, repairs, upgrades and planned maintenance across Nairobi and surrounding areas.</p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <a href="https://wa.me/254727547310?text=Hello%20HYNOVA%2C%20I%20would%20like%20to%20arrange%20a%20property%20security%20system%20assessment." target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#BB0D15] px-6 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">Request a property assessment <ArrowRight className="h-4 w-4" /></a>
+          <a href="#assess-property" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#BB0D15] px-6 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">Assess My Property <ArrowRight className="h-4 w-4" /></a>
           <button onClick={() => onNavigate('resources')} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#DB7D81]/60 bg-white px-6 py-3 text-sm font-bold text-[#1E1B1C] transition hover:bg-[#F0C9CB]/30">Read property guides</button>
         </div>
       </div>
@@ -52,9 +53,10 @@ export const ApartmentSecurityMaintenanceView: React.FC<Props> = ({ onNavigate }
     <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
       <div className="grid gap-10 lg:grid-cols-2">
         <div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">Service areas</p><h2 className="mt-2 text-2xl font-extrabold text-[#1E1B1C]">Nairobi and surrounding counties</h2><p className="mt-4 text-sm leading-relaxed text-[#5C4D50]">Nairobi County, Kiambu County and Kajiado County are priority areas for this campaign. Enquiries from specific neighbourhoods and other locations are assessed according to project scope, contractor availability and logistics. Contact HYNOVA to confirm coverage for your property.</p></div>
-        <div className="rounded-2xl border border-[#DB7D81]/40 bg-[#F0C9CB]/20 p-6 sm:p-8"><h2 className="text-xl font-extrabold text-[#1E1B1C]">Need help with a building's security systems?</h2><p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Tell us what is installed, what is not working and where the property is located.</p><a href="https://wa.me/254727547310?text=Hello%20HYNOVA%2C%20I%20manage%20a%20property%20and%20need%20help%20with%20security%20system%20maintenance." target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">Talk to HYNOVA <ArrowRight className="h-4 w-4" /></a></div>
+        <div className="rounded-2xl border border-[#DB7D81]/40 bg-[#F0C9CB]/20 p-6 sm:p-8"><h2 className="text-xl font-extrabold text-[#1E1B1C]">Need help with a building's security systems?</h2><p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Tell us what is installed, what is not working and where the property is located.</p><a href="#assess-property" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">Assess My Property <ArrowRight className="h-4 w-4" /></a></div>
       </div>
     </section>
+    <PropertyAssessmentForm />
   </div>
   );
 };
