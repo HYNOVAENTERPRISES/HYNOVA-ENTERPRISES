@@ -9,8 +9,41 @@ interface ResourceArticleViewProps {
   onOpenArticle: (slug: string) => void;
 }
 
+const campaignUrl = '/apartment-security-system-maintenance-nairobi/#assess-property';
+const faqsByArticle: Record<string, { question: string; answer: string }[]> = {
+  'apartment-cctv-maintenance-kenya': [
+    { question: 'How often should apartment CCTV systems be checked?', answer: 'The right inspection frequency depends on system criticality, environment, usage, manufacturer guidance and previous faults. Property managers should establish a documented schedule and review it when recurring issues appear.' },
+    { question: 'Why can a CCTV camera show a live image but have no recording?', answer: 'Live viewing and recording are separate functions. Recording schedules, storage health, recorder configuration, power and network connections should be checked rather than assuming that a visible camera is recording.' },
+    { question: 'When should an apartment CCTV system receive a technical assessment?', answer: 'Recurring offline cameras, missing recordings, poor night images, recorder faults or repeated network interruptions are reasons to arrange a technical assessment.' }
+  ],
+  'apartment-security-maintenance-plan': [
+    { question: 'What should an apartment security maintenance plan cover?', answer: 'It should identify the systems included, inspection scope and frequency, fault reporting and escalation, quotation approvals, service records and responsibilities for follow-up.' },
+    { question: 'Should repairs be included in routine maintenance?', answer: 'Routine inspections and corrective repairs should be clearly distinguished. Replacement parts or additional work should be scoped and approved through the agreed quotation process before proceeding.' },
+    { question: 'Can one maintenance plan cover CCTV, gates and access control?', answer: 'Yes. A coordinated plan can cover multiple systems, provided each system has a defined inspection scope, responsible contacts and clear reporting and approval arrangements.' }
+  ],
+  'automatic-gate-intercom-maintenance': [
+    { question: 'What should be checked when an automatic gate stops working reliably?', answer: 'The gate mechanism, motor, control board, power supply, safety devices, access controls and operating environment may all need assessment. Safety-related checks should be handled by an appropriately qualified specialist.' },
+    { question: 'Why might an intercom work while the gate release does not?', answer: 'Communication and release functions may depend on different wiring, relays, power supplies or control components. The full connected entrance system should be checked.' },
+    { question: 'Should a gate motor be replaced before checking compatibility?', answer: 'No. The existing gate, motor capacity, control equipment, safety devices and operating conditions should be assessed before selecting replacement equipment.' }
+  ],
+  'property-security-systems-coordination': [
+    { question: 'Can CCTV, access control and intercom systems work together?', answer: 'They can be coordinated or integrated where the equipment, network, power and protocols are compatible. Compatibility should be confirmed and tested rather than assumed.' },
+    { question: 'Who should manage maintenance across several security contractors?', answer: 'The property owner or manager should define a clear coordination and approval process, keep a shared equipment register and retain work reports. HYNOVA can act as the customer-facing project partner for an agreed coordinated scope.' },
+    { question: 'What should be considered before upgrading an existing property security system?', answer: 'Review the property requirements, existing equipment, coverage, network and power capacity, privacy obligations, compatibility, budget and maintenance arrangements before approving an upgrade.' }
+  ]
+};
+
+const relatedByArticle: Record<string, string[]> = {
+  'apartment-cctv-maintenance-kenya': ['apartment-security-maintenance-plan', 'property-security-systems-coordination'],
+  'apartment-security-maintenance-plan': ['apartment-cctv-maintenance-kenya', 'automatic-gate-intercom-maintenance'],
+  'automatic-gate-intercom-maintenance': ['apartment-security-maintenance-plan', 'property-security-systems-coordination'],
+  'property-security-systems-coordination': ['apartment-cctv-maintenance-kenya', 'automatic-gate-intercom-maintenance']
+};
+
 export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, onNavigate, onOpenArticle }) => {
   const article = resourceArticles.find((item) => item.slug === slug) || resourceArticles[0];
+  const faqs = faqsByArticle[article.slug] || [];
+  const relatedArticles = (relatedByArticle[article.slug] || []).map((relatedSlug) => resourceArticles.find((item) => item.slug === relatedSlug)).filter(Boolean);
 
   useEffect(() => {
     document.title = `${article.title} | HYNOVA Enterprises`;
@@ -49,17 +82,33 @@ export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, 
               {section.bullets && <ul className="ml-5 list-disc space-y-2 text-base leading-7 text-[#5C4D50]">{section.bullets.map((item) => <li key={item}>{item}</li>)}</ul>}
             </section>
           ))}
+
+          <section id="article-faqs" className="mt-12 scroll-mt-24">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">Common questions</p>
+            <h2 className="mt-2 text-2xl font-extrabold text-[#1E1B1C]">Frequently asked questions</h2>
+            <div className="mt-5 divide-y divide-[#EEECEC] border-y border-[#EEECEC]">
+              {faqs.map((faq) => (
+                <details key={faq.question} className="group py-5">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-bold text-[#1E1B1C]">{faq.question}<ChevronRight className="h-4 w-4 shrink-0 text-[#BB0D15] transition group-open:rotate-90" /></summary>
+                  <p className="mt-3 pr-6 text-sm leading-7 text-[#5C4D50]">{faq.answer}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+
           <div className="mt-10 rounded-2xl border border-[#DB7D81]/40 bg-[#F0C9CB]/20 p-6 sm:p-8">
-            <h2 className="text-xl font-extrabold text-[#1E1B1C]">Need help with your property's technical systems?</h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">HYNOVA coordinates assessments, quotations, equipment sourcing and vetted specialist contractors for agreed property technology projects.</p>
-            <a href="https://wa.me/254727547310" target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">Talk to HYNOVA <ArrowRight className="h-4 w-4" /></a>
+            <h2 className="text-xl font-extrabold text-[#1E1B1C]">Need help assessing your property's security systems?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#5C4D50]">Share your property location, existing systems and the issues you are experiencing. HYNOVA will review your requirements and advise on the appropriate assessment and next steps.</p>
+            <a href={campaignUrl} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10]">Assess My Property <ArrowRight className="h-4 w-4" /></a>
           </div>
         </article>
         <aside className="h-fit rounded-2xl border border-[#EEECEC] bg-[#FAF9F9] p-5">
-          <p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">More resources</p>
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">Related guides</p>
           <div className="mt-3 space-y-1">
-            {resourceArticles.filter((item) => item.slug !== article.slug).map((item) => <button key={item.slug} onClick={() => onOpenArticle(item.slug)} className="group flex w-full items-start justify-between gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold text-[#5C4D50] transition hover:bg-white hover:text-[#BB0D15]"><span>{item.title}</span><ChevronRight className="mt-0.5 h-4 w-4 shrink-0" /></button>)}
+            {relatedArticles.map((item) => item && <button key={item.slug} onClick={() => onOpenArticle(item.slug)} className="group flex w-full items-start justify-between gap-3 rounded-xl px-3 py-3 text-left text-sm font-bold text-[#5C4D50] transition hover:bg-white hover:text-[#BB0D15]"><span>{item.title}</span><ChevronRight className="mt-0.5 h-4 w-4 shrink-0" /></button>)}
           </div>
+          <a href="/solutions/" className="mt-4 inline-flex items-center gap-2 text-sm font-extrabold text-[#BB0D15]">Explore HYNOVA solutions <ArrowRight className="h-4 w-4" /></a>
+          <a href={campaignUrl} className="mt-4 flex items-center gap-2 rounded-xl bg-[#BB0D15] px-4 py-3 text-sm font-extrabold text-white">Assess My Property <ArrowRight className="h-4 w-4" /></a>
           <button onClick={() => onNavigate('resources')} className="mt-4 inline-flex items-center gap-2 text-sm font-extrabold text-[#BB0D15]">View all resources <ArrowRight className="h-4 w-4" /></button>
         </aside>
       </div>
