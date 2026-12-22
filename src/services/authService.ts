@@ -4,6 +4,8 @@ import {
   inMemoryPersistence,
   browserPopupRedirectResolver,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
@@ -70,6 +72,16 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string;
   } finally {
     isSigningIn = false;
   }
+};
+
+export const emailPasswordSignIn = async (email: string, password: string): Promise<{ user: User; idToken: string }> => {
+  const credential = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+  return { user: credential.user, idToken: await credential.user.getIdToken() };
+};
+
+export const createEmailPasswordAccount = async (email: string, password: string): Promise<{ user: User; idToken: string }> => {
+  const credential = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+  return { user: credential.user, idToken: await credential.user.getIdToken() };
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
