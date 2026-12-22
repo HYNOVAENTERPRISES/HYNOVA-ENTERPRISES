@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ArrowRight, BookOpen, ChevronRight } from 'lucide-react';
 
 export interface ResourceArticle {
@@ -75,7 +75,17 @@ export const resourceArticles: ResourceArticle[] = [
 
 interface ResourcesViewProps { onOpenArticle: (slug: string) => void; }
 
-export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) => (
+export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) => {
+  useEffect(() => {
+    document.title = 'Resources | HYNOVA Enterprises';
+    let description = document.querySelector('meta[name="description"]');
+    if (!description) { description = document.createElement('meta'); description.setAttribute('name', 'description'); document.head.appendChild(description); }
+    description.setAttribute('content', 'Practical property technology guides from HYNOVA Enterprises covering CCTV, access control, intercoms, automated gates and security-system maintenance in Kenya.');
+    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
+    canonical.href = 'https://hynovaenterprises.com/resources/';
+  }, []);
+  return (
   <div className="bg-white">
     <section className="border-b border-[#EEECEC] bg-gradient-to-br from-white via-[#F0C9CB]/20 to-[#EEECEC]/50">
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 sm:py-20">
@@ -101,4 +111,5 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) =
       </div>
     </section>
   </div>
-);
+  );
+};
