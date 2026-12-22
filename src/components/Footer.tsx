@@ -89,7 +89,14 @@ export const Footer: React.FC<FooterProps> = ({
             </button>
 
             <button
-              onClick={() => handlePrivacyClick('privacy')}
+              onClick={() => onNavigate('resources')}
+              className="hover:text-[#BB0D15] transition-colors cursor-pointer"
+            >
+              Resources
+            </button>
+
+            <button
+              onClick={() => handlePrivacyClick('privacy')
               className="hover:text-[#BB0D15] transition-colors cursor-pointer"
             >
               Privacy Policy
