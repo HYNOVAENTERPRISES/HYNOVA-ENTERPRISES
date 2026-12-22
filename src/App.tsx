@@ -27,10 +27,12 @@ import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
 import { ResourcesView } from './components/ResourcesView';
 import { ResourceArticleView } from './components/ResourceArticleView';
+import { ApartmentSecurityMaintenanceView } from './components/ApartmentSecurityMaintenanceView';
 
 const getInitialPublicView = (): AppView => {
-  const path = window.location.pathname.replace(/\\/$/, '');
+  const path = window.location.pathname.replace(/\/$/, '');
   if (path === '/resources') return 'resources';
+  if (path === '/apartment-security-system-maintenance-nairobi') return 'security-maintenance';
   if (path.startsWith('/resources/')) return 'resource-article';
   return 'home';
 };
@@ -55,6 +57,7 @@ export default function App() {
     const syncPath = () => {
       const path = window.location.pathname.replace(/\\/$/, '');
       if (path === '/resources') setCurrentView('resources');
+      else if (path === '/apartment-security-system-maintenance-nairobi') setCurrentView('security-maintenance');
       else if (path.startsWith('/resources/')) {
         setCurrentView('resource-article');
         setResourceSlug(path.split('/').filter(Boolean)[1] || '');
@@ -194,6 +197,7 @@ export default function App() {
           <AboutView onNavigate={handleNavigate} />
         )}
 
+        {currentView === 'security-maintenance' && <ApartmentSecurityMaintenanceView onNavigate={handleNavigate} />}
         {currentView === 'resources' && <ResourcesView onOpenArticle={handleOpenResourceArticle} />}
         {currentView === 'resource-article' && <ResourceArticleView slug={resourceSlug} onNavigate={handleNavigate} onOpenArticle={handleOpenResourceArticle} />}
 
