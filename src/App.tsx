@@ -53,6 +53,11 @@ export default function App() {
     setCurrentView('customer-portal');
   }, []);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('portal') === 'staff') setIsLoginModalOpen(true);
+  }, []);
+
   const handleNavigate = (view: AppView) => {
     if (view === 'privacy') {
       setPrivacyTermsType('privacy');
