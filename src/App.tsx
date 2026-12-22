@@ -55,13 +55,13 @@ export default function App() {
   // Keep public resource URLs shareable and support browser back/forward.
   useEffect(() => {
     const syncPath = () => {
-      const path = window.location.pathname.replace(/\\/$/, '');
+      const path = window.location.pathname.replace(/\/$/, '');
       if (path === '/resources') setCurrentView('resources');
       else if (path === '/apartment-security-system-maintenance-nairobi') setCurrentView('security-maintenance');
       else if (path.startsWith('/resources/')) {
         setCurrentView('resource-article');
         setResourceSlug(path.split('/').filter(Boolean)[1] || '');
-      } else if (currentView === 'resources' || currentView === 'resource-article') setCurrentView('home');
+      } else setCurrentView('home');
     };
     window.addEventListener('popstate', syncPath);
     return () => window.removeEventListener('popstate', syncPath);
