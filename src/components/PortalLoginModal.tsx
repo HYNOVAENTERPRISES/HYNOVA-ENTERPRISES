@@ -20,7 +20,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { AppView, UserRole } from '../types';
-import { googleSignIn } from '../services/authService';
+import { googleSignIn, emailPasswordSignIn, createEmailPasswordAccount } from '../services/authService';
 import { getApiUrl } from '../services/apiConfig';
 
 interface PortalLoginModalProps {
@@ -49,6 +49,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [staffAuthMode, setStaffAuthMode] = useState<'login' | 'invite'>('login');
   
   // Customer register states (<60s)
   const [regFullName, setRegFullName] = useState('');
@@ -141,6 +142,61 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     } catch (err) {
       console.error('Organization selection failed:', err);
       setGoogleAuthError(err instanceof Error ? err.message : 'Could not open that organization.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const completeFirebaseSession = async (idToken: string) => {
+    const response = await fetch(getApiUrl('/api/auth/session'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({})
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'Your account does not have HYNOVA access.');
+    sessionStorage.setItem('hynova_session_token', data.sessionToken);
+    const role = data.tenant?.role || (data.platformAdmin ? 'ADMIN' : '');
+    const destinations: Record<string, { view: AppView; role: UserRole }> = {
+      CUSTOMER: { view: 'customer-portal', role: 'customer' },
+      OWNER: { view: 'admin-portal', role: 'admin' },
+      ADMIN: { view: 'staff-portal', role: 'staff' },
+      EXECUTIVE: { view: 'staff-portal', role: 'staff' },
+      SALES: { view: 'staff-portal', role: 'staff' },
+      OPERATIONS: { view: 'staff-portal', role: 'staff' },
+      FINANCE: { view: 'staff-portal', role: 'staff' },
+      DISPATCH: { view: 'staff-portal', role: 'staff' },
+      TECHNICIAN: { view: 'technician-portal', role: 'technician' },
+      SUPPLIER: { view: 'supplier-portal', role: 'supplier' },
+      PARTNER: { view: 'partner-portal', role: 'partner' }
+    };
+    const destination = destinations[role];
+    if (!destination) throw new Error('Your organization role is not configured for a portal.');
+    onSelectPortal(destination.view, destination.role);
+    onClose();
+  };
+
+  const handleEmailPasswordSignIn = async () => {
+    setIsSubmitting(true);
+    setGoogleAuthError(null);
+    try {
+      const result = staffAuthMode === 'invite'
+        ? await createEmailPasswordAccount(email, password)
+        : await emailPasswordSignIn(email, password);
+      const inviteToken = new URLSearchParams(window.location.search).get('invite');
+      if (inviteToken) {
+        const accepted = await fetch(getApiUrl('/api/organization-invites/accept'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.idToken}` },
+          body: JSON.stringify({ inviteToken })
+        });
+        const acceptedData = await accepted.json();
+        if (!accepted.ok || !acceptedData.success) throw new Error(acceptedData.error || 'Invitation could not be accepted.');
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      await completeFirebaseSession(result.idToken);
+    } catch (err) {
+      setGoogleAuthError(err instanceof Error ? err.message : 'Email and password sign-in failed.');
     } finally {
       setIsSubmitting(false);
     }
@@ -500,15 +556,28 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
               {enterpriseAction === 'login' && (
                 <div className="space-y-3">
                   <p className="text-xs text-[#5C4D50]">
-                    Your Google account must be invited to an organization. Access and role are checked by the server; choosing a role here does not grant access.
+                    Staff can sign in with their HYNOVA email and password. Google sign-in is optional. Access and role are verified by the server.
                   </p>
+                  {(selectedEnterpriseRole === 'staff' || selectedEnterpriseRole === 'admin') && (
+                    <div className="space-y-3">
+                      <div className="flex rounded-xl bg-[#EEECEC] p-1 text-xs font-bold">
+                        <button type="button" onClick={() => setStaffAuthMode('login')} className={`flex-1 rounded-lg py-2 ${staffAuthMode === 'login' ? 'bg-white text-[#BB0D15]' : 'text-[#5C4D50]'}`}>Sign in</button>
+                        <button type="button" onClick={() => setStaffAuthMode('invite')} className={`flex-1 rounded-lg py-2 ${staffAuthMode === 'invite' ? 'bg-white text-[#BB0D15]' : 'text-[#5C4D50]'}`}>Set up invited account</button>
+                      </div>
+                      <input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Work email address" className="w-full rounded-xl border border-[#EEECEC] p-3 text-sm" />
+                      <input type="password" autoComplete={staffAuthMode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'login' ? 'Password' : 'Create a strong password (12+ characters)'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="w-full rounded-xl border border-[#EEECEC] p-3 text-sm" />
+                      <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || password.length < (staffAuthMode === 'invite' ? 12 : 1)} className="w-full rounded-xl bg-[#BB0D15] py-3 text-sm font-extrabold text-white disabled:opacity-50">
+                        {isSubmitting ? 'Verifying account…' : staffAuthMode === 'invite' ? 'Create account and accept invitation' : 'Sign in with email'}
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={handleEnterpriseGoogleSignIn}
                     disabled={isSubmitting}
                     className="w-full bg-[#1E1B1C] hover:bg-[#C01E25] text-[#FFFFFF] font-extrabold text-xs sm:text-sm py-3.5 rounded-xl flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
-                    <span>{isSubmitting ? 'Verifying organization access…' : 'Continue with Google'}</span>
+                    <span>{isSubmitting ? 'Verifying organization access…' : 'Continue with Google (optional)'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   {googleAuthError && <p role="alert" className="text-xs text-rose-700">{googleAuthError}</p>}
