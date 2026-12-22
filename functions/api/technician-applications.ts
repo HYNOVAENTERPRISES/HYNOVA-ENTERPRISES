@@ -100,6 +100,7 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     const existing=await env.DB.prepare('SELECT application_ref,status,notification_status FROM technician_applications WHERE submission_key=?').bind(submissionKey).first<any>();
     if(existing)return json({success:true,applicationRef:existing.application_ref,status:existing.status,notificationStatus:existing.notification_status,alreadySubmitted:true});
     const emailNormalized=email;
+    const findSubmissionApplication=()=>env.DB.prepare('SELECT application_ref,status,notification_status FROM technician_applications WHERE submission_key=?').bind(submissionKey).first<{application_ref:string;status:string;notification_status:string}>();
     const findIdentityApplication=()=>env.DB.prepare("SELECT application_ref,status,notification_status FROM technician_applications WHERE id_hash=? AND COALESCE(identity_review_status,'') <> 'DUPLICATE_PENDING_REVIEW' ORDER BY created_at ASC LIMIT 1").bind(identityHash).first<{application_ref:string;status:string;notification_status:string}>();
     const findEmailApplication=()=>env.DB.prepare('SELECT application_ref,status,notification_status FROM technician_applications WHERE email_normalized=? ORDER BY created_at ASC LIMIT 1').bind(emailNormalized).first<{application_ref:string;status:string;notification_status:string}>();
     const duplicateResponse=(existing:{application_ref:string;status:string;notification_status:string},reason:'identity'|'email')=>json({success:false,duplicate:true,applicationRef:existing.application_ref,status:existing.status,notificationStatus:existing.notification_status,message:reason==='identity'?'An application already exists for this identity document. Please keep the existing application reference below; you do not need to submit another application.':'An application already exists for this email address. Please keep the existing application reference below or contact HYNOVA support if you need to amend it.'},409);
@@ -129,8 +130,11 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     } catch (insertError) {
       const insertErrorMessage=insertError instanceof Error?insertError.message:String(insertError);
       if(!insertErrorMessage.includes('UNIQUE constraint failed'))throw insertError;
-      const [identityMatch,emailMatch]=await Promise.all([findIdentityApplication(),findEmailApplication()]);
+      const submissionMatch=await findSubmissionApplication();
+      if(submissionMatch)return json({success:true,applicationRef:submissionMatch.application_ref,status:submissionMatch.status,notificationStatus:submissionMatch.notification_status,alreadySubmitted:true});
+      const identityMatch=await findIdentityApplication();
       if(identityMatch)return duplicateResponse(identityMatch,'identity');
+      const emailMatch=await findEmailApplication();
       if(emailMatch)return duplicateResponse(emailMatch,'email');
       throw insertError;
     }
