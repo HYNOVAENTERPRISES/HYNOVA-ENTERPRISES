@@ -30,6 +30,8 @@ function routeFromHref(href) {
   let url;
   try { url = new URL(href, site); } catch { return null; }
   if (url.origin !== site) return null;
+  // Static files (stylesheets, scripts, images, fonts and icons) are assets, not routes.
+  if (/\\.(?:css|js|mjs|map|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|eot|pdf|xml)$/i.test(url.pathname)) return null;
   return url.pathname.endsWith('/') ? url.pathname : url.pathname + '/';
 }
 
@@ -56,7 +58,7 @@ for (const route of articleRoutes) {
   }
   if (!html.includes('"@type":"FAQPage"')) errors.push('Missing FAQPage structured data: ' + route);
   const sectionCount = (html.match(/<section>/g) || []).length;
-  if (sectionCount < 5) errors.push('Article appears incomplete in prerendered HTML (' + sectionCount + ' sections): ' + route);
+  if (sectionCount < 8) errors.push('Article appears incomplete in prerendered HTML (' + sectionCount + ' sections): ' + route);
 }
 
 // Every same-site link in the prerendered output must resolve to one of the
