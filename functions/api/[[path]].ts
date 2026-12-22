@@ -427,22 +427,22 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, service: 'HYNOVA Cloudflare API', timestamp: new Date().toISOString() });
   }
 
-  if (method === 'POST' && path === '/api/auth/google/session') {
+  if (method === 'POST' && (path === '/api/auth/google/session' || path === '/api/auth/session')) {
     const token = getBearerToken(request);
     if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
     let claims: FirebaseClaims;
     try {
       claims = await verifyFirebaseIdToken(token, env);
     } catch {
-      return json({ success: false, error: 'Google sign-in could not be verified.' }, 401);
+      return json({ success: false, error: 'Firebase sign-in could not be verified.' }, 401);
     }
-    if (!claims.email || claims.email_verified !== true) return json({ success: false, error: 'A verified Google email is required.' }, 403);
+    if (!claims.email || claims.email_verified !== true) return json({ success: false, error: 'A verified email address is required.' }, 403);
 
     const user = await findUserByFirebaseUid(env, claims);
     const memberships = await getMemberships(env, user.user_id);
     const platformAdmin = getPlatformAdminUids(env).has(claims.sub);
     if (!memberships.length && !platformAdmin) {
-      return json({ success: false, error: 'This Google account has no organization access. Ask an organization administrator for an invitation.' }, 403);
+      return json({ success: false, error: 'This account has no organization access. Ask an organization administrator for an invitation.' }, 403);
     }
 
     const requestedTenant = typeof body.tenantId === 'string' ? body.tenantId : null;
@@ -541,12 +541,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const role = typeof body.role === 'string' ? body.role.toUpperCase() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE'].includes(role)) {
+      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'].includes(role)) {
       return json({ success: false, error: 'Provide a valid email and an allowed organization role.' }, 400);
     }
     const inviteToken = randomHex(32);
     const inviteId = `inv_${randomHex(16)}`;
-    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
     await env.DB.prepare(`
       INSERT INTO organization_invites
         (invite_id, tenant_id, email, role, token_hash, invited_by, expires_at, created_at)
