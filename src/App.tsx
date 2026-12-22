@@ -23,6 +23,7 @@ import { TechnicianPortal } from './components/TechnicianPortal';
 import { SupplierPortal } from './components/SupplierPortal';
 import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
+import { StaffPortal } from './components/StaffPortal';
 import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
 
@@ -181,6 +182,10 @@ export default function App() {
 
         {currentView === 'partner-portal' && (
           <PartnerPortal onNavigate={handleNavigate} />
+        )}
+
+        {currentView === 'staff-portal' && (
+          <StaffPortal onSignOut={handleSignOut} />
         )}
 
         {currentView === 'admin-portal' && (
