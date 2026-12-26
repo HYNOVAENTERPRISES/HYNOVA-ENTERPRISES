@@ -554,7 +554,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     const inviteUrl = new URL(request.url);
     inviteUrl.pathname = '/';
-    inviteUrl.search = new URLSearchParams({ portal: 'staff', invite: inviteToken }).toString();
+    inviteUrl.search = new URLSearchParams({ portal: 'staff', invite: inviteToken, email }).toString();
     const expiresLabel = new Date(expiresAt).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Nairobi' });
     const emailHtml = `
       <div style="margin:0;padding:32px 16px;background:#f7f7f7;font-family:Arial,sans-serif;color:#2d2d2d">
