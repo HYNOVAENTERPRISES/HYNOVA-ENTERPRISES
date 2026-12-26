@@ -541,8 +541,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const content = Array.isArray(body.content) ? JSON.stringify(body.content.slice(0, 200)) : '[]';
       const seoTitle = typeof body.seoTitle === 'string' ? body.seoTitle.slice(0, 180) : '';
       const seoDescription = typeof body.seoDescription === 'string' ? body.seoDescription.slice(0, 320) : '';
-      const heroMediaId = typeof body.heroMediaId === 'string' ? body.heroMediaId : null;
-      const ogMediaId = typeof body.ogMediaId === 'string' ? body.ogMediaId : null;
+      const heroMediaId = typeof body.heroMediaId === 'string' && body.heroMediaId.trim() ? body.heroMediaId.trim() : null;
+      const ogMediaId = typeof body.ogMediaId === 'string' && body.ogMediaId.trim() ? body.ogMediaId.trim() : null;
       try {
         await env.DB.batch([
           env.DB.prepare(`INSERT INTO resource_articles
@@ -572,7 +572,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const content = Array.isArray(body.content) ? JSON.stringify(body.content.slice(0, 200)) : String(existing.content_json);
       const now = new Date().toISOString();
       const snapshot = { slug,title,description,category,intro,content: JSON.parse(content),
-        heroMediaId: body.heroMediaId ?? existing.hero_media_id, ogMediaId: body.ogMediaId ?? existing.og_media_id,
+        heroMediaId: typeof body.heroMediaId === 'string' ? (body.heroMediaId.trim() || null) : existing.hero_media_id, ogMediaId: typeof body.ogMediaId === 'string' ? (body.ogMediaId.trim() || null) : existing.og_media_id,
         seoTitle: body.seoTitle ?? existing.seo_title, seoDescription: body.seoDescription ?? existing.seo_description };
       const revision = await env.DB.prepare('SELECT COALESCE(MAX(revision_number),0)+1 AS next FROM resource_article_revisions WHERE article_id = ?').bind(articleId).first<{next:number}>();
       try {
