@@ -968,7 +968,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, count: rows.results.length, enquiries: rows.results });
   }
 
-  const enquiryMatch = path.match(/^\\/api\\/staff\\/enquiries\\/([^/]+)$/);
+  const enquiryMatch = path.match(/^\/api\/staff\/enquiries\/([^/]+)$/);
   if (method === 'PATCH' && enquiryMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
@@ -999,7 +999,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, leadRef, previousStatus: current.follow_up_status, status, updatedAt: now });
   }
 
-  const convertEnquiryMatch = path.match(/^\\/api\\/staff\\/enquiries\\/([^/]+)\\/convert$/);
+  const convertEnquiryMatch = path.match(/^\/api\/staff\/enquiries\/([^/]+)\/convert$/);
   if (method === 'POST' && convertEnquiryMatch) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
