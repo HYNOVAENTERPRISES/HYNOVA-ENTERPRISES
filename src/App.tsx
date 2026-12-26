@@ -17,6 +17,7 @@ import { SiteSurveyModal } from './components/SiteSurveyModal';
 import { SolutionsView } from './components/SolutionsView';
 import { HowItWorksView } from './components/HowItWorksView';
 import { AboutView } from './components/AboutView';
+import { OurStoryView } from './components/OurStoryView';
 import { ContactView } from './components/ContactView';
 import { CustomerPortal } from './components/CustomerPortal';
 import { TechnicianPortal } from './components/TechnicianPortal';
@@ -37,6 +38,7 @@ const publicViewPaths: Partial<Record<AppView, string>> = {
   solutions: '/solutions/',
   'how-it-works': '/how-it-works/',
   about: '/about/',
+  'our-story': '/our-story/',
   contact: '/contact/',
   'technician-apply': '/join/',
   resources: '/resources/',
@@ -46,6 +48,7 @@ const publicViewPaths: Partial<Record<AppView, string>> = {
 const getPublicViewFromPath = (pathname: string): AppView => {
   const path = pathname.replace(/\/$/, '') || '/';
   if (path === '/resources') return 'resources';
+  if (path === '/our-story') return 'our-story';
   if (path === '/apartment-security-system-maintenance-nairobi') return 'security-maintenance';
   if (path.startsWith('/resources/')) return 'resource-article';
   const match = Object.entries(publicViewPaths).find(([, route]) => (route || '/').replace(/\/$/, '') === path);
@@ -232,6 +235,7 @@ export default function App() {
         {currentView === 'about' && (
           <AboutView onNavigate={handleNavigate} />
         )}
+        {currentView === 'our-story' && <OurStoryView onNavigate={handleNavigate} />}
 
         {currentView === 'security-maintenance' && <ApartmentSecurityMaintenanceView onNavigate={handleNavigate} />}
         {currentView === 'resources' && <ResourcesView onOpenArticle={handleOpenResourceArticle} />}
