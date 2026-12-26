@@ -182,9 +182,19 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     setIsSubmitting(true);
     setGoogleAuthError(null);
     try {
-      const result = staffAuthMode === 'invite'
-        ? await createEmailPasswordAccount(email, password)
-        : await emailPasswordSignIn(email, password);
+      let result;
+      if (staffAuthMode === 'invite') {
+        try {
+          // New invitees create credentials; pre-provisioned Firebase identities
+          // sign in with their existing credentials and then accept the invite.
+          result = await createEmailPasswordAccount(email, password);
+        } catch (createError: any) {
+          if (createError?.code !== 'auth/email-already-in-use') throw createError;
+          result = await emailPasswordSignIn(email, password);
+        }
+      } else {
+        result = await emailPasswordSignIn(email, password);
+      }
       const inviteToken = new URLSearchParams(window.location.search).get('invite');
       if (inviteToken) {
         const accepted = await fetch(getApiUrl('/api/organization-invites/accept'), {
