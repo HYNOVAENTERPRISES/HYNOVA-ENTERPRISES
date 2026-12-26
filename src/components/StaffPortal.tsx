@@ -182,7 +182,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
               {item.follow_up_status!=='Converted' ? <button disabled={enquiryBusy} onClick={()=>convertEnquiry(item.lead_ref)} className="min-h-11 rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Convert to customer</button> : <span className="text-xs font-bold text-[#23633B]">Customer record created: {item.converted_customer_id}</span>}</div>
           </article>)}
         </section>}
-        <div className="grid gap-3 sm:grid-cols-3">{['enquiries','customers','quotes'].map(key=><div key={key} className="rounded-xl border bg-white p-4"><p className="text-xs uppercase text-[#777]">{key}</p><p className="mt-1 text-2xl font-black">{liveSummary?.[key]?.total ?? '—'}</p><p className="text-xs text-[#777]">Live production records</p></div>)}</div>
+        <div className="grid gap-3 sm:grid-cols-3">{['enquiries','customers','quotes'].map(key=><div key={key} className="rounded-xl border bg-white p-4"><p className="text-xs uppercase text-[#777]">{key}</p><p className="mt-1 text-2xl font-black">{liveSummary?.[key]?.total ?? '—'}</p><p className="text-xs text-[#777]">Live database records</p></div>)}</div>
         <p className="text-xs text-[#777]">Counts and enquiry actions are loaded from shared HYNOVA records. Other modules will be connected to the same customer and project lifecycle in subsequent workflow releases.</p>
       </> : null}
     </div>
