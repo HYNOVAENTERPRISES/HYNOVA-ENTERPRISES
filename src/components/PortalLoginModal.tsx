@@ -51,7 +51,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const hasStaffInvite = Boolean(new URLSearchParams(window.location.search).get('invite'));
-  const [staffAuthMode, setStaffAuthMode] = useState<'choice' | 'login' | 'invite'>(hasStaffInvite ? 'invite' : 'choice');
+  const [staffAuthMode, setStaffAuthMode] = useState<'choice' | 'login' | 'invite'>(hasStaffInvite ? 'invite' : 'login');
   
   // Customer register states (<60s)
   const [regFullName, setRegFullName] = useState('');
@@ -334,26 +334,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
             <div className="mx-auto w-full max-w-md space-y-5 py-2">
               {isStaffEntry ? (
                 <div className="space-y-5">
-                  {staffAuthMode === 'choice' ? (
-                    <div className="space-y-5">
-                      <div className="space-y-1 text-center">
-                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F1CFD0]/50 text-[#BB0D15]">
-                          <Shield className="h-6 w-6" />
-                        </div>
-                        <h3 className="text-xl font-extrabold text-[#2D2D2D]">Welcome to HYNOVA</h3>
-                        <p className="text-sm text-[#777777]">Access your secure staff workspace.</p>
-                      </div>
-                      <button type="button" onClick={() => setStaffAuthMode('invite')} className="w-full rounded-xl bg-[#BB0D15] px-4 py-4 text-left text-white shadow-sm transition hover:bg-[#920A10]">
-                        <span className="block text-base font-extrabold">Accept an invitation</span>
-                        <span className="mt-1 block text-xs text-white/90">Received an invitation from HYNOVA? Activate your staff account.</span>
-                      </button>
-                      <button type="button" onClick={() => setStaffAuthMode('login')} className="w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-4 text-left text-[#2D2D2D] transition hover:bg-[#F7F7F7]">
-                        <span className="block text-base font-extrabold">Sign in</span>
-                        <span className="mt-1 block text-xs text-[#777777]">Already activated your account? Continue to your workspace.</span>
-                      </button>
-                      <p className="text-center text-xs text-[#8C8C8C]">HYNOVA administrators issue invitations and assign staff roles and permissions. Self-registration is disabled.</p>
-                    </div>
-                  ) : (
+                  
                     <div className="space-y-5">
                       <div className="space-y-1 text-center">
                         <h3 className="text-xl font-extrabold text-[#2D2D2D]">{staffAuthMode === 'invite' ? 'Create your staff account' : 'Welcome back'}</h3>
@@ -396,12 +377,9 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                           <button type="button" onClick={handleSelectedOrganizationSignIn} disabled={isSubmitting || !selectedTenantId} className="w-full rounded-xl bg-[#BB0D15] py-3 text-sm font-bold text-white disabled:opacity-50">Continue</button>
                         </div>
                       )}
-                      <button type="button" onClick={() => setStaffAuthMode(hasStaffInvite ? 'invite' : 'choice')} className="w-full text-center text-xs font-semibold text-[#BB0D15] hover:underline">
-                        {hasStaffInvite ? 'Return to account setup' : 'Back to options'}
-                      </button>
+                      {hasStaffInvite && <button type="button" onClick={() => setStaffAuthMode('invite')} className="w-full text-center text-xs font-semibold text-[#BB0D15] hover:underline">Return to account setup</button>}
                       <p className="text-center text-xs text-[#8C8C8C]">Your access and permissions are verified securely by HYNOVA.</p>
                     </div>
-                  )}
                 </div>
               ) : (
                 <div className="space-y-4">
