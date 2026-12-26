@@ -23,6 +23,7 @@ import { TechnicianPortal } from './components/TechnicianPortal';
 import { SupplierPortal } from './components/SupplierPortal';
 import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
+import { FounderDashboard } from './components/FounderDashboard';
 import { StaffPortal } from './components/StaffPortal';
 import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
@@ -268,6 +269,10 @@ export default function App() {
           <StaffPortal onSignOut={handleSignOut} />
         )}
 
+        {currentView === 'founder-dashboard' && (
+          <FounderDashboard onSignOut={handleSignOut} />
+        )}
+
         {currentView === 'admin-portal' && (
           <AdminPortal onNavigate={handleNavigate} onSignOut={handleSignOut} />
         )}
@@ -294,7 +299,7 @@ export default function App() {
       {/* Single Customer Login & Enterprise Gateway Modal */}
       <PortalLoginModal
         isOpen={isLoginModalOpen}
-        onClose={() => { if (!isOperationsSubdomain) setIsLoginModalOpen(false); }}
+        onClose={() => setIsLoginModalOpen(false)}
         onSelectPortal={handleSelectPortalFromLogin}
         currentRole={activeRole}
       />
