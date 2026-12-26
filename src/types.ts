@@ -6,6 +6,7 @@ export type AppView =
   | 'solutions' 
   | 'how-it-works'
   | 'about' 
+  | 'our-story' 
   | 'contact'
   | 'ai-recommendation' 
   | 'customer-portal' 
