@@ -1,4 +1,5 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
+import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -268,11 +269,24 @@ const requireAuth = async (request: Request, env: Env): Promise<AuthContext | Re
 
 const isResponse = (value: AuthContext | Response): value is Response => value instanceof Response;
 
+const requirePermission = (auth: AuthContext, permission: HynovaPermission): Response | null =>
+  hasHynovaPermission(getEffectiveWorkspaceRole(auth), permission)
+    ? null
+    : json({ success: false, error: 'Your role does not have permission to perform this action.', requiredPermission: permission }, 403);
+
+const isFounderIdentity = (auth: AuthContext): boolean =>
+  auth.user.firebase_uid === 'CIMcvAZs3sW5xxg1Lbz361rwFfz2'
+  && auth.role === 'OWNER'
+  && auth.tenantId === 'hynova-platform';
+
+const getEffectiveWorkspaceRole = (auth: AuthContext): string => isFounderIdentity(auth) ? 'FOUNDER' : (auth.role || '');
+
+
 const getOriginHeaders = (request: Request): Headers => {
   const headers = new Headers();
   const origin = request.headers.get('Origin');
   if (origin) {
-    const allowed = /^https:\/\/([a-z0-9-]+\.)?hynovaenterprises\.com$/i.test(origin)
+    const allowed = ['https://hynovaenterprises.com','https://www.hynovaenterprises.com','https://operations.hynovaenterprises.com'].includes(origin.toLowerCase())
       || /^https:\/\/([a-z0-9-]+\.)*hynova-enterprises\.pages\.dev$/i.test(origin)
       || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
     if (allowed) {
@@ -365,6 +379,13 @@ const recordVerifiedPaystackSuccess = async (
         AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = ? AND status = 'success') >= amount_kes`)
       .bind(invoiceId, invoiceId)
   ]);
+};
+
+const shapeQuoteForRole = (role: string | null, quote: Record<string, unknown>): Record<string, unknown> => {
+  if (role === 'OWNER' || role === 'FINANCE') return quote;
+  const safe = { ...quote };
+  for (const key of ['hardware_subtotal_kes','labour_kes','vat_kes','raw_json','direct_cost_kes','upfront_cost_kes','contribution_kes','contribution_margin_bps','markup_bps','bom_json']) delete safe[key];
+  return safe;
 };
 
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
@@ -465,6 +486,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       memberships,
       platformAdmin
     });
+  }
+
+  if (method === 'GET' && path === '/api/staff/permissions') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active organization membership is required.' }, 403);
+    const founder = isFounderIdentity(auth);
+    const permissions = founder
+      ? ['workspace.view','dashboard.company','enquiries.view','projects.view']
+      : getHynovaPermissions(auth.role);
+    return json({ success: true, role: founder ? 'FOUNDER' : auth.role, permissions, tenantId: auth.tenantId });
   }
 
   if (method === 'GET' && path === '/api/auth/me') {
@@ -625,13 +657,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       SELECT role FROM tenant_memberships
       WHERE tenant_id = ? AND user_id = ? AND status = 'active'
     `).bind(tenantId, auth.user.user_id).first<{ role: string }>();
-    if (!membership || !['OWNER', 'ADMIN'].includes(membership.role)) {
+    if (isFounderIdentity(auth) || !membership || !['OWNER', 'ADMIN'].includes(membership.role)) {
       return json({ success: false, error: 'Organization owner or administrator access required.' }, 403);
     }
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const role = typeof body.role === 'string' ? body.role.toUpperCase() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'].includes(role)) {
+      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'].includes(role)
+      || (membership.role === 'ADMIN' && role === 'ADMIN')) {
       return json({ success: false, error: 'Provide a valid email and an allowed organization role.' }, 400);
     }
     const inviteToken = randomHex(32);
@@ -861,12 +894,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
-    const staffRoles = ['OWNER', 'ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'];
     const customer = auth.role === 'CUSTOMER';
-    if (!customer && !staffRoles.includes(auth.role)) return json({ success: false, error: 'Your role cannot view operational records.' }, 403);
+    if (!customer && !hasHynovaPermission(auth.role, 'workspace.view')) return json({ success: false, error: 'Your role cannot view operational records.' }, 403);
 
     const organizationId = customer ? null : auth.tenantId;
-    const data: Record<string, unknown> = {
+    const rawData: Record<string, unknown[]> = {
       customers: await readTenantRecords(env, auth.tenantId, organizationId, 'customers'),
       jobs: await readTenantRecords(env, auth.tenantId, organizationId, 'jobs'),
       siteSurveys: await readTenantRecords(env, auth.tenantId, organizationId, 'siteSurveys'),
@@ -880,12 +912,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       warranties: await readTenantRecords(env, auth.tenantId, organizationId, 'warranties'),
       support: await readTenantRecords(env, auth.tenantId, organizationId, 'support')
     };
+    const data = customer ? rawData : shapeWorkspaceCollections(getEffectiveWorkspaceRole(auth), auth.user.user_id, auth.user.email, rawData);
     return json({ success: true, data, isConnectedToGoogle: false });
   }
 
   if (method === 'POST' && path === '/api/sheets/customer/register') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    if (auth.role !== 'CUSTOMER') {
+      const denied = requirePermission(auth, 'customers.manage');
+      if (denied) return denied;
+    }
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
     const customerRole = auth.role === 'CUSTOMER';
     if (!customerRole && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role)) {
@@ -915,6 +952,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    if (auth.role !== 'CUSTOMER') {
+      const denied = requirePermission(auth, 'quotes.prepare');
+      if (denied) return denied;
+    }
     if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Customer or sales authorization is required to create a quote.' }, 403);
     }
@@ -964,6 +1005,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/site-survey/book') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    if (auth.role !== 'CUSTOMER') {
+      const denied = requirePermission(auth, 'enquiries.manage');
+      if (denied) return denied;
+    }
     if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Customer or operations authorization is required to book a site survey.' }, 403);
     }
@@ -996,6 +1041,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/job/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'projects.manage');
+    if (denied) return denied;
     if (!auth.tenantId || !['OWNER', 'ADMIN', 'SALES', 'DISPATCH', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Operations authorization is required to create a job.' }, 403);
     }
@@ -1025,6 +1072,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/technicians/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'technicians.manage');
+    if (denied) return denied;
     if (!auth.tenantId || !['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Organization administrator access is required to create technicians.' }, 403);
     }
@@ -1063,7 +1112,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/finance/invoices') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['OWNER', 'ADMIN', 'FINANCE'].includes(auth.role || '')) {
+    if (isFounderIdentity(auth) || !auth.tenantId || !['OWNER', 'ADMIN', 'FINANCE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Finance or organization administrator access is required to issue invoices.' }, 403);
     }
     const quoteRef = typeof body.quoteRef === 'string' ? body.quoteRef.trim() : '';
@@ -1101,6 +1150,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const tenantId = auth.tenantId;
 
     if (method === 'GET' && path === '/api/customer/invoices') {
+      if (isFounderIdentity(auth) || !['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Invoice and payment details are restricted to the customer, Finance and Owner.' }, 403);
       const invoices = auth.role === 'CUSTOMER'
         ? await env.DB.prepare(`SELECT i.*, COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'success'), 0) AS paid_kes,
           COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'pending'), 0) AS pending_kes,
@@ -1257,33 +1307,35 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
 
     if (method === 'GET' && path === '/api/customer/quotes') {
+      if (isFounderIdentity(auth) || (auth.role !== 'CUSTOMER' && !hasHynovaPermission(getEffectiveWorkspaceRole(auth), 'quotes.view'))) return json({ success: false, error: 'Quotation access is restricted.' }, 403);
       const quotes = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
         : await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC')
           .bind(tenantId, tenantId).all();
-      return json({ success: true, tenantId, count: quotes.results.length, quotes: quotes.results });
+      return json({ success: true, tenantId, count: quotes.results.length, quotes: quotes.results.map((quote) => shapeQuoteForRole(getEffectiveWorkspaceRole(auth), quote as Record<string, unknown>)) });
     }
     const quoteMatch = path.match(/^\/api\/customer\/quotes\/([^/]+)$/);
     if (method === 'GET' && quoteMatch) {
+      if (auth.role !== 'CUSTOMER' && !hasHynovaPermission(auth.role, 'quotes.view')) return json({ success: false, error: 'Quotation access is restricted.' }, 403);
       const quoteRef = decodeURIComponent(quoteMatch[1]);
       const quote = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? AND quote_ref = ?').bind(tenantId, quoteRef).first()
         : await env.DB.prepare('SELECT * FROM quotes WHERE (tenant_id = ? OR organization_id = ?) AND quote_ref = ?')
           .bind(tenantId, tenantId, quoteRef).first();
-      return quote ? json({ success: true, quote }) : json({ success: false, error: 'Quote not found.' }, 404);
+      return quote ? json({ success: true, quote: shapeQuoteForRole(getEffectiveWorkspaceRole(auth), quote as Record<string, unknown>) }) : json({ success: false, error: 'Quote not found.' }, 404);
     }
     const quoteStatusMatch = path.match(/^\/api\/customer\/quotes\/([^/]+)\/status$/);
     if (method === 'PATCH' && quoteStatusMatch) {
       const quoteRef = decodeURIComponent(quoteStatusMatch[1]);
       const status = typeof body.status === 'string' ? body.status.trim() : '';
       const customerStatuses = ['Accepted', 'Declined'];
-      const staffStatuses = ['Active Quote', 'Accepted', 'Declined', 'Expired', 'Converted to Order', 'In Progress', 'Completed'];
+      const staffStatuses = ['Active Quote', 'Expired', 'Converted to Order', 'In Progress', 'Completed'];
       if (auth.role === 'CUSTOMER' ? !customerStatuses.includes(status) : !staffStatuses.includes(status)) {
         return json({ success: false, error: auth.role === 'CUSTOMER'
           ? 'Customers may only accept or decline a quote.'
           : 'An allowed quote status is required.' }, 400);
       }
-      if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
+      if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS'].includes(auth.role || '')) {
         return json({ success: false, error: 'Your role cannot update quote status.' }, 403);
       }
       const result = auth.role === 'CUSTOMER'
@@ -1294,6 +1346,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return result.meta.changes ? json({ success: true, quoteRef, status }) : json({ success: false, error: 'Quote not found.' }, 404);
     }
     if (method === 'GET' && path === '/api/customer/orders') {
+      if (isFounderIdentity(auth) || !['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Order and payment details are restricted to the customer, Finance and Owner.' }, 403);
       const orders = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM orders WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
         : await env.DB.prepare('SELECT * FROM orders WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC')

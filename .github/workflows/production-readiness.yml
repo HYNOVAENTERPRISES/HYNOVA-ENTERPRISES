@@ -19,6 +19,8 @@ jobs:
       - run: npm install --legacy-peer-deps
       - name: Type checks
         run: npm run lint
+      - name: Role permission regression tests
+        run: npm run test:permissions
       - name: Cloudflare Pages build
         run: npm run build:pages
       - name: D1 migration constraints
