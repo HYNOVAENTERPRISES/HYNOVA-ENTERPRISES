@@ -284,7 +284,7 @@ const getOriginHeaders = (request: Request): Headers => {
   const headers = new Headers();
   const origin = request.headers.get('Origin');
   if (origin) {
-    const allowed = /^https:\/\/([a-z0-9-]+\.)?hynovaenterprises\.com$/i.test(origin)
+    const allowed = ['https://hynovaenterprises.com','https://www.hynovaenterprises.com','https://operations.hynovaenterprises.com'].includes(origin.toLowerCase())
       || /^https:\/\/([a-z0-9-]+\.)*hynova-enterprises\.pages\.dev$/i.test(origin)
       || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
     if (allowed) {
@@ -661,7 +661,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const role = typeof body.role === 'string' ? body.role.toUpperCase() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'].includes(role)) {
+      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'].includes(role)
+      || (membership.role === 'ADMIN' && role === 'ADMIN')) {
       return json({ success: false, error: 'Provide a valid email and an allowed organization role.' }, 400);
     }
     const inviteToken = randomHex(32);
