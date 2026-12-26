@@ -1005,6 +1005,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/site-survey/book') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    if (auth.role !== 'CUSTOMER') {
+      const denied = requirePermission(auth, 'enquiries.manage');
+      if (denied) return denied;
+    }
     if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Customer or operations authorization is required to book a site survey.' }, 403);
     }
@@ -1342,6 +1346,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return result.meta.changes ? json({ success: true, quoteRef, status }) : json({ success: false, error: 'Quote not found.' }, 404);
     }
     if (method === 'GET' && path === '/api/customer/orders') {
+      if (isFounderIdentity(auth) || !['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Order and payment details are restricted to the customer, Finance and Owner.' }, 403);
       const orders = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM orders WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
         : await env.DB.prepare('SELECT * FROM orders WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC')
