@@ -61,6 +61,7 @@ export default function App() {
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [aiWidgetExpanded, setAiWidgetExpanded] = useState<boolean>(false);
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
+  const isOperationsSubdomain = window.location.hostname.toLowerCase() === 'operations.hynovaenterprises.com';
 
   // Modals
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
@@ -177,14 +178,17 @@ export default function App() {
     } catch (e) {
       // Continue cleanup on error
     }
+    const shouldReturnToStaffSignIn = activeRole === 'staff' || activeRole === 'admin' || activeRole === 'superadmin';
     setActiveRole('customer');
     setCurrentView('home');
+    if (shouldReturnToStaffSignIn && !isOperationsSubdomain) { window.location.assign('https://operations.hynovaenterprises.com/'); return; }
+    if (isOperationsSubdomain) setIsLoginModalOpen(true);
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#1E1B1C] font-sans antialiased selection:bg-[#F0C9CB] selection:text-[#C01E25]">
+    <div className={`min-h-screen flex flex-col bg-[#FFFFFF] text-[#1E1B1C] font-sans antialiased selection:bg-[#F0C9CB] selection:text-[#C01E25] ${isOperationsSubdomain || currentView === "staff-portal" || currentView === "admin-portal" ? "staff-workspace-root" : ""}`}>
       {/* Top Navigation */}
-      <Navbar
+      {!isOperationsSubdomain && <Navbar
         currentView={currentView}
         onNavigate={handleNavigate}
         selectedCounty={selectedCounty}
@@ -194,11 +198,11 @@ export default function App() {
         authenticatedView="home"
         onOpenContactModal={() => setIsContactModalOpen(true)}
         onOpenSiteSurveyModal={() => setIsSiteSurveyModalOpen(true)}
-      />
+      />}
 
       {/* Main View Router */}
       <main className="flex-grow">
-        {currentView === 'home' && <HomeView onNavigate={handleNavigate} />}
+        {currentView === 'home' && !isOperationsSubdomain && <HomeView onNavigate={handleNavigate} />}
 
         {/* DEDICATED PUBLIC VIEWS */}
         {currentView === 'ai-recommendation' && <GuidedDiscovery initialCounty={selectedCounty} />}
@@ -274,23 +278,23 @@ export default function App() {
       </main>
 
       {/* Global WhatsApp Floating Button */}
-      <WhatsAppFloatingButton />
+      {!isOperationsSubdomain && <WhatsAppFloatingButton />}
 
       {/* Persistent AI Technology Advisor */}
-      <AIEcosystemChat />
+      {!isOperationsSubdomain && <AIEcosystemChat />}
 
       {/* Global Footer (Strictly essential customer links, no exposed operational backends) */}
-      <Footer
+      {!isOperationsSubdomain && <Footer
         onNavigate={handleNavigate}
         onOpenLoginModal={() => setIsLoginModalOpen(true)}
         onOpenContactModal={() => setIsContactModalOpen(true)}
         onOpenPrivacyModal={(type) => setPrivacyTermsType(type)}
-      />
+      />}
 
       {/* Single Customer Login & Enterprise Gateway Modal */}
       <PortalLoginModal
         isOpen={isLoginModalOpen}
-        onClose={() => setIsLoginModalOpen(false)}
+        onClose={() => { if (!isOperationsSubdomain) setIsLoginModalOpen(false); }}
         onSelectPortal={handleSelectPortalFromLogin}
         currentRole={activeRole}
       />
