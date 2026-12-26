@@ -942,8 +942,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const role = getEffectiveWorkspaceRole(auth);
-    if (!auth.tenantId || !['OWNER','ADMIN','SALES','OPERATIONS'].includes(role)) {
-      return json({ success: false, error: 'Enquiry records are restricted to Sales, Operations and authorized administrators.' }, 403);
+    if (!auth.tenantId || !hasHynovaPermission(role, 'enquiries.view')) {
+      return json({ success: false, error: 'Your role cannot view enquiry records.' }, 403);
     }
     const status = url.searchParams.get('status');
     const allowedStatuses = ['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed'];
@@ -961,7 +961,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       ORDER BY CASE e.follow_up_status WHEN 'New' THEN 0 WHEN 'Contacted' THEN 1 ELSE 2 END,
         e.created_at DESC LIMIT 200
     `).bind(auth.tenantId, auth.tenantId, auth.tenantId, status, status).all();
-    return json({ success: true, count: rows.results.length, enquiries: rows.results });
+    const enquiries = rows.results.map((row) => {
+      if (role !== 'EXECUTIVE' && role !== 'FOUNDER') return row;
+      const { customer_phone: _phone, customer_email: _email, ...restricted } = row;
+      return restricted;
+    });
+    return json({ success: true, count: enquiries.length, enquiries });
   }
 
   const enquiryMatch = path.match(/^\/api\/staff\/enquiries\/([^/]+)$/);
@@ -969,7 +974,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const role = getEffectiveWorkspaceRole(auth);
-    if (!auth.tenantId || !['OWNER','ADMIN','SALES','OPERATIONS'].includes(role)) {
+    if (!auth.tenantId || !hasHynovaPermission(role, 'enquiries.manage')) {
       return json({ success: false, error: 'Your role cannot update customer enquiries.' }, 403);
     }
     const leadRef = decodeURIComponent(enquiryMatch[1]);
@@ -1000,8 +1005,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const role = getEffectiveWorkspaceRole(auth);
-    if (!auth.tenantId || !['OWNER','ADMIN','SALES','OPERATIONS'].includes(role)
-      || !hasHynovaPermission(role, 'customers.manage')) {
+    if (!auth.tenantId || !hasHynovaPermission(role, 'customers.manage')) {
       return json({ success: false, error: 'Customer conversion is restricted to authorized Sales, Operations and administrators.' }, 403);
     }
     const leadRef = decodeURIComponent(convertEnquiryMatch[1]);
