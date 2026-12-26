@@ -917,8 +917,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/customer/register') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    const denied = requirePermission(auth, 'customers.manage');
-    if (denied) return denied;
+    if (auth.role !== 'CUSTOMER') {
+      const denied = requirePermission(auth, 'customers.manage');
+      if (denied) return denied;
+    }
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
     const customerRole = auth.role === 'CUSTOMER';
     if (!customerRole && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role)) {
@@ -948,8 +950,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    const denied = requirePermission(auth, 'quotes.prepare');
-    if (denied) return denied;
+    if (auth.role !== 'CUSTOMER') {
+      const denied = requirePermission(auth, 'quotes.prepare');
+      if (denied) return denied;
+    }
     if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Customer or sales authorization is required to create a quote.' }, 403);
     }
@@ -1134,12 +1138,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (customerAuth) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'FINANCE'].includes(auth.role || '')) {
+    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE', 'FINANCE'].includes(auth.role || '')) {
       return json({ success: false, error: 'An active customer or organization membership is required.' }, 403);
     }
     const tenantId = auth.tenantId;
 
     if (method === 'GET' && path === '/api/customer/invoices') {
+      if (!['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Invoice and payment details are restricted to the customer, Finance and Owner.' }, 403);
       const invoices = auth.role === 'CUSTOMER'
         ? await env.DB.prepare(`SELECT i.*, COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'success'), 0) AS paid_kes,
           COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'pending'), 0) AS pending_kes,
@@ -1296,6 +1301,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
 
     if (method === 'GET' && path === '/api/customer/quotes') {
+      if (auth.role !== 'CUSTOMER' && !hasHynovaPermission(auth.role, 'quotes.view')) return json({ success: false, error: 'Quotation access is restricted.' }, 403);
       const quotes = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
         : await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC')
@@ -1304,6 +1310,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     const quoteMatch = path.match(/^\/api\/customer\/quotes\/([^/]+)$/);
     if (method === 'GET' && quoteMatch) {
+      if (auth.role !== 'CUSTOMER' && !hasHynovaPermission(auth.role, 'quotes.view')) return json({ success: false, error: 'Quotation access is restricted.' }, 403);
       const quoteRef = decodeURIComponent(quoteMatch[1]);
       const quote = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? AND quote_ref = ?').bind(tenantId, quoteRef).first()
