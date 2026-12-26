@@ -74,7 +74,7 @@ export const shapeWorkspaceCollections = (
       if (!allowed.has('costs.view')) {
         for (const key of Object.keys(safe)) if (sensitiveCostKeys.test(key)) delete safe[key];
       }
-      if (role === 'EXECUTIVE' || role === 'DISPATCH' || role === 'SALES') {
+      if (role === 'EXECUTIVE') {
         for (const key of Object.keys(safe)) {
           if (sensitiveCustomerKeys.test(key) && !['customerName','purchaserName'].includes(key)) delete safe[key];
         }
