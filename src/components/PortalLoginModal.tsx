@@ -50,7 +50,8 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [staffAuthMode, setStaffAuthMode] = useState<'login' | 'invite'>(new URLSearchParams(window.location.search).has('invite') ? 'invite' : 'login');
+  const hasStaffInvite = Boolean(new URLSearchParams(window.location.search).get('invite'));
+  const [staffAuthMode, setStaffAuthMode] = useState<'choice' | 'login' | 'invite'>(hasStaffInvite ? 'invite' : 'choice');
   
   // Customer register states (<60s)
   const [regFullName, setRegFullName] = useState('');
@@ -333,42 +334,74 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
             <div className="mx-auto w-full max-w-md space-y-5 py-2">
               {isStaffEntry ? (
                 <div className="space-y-5">
-                  <div className="space-y-1 text-center">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F1CFD0]/50 text-[#BB0D15]">
-                      <Shield className="h-6 w-6" />
+                  {staffAuthMode === 'choice' ? (
+                    <div className="space-y-5">
+                      <div className="space-y-1 text-center">
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F1CFD0]/50 text-[#BB0D15]">
+                          <Shield className="h-6 w-6" />
+                        </div>
+                        <h3 className="text-xl font-extrabold text-[#2D2D2D]">Welcome to HYNOVA</h3>
+                        <p className="text-sm text-[#777777]">Access your secure staff workspace.</p>
+                      </div>
+                      <button type="button" onClick={() => setStaffAuthMode('invite')} className="w-full rounded-xl bg-[#BB0D15] px-4 py-4 text-left text-white shadow-sm transition hover:bg-[#920A10]">
+                        <span className="block text-base font-extrabold">Create an account</span>
+                        <span className="mt-1 block text-xs text-white/90">First time here? Set up your account with a HYNOVA invitation.</span>
+                      </button>
+                      <button type="button" onClick={() => setStaffAuthMode('login')} className="w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-4 text-left text-[#2D2D2D] transition hover:bg-[#F7F7F7]">
+                        <span className="block text-base font-extrabold">Sign in</span>
+                        <span className="mt-1 block text-xs text-[#777777]">Already have an account? Continue to your workspace.</span>
+                      </button>
+                      <p className="text-center text-xs text-[#8C8C8C]">Account creation is invitation-only. Your role and permissions are assigned by HYNOVA.</p>
                     </div>
-                    <h3 className="text-xl font-extrabold text-[#2D2D2D]">Welcome back</h3>
-                    <p className="text-sm text-[#777777]">Sign in to your HYNOVA workspace.</p>
-                  </div>
-                  <div className="space-y-4">
-                    <label className="block text-sm font-semibold text-[#2D2D2D]">
-                      Work email
-                      <input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@hynovaenterprises.com" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
-                    </label>
-                    <label className="block text-sm font-semibold text-[#2D2D2D]">
-                      Password
-                      <input type="password" autoComplete={staffAuthMode === 'invite' ? 'new-password' : 'current-password'} required value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'invite' ? 'Create a password (12+ characters)' : 'Enter your password'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
-                    </label>
-                    {staffAuthMode === 'login' && <div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">Forgot password?</button></div>}
-                    <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || password.length < (staffAuthMode === 'invite' ? 12 : 1)} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">
-                      {isSubmitting ? 'Verifying access…' : staffAuthMode === 'invite' ? 'Set up account' : 'Sign in'}
-                    </button>
-                  </div>
-                  {staffAuthMode === 'login' && <button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white py-3 text-sm font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
-                    Continue with Google <span className="font-normal text-[#8C8C8C]">(optional)</span>
-                  </button>}
-                  {new URLSearchParams(window.location.search).has('invite') && staffAuthMode === 'login' && <button type="button" onClick={() => setStaffAuthMode('invite')} className="w-full text-center text-xs font-semibold text-[#BB0D15] hover:underline">Set up your invited account</button>}
-                  {googleAuthError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{googleAuthError}</p>}
-                  {organizationMemberships.length > 1 && pendingGoogleIdToken && (
-                    <div className="space-y-2 rounded-xl border border-[#E7E1E1] p-3">
-                      <label className="text-xs font-bold text-[#5C4D50]" htmlFor="organization-select">Choose your organization</label>
-                      <select id="organization-select" value={selectedTenantId} onChange={event => setSelectedTenantId(event.target.value)} className="w-full rounded-xl border border-[#D5D5D5] bg-white p-3 text-sm">
-                        {organizationMemberships.map(membership => <option key={membership.tenant_id} value={membership.tenant_id}>{membership.name} — {membership.role}</option>)}
-                      </select>
-                      <button type="button" onClick={handleSelectedOrganizationSignIn} disabled={isSubmitting || !selectedTenantId} className="w-full rounded-xl bg-[#BB0D15] py-3 text-sm font-bold text-white disabled:opacity-50">Continue</button>
+                  ) : (
+                    <div className="space-y-5">
+                      <div className="space-y-1 text-center">
+                        <h3 className="text-xl font-extrabold text-[#2D2D2D]">{staffAuthMode === 'invite' ? 'Create your staff account' : 'Welcome back'}</h3>
+                        <p className="text-sm text-[#777777]">{staffAuthMode === 'invite' ? 'Use the invitation sent to your HYNOVA work email.' : 'Sign in to your HYNOVA workspace.'}</p>
+                      </div>
+                      {staffAuthMode === 'invite' && !hasStaffInvite ? (
+                        <div className="space-y-3 rounded-xl border border-[#F1CFD0] bg-[#FDF6F6] p-4">
+                          <p className="text-sm font-semibold text-[#2D2D2D]">A HYNOVA invitation is required.</p>
+                          <p className="text-xs text-[#6B6263]">Staff accounts cannot be created through public registration. Ask your HYNOVA administrator to send you an invitation, then open the invitation link to finish setting up your account.</p>
+                          <button type="button" onClick={() => setStaffAuthMode('choice')} className="text-sm font-bold text-[#BB0D15] hover:underline">Back</button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="space-y-4">
+                            <label className="block text-sm font-semibold text-[#2D2D2D]">
+                              Work email
+                              <input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@hynovaenterprises.com" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
+                            </label>
+                            <label className="block text-sm font-semibold text-[#2D2D2D]">
+                              Password
+                              <input type="password" autoComplete={staffAuthMode === 'invite' ? 'new-password' : 'current-password'} required value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'invite' ? 'Create a password (12+ characters)' : 'Enter your password'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
+                            </label>
+                            {staffAuthMode === 'login' && <div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">Forgot password?</button></div>}
+                            <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || password.length < (staffAuthMode === 'invite' ? 12 : 1)} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">
+                              {isSubmitting ? 'Verifying access…' : staffAuthMode === 'invite' ? 'Create account' : 'Sign in'}
+                            </button>
+                          </div>
+                          {staffAuthMode === 'login' && <button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white py-3 text-sm font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
+                            Continue with Google <span className="font-normal text-[#8C8C8C]">(optional)</span>
+                          </button>}
+                        </>
+                      )}
+                      {googleAuthError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{googleAuthError}</p>}
+                      {organizationMemberships.length > 1 && pendingGoogleIdToken && (
+                        <div className="space-y-2 rounded-xl border border-[#E7E1E1] p-3">
+                          <label className="text-xs font-bold text-[#5C4D50]" htmlFor="organization-select">Choose your organization</label>
+                          <select id="organization-select" value={selectedTenantId} onChange={event => setSelectedTenantId(event.target.value)} className="w-full rounded-xl border border-[#D5D5D5] bg-white p-3 text-sm">
+                            {organizationMemberships.map(membership => <option key={membership.tenant_id} value={membership.tenant_id}>{membership.name} — {membership.role}</option>)}
+                          </select>
+                          <button type="button" onClick={handleSelectedOrganizationSignIn} disabled={isSubmitting || !selectedTenantId} className="w-full rounded-xl bg-[#BB0D15] py-3 text-sm font-bold text-white disabled:opacity-50">Continue</button>
+                        </div>
+                      )}
+                      <button type="button" onClick={() => setStaffAuthMode(hasStaffInvite ? 'invite' : 'choice')} className="w-full text-center text-xs font-semibold text-[#BB0D15] hover:underline">
+                        {hasStaffInvite ? 'Return to account setup' : 'Back to options'}
+                      </button>
+                      <p className="text-center text-xs text-[#8C8C8C]">Your access and permissions are verified securely by HYNOVA.</p>
                     </div>
                   )}
-                  <p className="text-center text-xs text-[#8C8C8C]">Your access and permissions are verified securely by HYNOVA.</p>
                 </div>
               ) : (
                 <div className="space-y-4">
