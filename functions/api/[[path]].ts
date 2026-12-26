@@ -960,7 +960,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         AND (? IS NULL OR e.follow_up_status = ?)
       ORDER BY CASE e.follow_up_status WHEN 'New' THEN 0 WHEN 'Contacted' THEN 1 ELSE 2 END,
         e.created_at DESC LIMIT 200
-    `).bind(auth.tenantId, auth.tenantId, status, status).all();
+    `).bind(auth.tenantId, auth.tenantId, auth.tenantId, status, status).all();
     return json({ success: true, count: rows.results.length, enquiries: rows.results });
   }
 
