@@ -231,7 +231,20 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     setGoogleAuthError(null);
     try {
       const result = await googleSignIn();
-      if (result) await completeGoogleSignIn(result.idToken);
+      if (result) {
+        const inviteToken = new URLSearchParams(window.location.search).get('invite');
+        if (inviteToken) {
+          const accepted = await fetch(getApiUrl('/api/organization-invites/accept'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.idToken}` },
+            body: JSON.stringify({ inviteToken })
+          });
+          const acceptedData = await accepted.json();
+          if (!accepted.ok || !acceptedData.success) throw new Error(acceptedData.error || 'Invitation could not be accepted.');
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+        await completeGoogleSignIn(result.idToken);
+      }
     } catch (err) {
       console.error('Google organization sign-in error:', err);
       setGoogleAuthError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
@@ -367,12 +380,12 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                               Password
                               <input type="password" autoComplete={staffAuthMode === 'invite' ? 'new-password' : 'current-password'} required value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'invite' ? 'Create a password (12+ characters)' : 'Enter your password'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
                             </label>
-                            {staffAuthMode === 'login' && <div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">Forgot password?</button></div>}
+                            {<div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">{staffAuthMode === 'invite' ? 'Already have an account? Reset password' : 'Forgot password?'}</button></div>}
                             <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || password.length < (staffAuthMode === 'invite' ? 12 : 1)} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">
                               {isSubmitting ? 'Verifying access…' : staffAuthMode === 'invite' ? 'Create account' : 'Sign in'}
                             </button>
                           </div>
-                          {staffAuthMode === 'login' && <button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white py-3 text-sm font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
+                          {<button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white py-3 text-sm font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
                             Continue with Google <span className="font-normal text-[#8C8C8C]">(optional)</span>
                           </button>}
                         </>
