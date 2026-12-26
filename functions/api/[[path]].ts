@@ -1323,7 +1323,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const quoteRef = decodeURIComponent(quoteStatusMatch[1]);
       const status = typeof body.status === 'string' ? body.status.trim() : '';
       const customerStatuses = ['Accepted', 'Declined'];
-      const staffStatuses = ['Active Quote', 'Accepted', 'Declined', 'Expired', 'Converted to Order', 'In Progress', 'Completed'];
+      const staffStatuses = ['Active Quote', 'Expired', 'Converted to Order', 'In Progress', 'Completed'];
       if (auth.role === 'CUSTOMER' ? !customerStatuses.includes(status) : !staffStatuses.includes(status)) {
         return json({ success: false, error: auth.role === 'CUSTOMER'
           ? 'Customers may only accept or decline a quote.'
