@@ -1,1 +1,21 @@
 @import "tailwindcss";
+
+/* HYNOVA staff workspace accessibility and mobile form sizing */
+.staff-workspace-root input,.staff-workspace-root select,.staff-workspace-root textarea,
+.staff-entry-shell input,.staff-entry-shell select,.staff-entry-shell textarea {
+  font-size:16px!important; line-height:1.5; min-height:48px;
+}
+.staff-workspace-root button,.staff-entry-shell button { touch-action:manipulation; }
+.staff-workspace-root :focus-visible,.staff-entry-shell :focus-visible { outline:3px solid #BB0D15; outline-offset:3px; }
+.staff-entry-shell {
+  background:radial-gradient(ellipse at 18% 15%,rgba(187,13,21,.32),transparent 38%),
+    radial-gradient(ellipse at 86% 84%,rgba(211,98,103,.18),transparent 34%),
+    linear-gradient(135deg,#171719 0%,#2D2D2D 55%,#1D1D1D 100%);
+}
+.staff-entry-shell::before {
+  content:"";position:fixed;inset:0;pointer-events:none;opacity:.12;
+  background-image:linear-gradient(rgba(255,255,255,.14) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.14) 1px,transparent 1px);
+  background-size:44px 44px;mask-image:linear-gradient(to bottom,black,transparent 88%);
+}
+.staff-entry-card { box-shadow:0 28px 90px rgba(0,0,0,.38); }
+@media(prefers-reduced-motion:reduce){.staff-workspace-root *,.staff-entry-shell *{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;}}
