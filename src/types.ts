@@ -14,6 +14,7 @@ export type AppView =
   | 'partner-portal' 
   | 'staff-portal'
   | 'admin-portal'
+  | 'founder-dashboard'
   | 'privacy'
   | 'terms'
   | 'security-architecture'
