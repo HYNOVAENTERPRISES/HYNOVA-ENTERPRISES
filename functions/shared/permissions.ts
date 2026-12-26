@@ -39,7 +39,7 @@ export const hasHynovaPermission = (role: string | null | undefined, permission:
 export const getHynovaPermissions = (role: string | null | undefined): HynovaPermission[] =>
   role && role in rolePermissions ? [...rolePermissions[role as HynovaRole]] : [];
 
-const sensitiveCostKeys = /cost|margin|markup|profit|contribution|payroll|salary|compensation|supplierprice|unitprice|directcost|upfrontcost/i;
+const sensitiveCostKeys = /cost|margin|markup|profit|contribution|payroll|salary|compensation|supplierprice|unitprice|directcost|upfrontcost|hardware|labour|vat|raw_json|bom/i;
 const sensitiveCustomerKeys = /phone|email|address|nationalid|idnumber|personal|contact/i;
 
 export const shapeWorkspaceCollections = (
