@@ -534,7 +534,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         SUM(CASE WHEN follow_up_status = 'New' THEN 1 ELSE 0 END) AS new_count,
         SUM(CASE WHEN follow_up_status IN ('Survey Requested','Survey Booked','Survey Completed','Quote Prepared') THEN 1 ELSE 0 END) AS in_progress,
         SUM(CASE WHEN follow_up_status = 'Converted' THEN 1 ELSE 0 END) AS converted
-        FROM lead_enquiries WHERE organization_id = ? OR organization_id IS NULL`).bind(tenantId).first(),
+        FROM lead_enquiries WHERE organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform')`).bind(tenantId).first(),
       env.DB.prepare(`SELECT COUNT(*) AS total,
         SUM(CASE WHEN status IN ('Active Quote','Accepted') THEN 1 ELSE 0 END) AS active,
         COALESCE(SUM(CASE WHEN status IN ('Active Quote','Accepted') THEN grand_total_kes ELSE 0 END),0) AS pipeline_kes
@@ -920,7 +920,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         FROM payment_attempts WHERE tenant_id = ?`).bind(auth.tenantId).first(),
       env.DB.prepare(`SELECT COUNT(*) AS total,
         SUM(CASE WHEN status = 'APPROVED' THEN 1 ELSE 0 END) AS approved
-        FROM technician_applications`).first()
+        FROM technician_applications WHERE 1 = 0`).first()
     ]);
     const result: Record<string, unknown> = {};
     if (['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','FOUNDER'].includes(role)) {
@@ -960,7 +960,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       FROM lead_enquiries e
       LEFT JOIN lead_enquiry_customer_links l
         ON l.lead_ref = e.lead_ref AND l.organization_id = ?
-      WHERE (e.organization_id = ? OR e.organization_id IS NULL)
+      WHERE (e.organization_id = ? OR (e.organization_id IS NULL AND ? = 'hynova-platform'))
         AND (? IS NULL OR e.follow_up_status = ?)
       ORDER BY CASE e.follow_up_status WHEN 'New' THEN 0 WHEN 'Contacted' THEN 1 ELSE 2 END,
         e.created_at DESC LIMIT 200
@@ -981,7 +981,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const allowedStatuses = ['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed'];
     if (!allowedStatuses.includes(status)) return json({ success: false, error: 'Choose a valid enquiry status.' }, 400);
     const current = await env.DB.prepare(`SELECT follow_up_status FROM lead_enquiries
-      WHERE lead_ref = ? AND (organization_id = ? OR organization_id IS NULL)`).bind(leadRef, auth.tenantId)
+      WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`).bind(leadRef, auth.tenantId, auth.tenantId)
       .first<{follow_up_status:string}>();
     if (!current) return json({ success: false, error: 'Enquiry not found.' }, 404);
     if (current.follow_up_status === 'Converted' && status !== 'Converted') {
@@ -1014,7 +1014,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       .first<{customer_id:string}>();
     if (existing) return json({ success: true, alreadyConverted: true, customerId: existing.customer_id });
     const lead = await env.DB.prepare(`SELECT * FROM lead_enquiries
-      WHERE lead_ref = ? AND (organization_id = ? OR organization_id IS NULL)`).bind(leadRef, auth.tenantId).first<{
+      WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`).bind(leadRef, auth.tenantId, auth.tenantId).first<{
         lead_ref:string; customer_name:string; customer_phone:string; customer_email:string;
         requested_service:string; customer_request:string; county:string; town:string; follow_up_status:string;
       }>();
@@ -1037,7 +1037,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         (lead_ref, organization_id, customer_id, created_by, created_at)
         VALUES (?, ?, ?, ?, ?)`).bind(leadRef, auth.tenantId, customerId, auth.user.user_id, now),
       env.DB.prepare(`UPDATE lead_enquiries SET follow_up_status = 'Converted', updated_at = ?
-        WHERE lead_ref = ? AND (organization_id = ? OR organization_id IS NULL)`).bind(now, leadRef, auth.tenantId),
+        WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`).bind(now, leadRef, auth.tenantId, auth.tenantId),
       env.DB.prepare(`INSERT INTO lead_enquiry_activity
         (activity_id, lead_ref, organization_id, actor_user_id, action, previous_status, new_status, note, created_at)
         VALUES (?, ?, ?, ?, 'CUSTOMER_CREATED', ?, 'Converted', ?, ?)`).bind(createRecordId('HYN-ACT'), leadRef,
