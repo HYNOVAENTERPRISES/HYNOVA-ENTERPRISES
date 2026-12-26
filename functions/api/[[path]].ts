@@ -28,6 +28,8 @@ interface Env {
   GEMINI_MODEL?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_WEBHOOK_SECRET?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
 }
 
 interface UserRow {
@@ -427,22 +429,22 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, service: 'HYNOVA Cloudflare API', timestamp: new Date().toISOString() });
   }
 
-  if (method === 'POST' && path === '/api/auth/google/session') {
+  if (method === 'POST' && (path === '/api/auth/google/session' || path === '/api/auth/session')) {
     const token = getBearerToken(request);
     if (!token) return json({ success: false, error: 'Firebase ID token is required.' }, 401);
     let claims: FirebaseClaims;
     try {
       claims = await verifyFirebaseIdToken(token, env);
     } catch {
-      return json({ success: false, error: 'Google sign-in could not be verified.' }, 401);
+      return json({ success: false, error: 'Firebase sign-in could not be verified.' }, 401);
     }
-    if (!claims.email || claims.email_verified !== true) return json({ success: false, error: 'A verified Google email is required.' }, 403);
+    if (!claims.email || claims.email_verified !== true) return json({ success: false, error: 'A verified email address is required.' }, 403);
 
     const user = await findUserByFirebaseUid(env, claims);
     const memberships = await getMemberships(env, user.user_id);
     const platformAdmin = getPlatformAdminUids(env).has(claims.sub);
     if (!memberships.length && !platformAdmin) {
-      return json({ success: false, error: 'This Google account has no organization access. Ask an organization administrator for an invitation.' }, 403);
+      return json({ success: false, error: 'This account has no organization access. Ask an organization administrator for an invitation.' }, 403);
     }
 
     const requestedTenant = typeof body.tenantId === 'string' ? body.tenantId : null;
@@ -541,18 +543,49 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const role = typeof body.role === 'string' ? body.role.toUpperCase() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE'].includes(role)) {
+      || !['ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'].includes(role)) {
       return json({ success: false, error: 'Provide a valid email and an allowed organization role.' }, 400);
     }
     const inviteToken = randomHex(32);
     const inviteId = `inv_${randomHex(16)}`;
-    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+    if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
+      return json({ success: false, error: 'Invitation email is not configured yet. Ask the Cloudflare administrator to configure RESEND_API_KEY and RESEND_FROM_EMAIL for this environment.' }, 503);
+    }
+    const inviteUrl = new URL(request.url);
+    inviteUrl.pathname = '/';
+    inviteUrl.search = new URLSearchParams({ portal: 'staff', invite: inviteToken, email }).toString();
+    const expiresLabel = new Date(expiresAt).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Nairobi' });
+    const emailHtml = `
+      <div style="margin:0;padding:32px 16px;background:#f7f7f7;font-family:Arial,sans-serif;color:#2d2d2d">
+        <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e5e5;border-radius:16px;overflow:hidden">
+          <div style="background:#2d2d2d;padding:24px 28px;color:#ffffff"><div style="font-size:12px;letter-spacing:2px;color:#e6a4a7;font-weight:bold">HYNOVA ENTERPRISES</div><h1 style="margin:10px 0 0;font-size:24px">Staff invitation</h1></div>
+          <div style="padding:28px">
+            <p style="font-size:16px;line-height:1.6">You have been invited to join the HYNOVA staff workspace.</p>
+            <p style="font-size:14px;line-height:1.7"><strong>Work email:</strong> ${email}<br/><strong>Assigned role:</strong> ${role}</p>
+            <p style="margin:28px 0"><a href="${inviteUrl.toString()}" style="display:inline-block;background:#bb0d15;color:#ffffff;text-decoration:none;padding:14px 22px;border-radius:8px;font-weight:bold">Accept invitation</a></p>
+            <p style="font-size:13px;color:#666;line-height:1.6">This invitation expires on ${expiresLabel} (East Africa Time) and can only be used with the invited email address. If you were not expecting this invitation, you can ignore this email.</p>
+            <p style="font-size:12px;color:#888;word-break:break-all">If the button does not work, copy this link:<br/>${inviteUrl.toString()}</p>
+          </div>
+          <div style="padding:16px 28px;background:#f7f7f7;font-size:12px;color:#777">HYNOVA ENTERPRISES · LIMITLESS ACCESS</div>
+        </div>
+      </div>`;
+    const emailResponse = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.RESEND_FROM_EMAIL, to: [email], subject: 'Your HYNOVA staff invitation', html: emailHtml })
+    });
+    if (!emailResponse.ok) {
+      const detail = await emailResponse.text();
+      return json({ success: false, error: 'Invitation email could not be sent. The invitation was not activated. Email provider response: ' + detail.slice(0, 300) }, 502);
+    }
+    const emailResult = await emailResponse.json() as { id?: string };
     await env.DB.prepare(`
       INSERT INTO organization_invites
         (invite_id, tenant_id, email, role, token_hash, invited_by, expires_at, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(inviteId, tenantId, email, role, await sha256(inviteToken), auth.user.user_id, expiresAt, new Date().toISOString()).run();
-    return json({ success: true, inviteId, inviteToken, expiresAt });
+    return json({ success: true, inviteId, expiresAt, emailSent: true, emailId: emailResult.id || null });
   }
 
   if (method === 'POST' && path === '/api/organization-invites/accept') {
@@ -577,15 +610,30 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'Invitation is invalid, expired, already used, or belongs to another email.' }, 403);
     }
     const user = await findUserByFirebaseUid(env, claims);
-    await env.DB.batch([
+    const claimedAt = `${new Date().toISOString()}:${randomHex(8)}`;
+    // Claim by the secret token hash, not the caller-visible invite ID. D1 batch
+    // executes atomically: only the request that changes one row can create membership.
+    const results = await env.DB.batch([
       env.DB.prepare(`
-        INSERT INTO tenant_memberships (tenant_id, user_id, role, created_at)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(tenant_id, user_id) DO UPDATE SET role = excluded.role, status = 'active'
-      `).bind(invite.tenant_id, user.user_id, invite.role, new Date().toISOString()),
-      env.DB.prepare('UPDATE organization_invites SET accepted_at = ? WHERE invite_id = ? AND accepted_at IS NULL')
-        .bind(new Date().toISOString(), invite.invite_id)
+        UPDATE organization_invites
+           SET accepted_at = ?
+         WHERE token_hash = ?
+           AND accepted_at IS NULL
+           AND expires_at > ?
+           AND lower(email) = ?
+      `).bind(claimedAt, await sha256(inviteToken), Date.now(), claims.email.toLowerCase()),
+      env.DB.prepare(`
+        INSERT OR IGNORE INTO tenant_memberships (tenant_id, user_id, role, created_at)
+        SELECT tenant_id, ?, role, ?
+          FROM organization_invites
+         WHERE token_hash = ?
+           AND accepted_at = ?
+           AND lower(email) = ?
+      `).bind(user.user_id, claimedAt, await sha256(inviteToken), claimedAt, claims.email.toLowerCase())
     ]);
+    if (results[0]?.meta?.changes !== 1) {
+      return json({ success: false, error: 'Invitation is invalid, expired, or already used.' }, 403);
+    }
     return json({ success: true, tenantId: invite.tenant_id, role: invite.role });
   }
 
