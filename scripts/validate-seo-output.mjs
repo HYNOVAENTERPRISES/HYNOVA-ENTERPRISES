@@ -62,6 +62,8 @@ for (const route of routes) {
   if (!html.includes('application/ld+json')) errors.push('Missing structured data: ' + route);
 }
 
+const aboutHtml = htmlByRoute.get('/about/');
+if (aboutHtml && !aboutHtml.includes('/our-story/')) errors.push('About page prerendered content is missing the Learn More About HYNOVA link.');
 const storyHtml = htmlByRoute.get('/our-story/');
 if (storyHtml) {
   for (const required of ['Your property. Our responsibility. Your peace of mind.', 'Confidence across distance', 'vetted specialist contractors', 'Request a quotation', '/solutions/', '/apartment-security-system-maintenance-nairobi/']) {
