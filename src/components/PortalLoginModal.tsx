@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, 
   User, 
@@ -20,7 +20,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { AppView, UserRole } from '../types';
-import { googleSignIn, emailPasswordSignIn, createEmailPasswordAccount, sendStaffPasswordReset } from '../services/authService';
+import { googleSignIn, emailPasswordSignIn, createEmailPasswordAccount, sendStaffPasswordReset, sendStaffInvitationSignInLink, completeStaffInvitationSignInLink } from '../services/authService';
 import { getApiUrl } from '../services/apiConfig';
 
 interface PortalLoginModalProps {
@@ -50,6 +50,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [invitationLinkSent, setInvitationLinkSent] = useState(false);
   const hasStaffInvite = Boolean(new URLSearchParams(window.location.search).get('invite'));
   const [staffAuthMode, setStaffAuthMode] = useState<'login' | 'invite'>(hasStaffInvite ? 'invite' : 'login');
   
@@ -177,6 +178,48 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     onSelectPortal(destination.view, destination.role);
     onClose();
   };
+
+  const handleSendInvitationSignInLink = async () => {
+    setGoogleAuthError(null);
+    if (!email.trim()) { setGoogleAuthError('Enter the invited HYNOVA work email address.'); return; }
+    setIsSubmitting(true);
+    try {
+      await sendStaffInvitationSignInLink(email, window.location.href);
+      setInvitationLinkSent(true);
+      setGoogleAuthError(null);
+    } catch (err) {
+      setGoogleAuthError(err instanceof Error ? err.message : 'A secure sign-in link could not be sent.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    const inviteToken = new URLSearchParams(window.location.search).get('invite');
+    const inviteEmail = new URLSearchParams(window.location.search).get('email') || '';
+    if (inviteEmail && !email) setEmail(inviteEmail);
+    const isEmailLink = new URLSearchParams(window.location.search).get('mode') === 'signIn'
+      || window.location.href.includes('oobCode=');
+    if (!hasStaffInvite || !isEmailLink || !inviteEmail) return;
+    let cancelled = false;
+    setIsSubmitting(true);
+    completeStaffInvitationSignInLink(inviteEmail, window.location.href)
+      .then(async (result) => {
+        if (cancelled) return;
+        const accepted = await fetch(getApiUrl('/api/organization-invites/accept'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${result.idToken}` },
+          body: JSON.stringify({ inviteToken })
+        });
+        const acceptedData = await accepted.json();
+        if (!accepted.ok || !acceptedData.success) throw new Error(acceptedData.error || 'Invitation could not be accepted.');
+        window.history.replaceState({}, '', window.location.pathname);
+        await completeFirebaseSession(result.idToken);
+      })
+      .catch((err) => { if (!cancelled) setGoogleAuthError(err instanceof Error ? err.message : 'Invitation activation failed.'); })
+      .finally(() => { if (!cancelled) setIsSubmitting(false); });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleEmailPasswordSignIn = async () => {
     setIsSubmitting(true);
