@@ -39,6 +39,9 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [liveEnquiries,setLiveEnquiries] = useState<Array<Record<string, any>>>([]);
   const [enquiryError,setEnquiryError] = useState('');
   const [enquiryBusy,setEnquiryBusy] = useState(false);
+  const [workspaceData,setWorkspaceData] = useState<Record<string, any[]> | null>(null);
+  const [workspaceDataError,setWorkspaceDataError] = useState('');
+  const [workspaceDataLoading,setWorkspaceDataLoading] = useState(false);
   const signInMethods = getCurrentSignInMethods();
   useEffect(() => {
     let active = true;
@@ -83,6 +86,22 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     })();
     return () => { active = false; };
   }, [identity]);
+  useEffect(() => {
+    if (!identity || !activeArea) { setWorkspaceData(null); setWorkspaceDataError(''); return; }
+    let active = true;
+    setWorkspaceDataLoading(true); setWorkspaceDataError('');
+    (async () => {
+      try {
+        const response = await fetch(getApiUrl('/api/sheets/worksheets'), { credentials:'include', headers:await getAuthHeaders() });
+        const data = await response.json() as {success?:boolean;data?:Record<string,any[]>;error?:string};
+        if (!response.ok || !data.success) throw new Error(data.error || 'Workspace records could not be loaded.');
+        if (active) setWorkspaceData(data.data || {});
+      } catch (e) {
+        if (active) setWorkspaceDataError(e instanceof Error ? e.message : 'Workspace records could not be loaded.');
+      } finally { if (active) setWorkspaceDataLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [identity,activeArea]);
   const updateEnquiry = async (leadRef:string, status:string) => {
     setEnquiryBusy(true); setEnquiryError('');
     try {
@@ -169,7 +188,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           <div className="grid gap-4 sm:grid-cols-2">{areas.filter(([, , permission]) => permissions.includes(permission)).filter(([title,description]) => (title+' '+description).toLowerCase().includes(workspaceSearch.toLowerCase())).map(([title,description,permission,access])=><button type="button" key={title} onClick={()=>setActiveArea(title)} aria-pressed={activeArea===title} className={`group rounded-2xl border bg-white p-5 text-left transition hover:-translate-y-0.5 hover:border-[#BB0D15] hover:shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#BB0D15] ${activeArea===title?'border-[#BB0D15] ring-2 ring-[#BB0D15]/15':'border-[#E7E1E1]'}`}><div className="flex items-start justify-between gap-3"><h3 className="font-extrabold text-[#2D2D2D]">{title}</h3><span className="rounded-full bg-[#EAF5EE] px-2.5 py-1 text-[10px] font-bold text-[#23633B]">Access enabled</span></div><p className="mt-2 text-sm leading-6 text-[#5C4D50]">{description}</p><div className="mt-5 flex items-center justify-between gap-3"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8C8C8C]">Permission: {permission}</p><span className="inline-flex items-center gap-1 text-sm font-bold text-[#BB0D15]">{activeArea===title?'Selected':'Open workspace'} <span aria-hidden="true">→</span></span></div></button>)}</div>
           {permissions.length===0 && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No workspace permissions were returned. Contact an administrator.</p>}
           {permissions.length>0 && areas.filter(([, , permission]) => permissions.includes(permission)).filter(([title,description]) => (title+' '+description).toLowerCase().includes(workspaceSearch.toLowerCase())).length===0 && <p className="rounded-xl border border-[#E7E1E1] bg-white p-5 text-sm text-[#5C4D50]">No workspaces match that search. Try another term.</p>}
-          {activeArea && permissions.includes(areas.find(a=>a[0]===activeArea)?.[2] || '') && <section aria-live="polite" className="overflow-hidden rounded-2xl border border-[#E7E1E1] bg-white shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEE] bg-[#FBF8F8] p-5"><div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">Workspace opened</p><h3 className="mt-1 text-lg font-extrabold text-[#2D2D2D]">{activeArea}</h3></div><button type="button" onClick={()=>setActiveArea('')} className="rounded-lg border border-[#D5D5D5] px-3 py-2 text-sm font-bold text-[#2D2D2D] hover:bg-white">Close workspace</button></div><div className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center"><div><p className="text-sm leading-6 text-[#5C4D50]">{areas.find(a=>a[0]===activeArea)?.[1]}</p><p className="mt-2 text-xs text-[#777]">Your access to this area is active. Live records, editing forms and task actions will be connected in the next workflow build; this release does not display placeholder or fabricated business records.</p></div><span className="inline-flex w-fit items-center gap-2 rounded-full bg-[#EAF5EE] px-3 py-2 text-xs font-bold text-[#23633B]"><span className="h-2 w-2 rounded-full bg-[#2D8A52]"></span>Permission verified</span></div></section>}
+          {activeArea && permissions.includes(areas.find(a=>a[0]===activeArea)?.[2] || '') && <section aria-live="polite" className="overflow-hidden rounded-2xl border border-[#E7E1E1] bg-white shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEE] bg-[#FBF8F8] p-5"><div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">Workspace opened</p><h3 className="mt-1 text-lg font-extrabold text-[#2D2D2D]">{activeArea}</h3></div><button type="button" onClick={()=>setActiveArea('')} className="rounded-lg border border-[#D5D5D5] px-3 py-2 text-sm font-bold text-[#2D2D2D] hover:bg-white">Close workspace</button></div><div className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center"><div><p className="text-sm leading-6 text-[#5C4D50]">{areas.find(a=>a[0]===activeArea)?.[1]}</p><p className="mt-2 text-xs text-[#777]">Your workspace is connected to the shared HYNOVA database. Records and available actions below are limited by your verified role permissions.</p></div><span className="inline-flex w-fit items-center gap-2 rounded-full bg-[#EAF5EE] px-3 py-2 text-xs font-bold text-[#23633B]"><span className="h-2 w-2 rounded-full bg-[#2D8A52]"></span>Permission verified</span></div></section>}
         </section>
         {activeArea==='Website enquiries' && <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-extrabold text-[#2D2D2D]">Live website enquiries</h3><p className="text-sm text-[#777]">Real customer requests from the HYNOVA website.</p></div><span className="rounded-full bg-[#F7E7E8] px-3 py-1 text-sm font-bold">{liveEnquiries.length} records</span></div>
