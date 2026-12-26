@@ -92,8 +92,6 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  if (!isOpen) return null;
-
   const completeGoogleSignIn = async (idToken: string, tenantId?: string) => {
     const response = await fetch(getApiUrl('/api/auth/google/session'), {
       method: 'POST',
@@ -195,6 +193,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   };
 
   useEffect(() => {
+    if (!isOpen) return;
     const actionParams = new URLSearchParams(window.location.search);
     const continueUrl = actionParams.get('continueUrl');
     const inviteReturnUrl = continueUrl ? new URL(continueUrl) : new URL(window.location.href);
@@ -221,7 +220,9 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
       .catch((err) => { if (!cancelled) setGoogleAuthError(err instanceof Error ? err.message : 'Invitation activation failed.'); })
       .finally(() => { if (!cancelled) setIsSubmitting(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [isOpen]);
+
+  if (!isOpen) return null;
 
   const handleEmailPasswordSignIn = async () => {
     setIsSubmitting(true);
