@@ -897,7 +897,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'Workspace access is required.' }, 403);
     }
     const role = getEffectiveWorkspaceRole(auth);
-    const [enquiries, customers, quotes, jobs, invoices, payments, technicians] = await Promise.all([
+    const [enquiries, customers, quotes, jobs, invoices, payments] = await Promise.all([
       env.DB.prepare(`SELECT COUNT(*) AS total,
         SUM(CASE WHEN follow_up_status = 'New' THEN 1 ELSE 0 END) AS new_count,
         SUM(CASE WHEN follow_up_status IN ('Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared') THEN 1 ELSE 0 END) AS in_progress,
@@ -918,9 +918,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       env.DB.prepare(`SELECT COUNT(*) AS total,
         SUM(CASE WHEN status = 'success' THEN amount_kes ELSE 0 END) AS received_kes
         FROM payment_attempts WHERE tenant_id = ?`).bind(auth.tenantId).first(),
-      env.DB.prepare(`SELECT COUNT(*) AS total,
-        SUM(CASE WHEN status = 'APPROVED' THEN 1 ELSE 0 END) AS approved
-        FROM technician_applications WHERE 1 = 0`).first()
     ]);
     const result: Record<string, unknown> = {};
     if (['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','FOUNDER'].includes(role)) {
@@ -928,7 +925,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       result.customers = customers;
       result.quotes = quotes;
       result.jobs = jobs;
-      result.technicians = technicians;
     }
     if (['OWNER','ADMIN','FINANCE'].includes(role)) {
       result.invoices = invoices;
