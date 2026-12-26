@@ -1,438 +1,107 @@
-import React, { useState } from 'react';
-import { 
-  Users, 
-  MessageSquare, 
-  Calendar, 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle, 
-  Wrench, 
-  Store, 
-  Search, 
-  Filter, 
-  ShieldCheck, 
-  Lock, 
-  XCircle,
-  ArrowRight,
-  Send,
-  Eye,
-  FileCheck
-} from 'lucide-react';
-import { AppView, TechnicianRank } from '../types';
-import { AuditLogService } from '../services/securityService';
+import React, { useEffect, useState } from 'react';
+import { getCurrentSignInMethods, updateCurrentAccountPassword } from '../services/authService';
+import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 
-interface StaffPortalProps {
-  onNavigate?: (view: AppView) => void;
-}
+type Identity = { email: string | null; role: string | null; platformAdmin: boolean; tenantId: string | null };
+interface Props { onSignOut: () => void }
+const STAFF_ROLES = new Set(['OWNER','SALES','OPERATIONS','FINANCE','DISPATCH','ADMIN','EXECUTIVE']);
 
-export const StaffPortal: React.FC<StaffPortalProps> = ({ onNavigate }) => {
-  const [activeTab, setActiveTab] = useState<'requests' | 'coordination' | 'support' | 'rbac'>('requests');
-  const [searchFilter, setSearchFilter] = useState('');
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+const areas = [
+  ['Website enquiries','Review new customer requests and manage follow-up.','SALES · OPERATIONS'],
+  ['Technician applications','Review applications, record decisions and manage onboarding.','OPERATIONS · ADMIN'],
+  ['Projects and quotations','Coordinate surveys, quotations, approvals and delivery.','OPERATIONS · FINANCE'],
+  ['Team access and audit','Review staff access and operational activity.','AUTHORIZED ADMIN']
+];
 
-  const showStatus = (msg: string) => {
-    setStatusBanner(msg);
-    setTimeout(() => setStatusBanner(null), 4000);
+export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
+  const [identity,setIdentity] = useState<Identity|null>(null);
+  const [loading,setLoading] = useState(true);
+  const [error,setError] = useState('');
+  const [accountOpen,setAccountOpen] = useState(false);
+  const [currentPassword,setCurrentPassword] = useState('');
+  const [newPassword,setNewPassword] = useState('');
+  const [accountMessage,setAccountMessage] = useState('');
+  const [accountBusy,setAccountBusy] = useState(false);
+  const [inviteEmail,setInviteEmail] = useState('');
+  const [inviteRole,setInviteRole] = useState('OPERATIONS');
+  const [inviteBusy,setInviteBusy] = useState(false);
+  const [inviteMessage,setInviteMessage] = useState('');
+  const [inviteLink,setInviteLink] = useState('');
+  const signInMethods = getCurrentSignInMethods();
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const response = await fetch(getApiUrl('/api/auth/me'), { credentials:'include', headers:await getAuthHeaders() });
+        const data = await response.json() as {success?:boolean;authenticated?:boolean;email?:string|null;role?:string|null;tenantId?:string|null;platformAdmin?:boolean;error?:string};
+        if (!response.ok || !data.success || !data.authenticated) throw new Error(data.error || 'Your staff session could not be verified. Sign in again.');
+        const role = String(data.role || '').toUpperCase();
+        if (!data.platformAdmin && !STAFF_ROLES.has(role)) throw new Error('This account does not have an authorized HYNOVA staff role.');
+        if (active) setIdentity({email:data.email || null,role:data.platformAdmin?'PLATFORM ADMIN':role,platformAdmin:Boolean(data.platformAdmin),tenantId:data.tenantId || null});
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : 'Staff access could not be verified.');
+      } finally { if (active) setLoading(false); }
+    })();
+    return () => { active = false; };
+  },[]);
+  const sendInvite = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!identity?.tenantId || !['ADMIN','OWNER'].includes(identity.role || '') && !identity.platformAdmin) {
+      setInviteMessage('Only an organization administrator can invite staff.');
+      return;
+    }
+    setInviteBusy(true); setInviteMessage(''); setInviteLink('');
+    try {
+      const response = await fetch(getApiUrl('/api/organizations/' + encodeURIComponent(identity.tenantId) + '/invites'), {
+        method:'POST', credentials:'include',
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({email:inviteEmail.trim().toLowerCase(),role:inviteRole})
+      });
+      const data = await response.json() as {success?:boolean;error?:string;emailSent?:boolean;expiresAt?:number};
+      if (!response.ok || !data.success || !data.emailSent) throw new Error(data.error || 'Invitation could not be emailed.');
+      setInviteLink('sent');
+      setInviteMessage('Invitation emailed successfully to ' + inviteEmail.trim().toLowerCase() + '. It expires in 24 hours.');
+      setInviteEmail('');
+    } catch (e) { setInviteMessage(e instanceof Error ? e.message : 'Invitation could not be created.'); }
+    finally { setInviteBusy(false); }
   };
-  
-  // Operational customer requests queue
-  const [customerRequests, setCustomerRequests] = useState([
-    {
-      id: 'REQ-1092',
-      customerName: 'Mary Wanjiku',
-      location: 'Nakuru County (Section 58)',
-      category: 'Hybrid Solar 5kW',
-      budget: 'KES 380,000',
-      status: 'Awaiting Coordinator Review',
-      urgency: 'Medium',
-      submittedAt: 'Today, 14:20 EAT',
-      notes: 'Customer experiences daily power outages. Roof is corrugated iron, pitch 22 deg.',
-    },
-    {
-      id: 'REQ-1093',
-      customerName: 'Kenyatta Academy',
-      location: 'Kiambu County (Ruiru)',
-      category: '16-Camera AI CCTV & Perimeter',
-      budget: 'KES 240,000',
-      status: 'Technician Assigned',
-      urgency: 'High',
-      submittedAt: 'Today, 11:05 EAT',
-      notes: 'Boarding school administration block and dorm perimeter coverage required.',
-    },
-    {
-      id: 'REQ-1094',
-      customerName: 'Greenwood Apartments',
-      location: 'Nairobi County (Kilimani)',
-      category: 'Biometric Access & Gate Automation',
-      budget: 'KES 195,000',
-      status: 'Supplier Order Dispatched',
-      urgency: 'Normal',
-      submittedAt: 'Yesterday, 16:40 EAT',
-      notes: 'Replacement of manual entry arm with automatic sliding motor and RFID keyfobs.',
-    },
-  ]);
-
-  const [activeSupportTicket, setActiveSupportTicket] = useState<{
-    id: string;
-    customer: string;
-    technician: string;
-    subject: string;
-    status: string;
-    messages: { sender: string; time: string; text: string }[];
-  }>({
-    id: 'SUP-401',
-    customer: 'Mary Wanjiku (Nakuru)',
-    technician: 'Dennis Koech (Level 3 Tech)',
-    subject: 'Roof mounting clamp compatibility inquiry',
-    status: 'In Progress',
-    messages: [
-      {
-        sender: 'Dennis Koech (Technician)',
-        time: '15:10 EAT',
-        text: 'The roof pitch on section 58 requires L-feet clamps with rubber EPDM washers. Confirming supplier warehouse has 32 units in stock.',
-      },
-      {
-        sender: 'Staff Coordinator (You)',
-        time: '15:14 EAT',
-        text: 'Checking Nakuru distributor inventory. Bonded warehouse confirmed 40 units available for pickup.',
-      },
-    ],
-  });
-
-  const [replyMessage, setReplyMessage] = useState('');
-
-  const handleSendReply = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!replyMessage.trim()) return;
-
-    const newMsg = {
-      sender: 'Staff Coordinator (You)',
-      time: 'Just now',
-      text: replyMessage,
-    };
-
-    setActiveSupportTicket((prev) => ({
-      ...prev,
-      messages: [...prev.messages, newMsg],
-    }));
-
-    AuditLogService.addLog({
-      actorEmail: 'ops.lead@hynovaenterprises.com',
-      actorRole: 'staff',
-      ipAddress: '102.219.208.50',
-      actionCategory: 'Profile Update',
-      actionDetails: `Staff responded to support ticket ${activeSupportTicket.id}`,
-      targetResource: `ticket:${activeSupportTicket.id}`,
-      status: 'SUCCESS',
-    });
-
-    setReplyMessage('');
+  const savePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAccountBusy(true);
+    setAccountMessage('');
+    try {
+      await updateCurrentAccountPassword(currentPassword, newPassword);
+      setAccountMessage(signInMethods.includes('password')
+        ? 'Password updated successfully.'
+        : 'Email and password sign-in has been added to this account.');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (e) {
+      setAccountMessage(e instanceof Error ? e.message : 'Account sign-in settings could not be updated.');
+    } finally { setAccountBusy(false); }
   };
-
-  return (
-    <div className="bg-[#FFFFFF] min-h-screen py-10 border-b border-[#EEECEC]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        
-        {/* Header Breadcrumb */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#EEECEC]">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#C01E25] bg-[#F0C9CB]/40 px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5" />
-                HYNOVA Staff Operations Console
-              </span>
-              <span className="text-[11px] font-bold text-[#5C4D50] bg-[#EEECEC] px-2.5 py-0.5 rounded-full">
-                Tenant: Operations Coordinator
-              </span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-black text-[#1E1B1C] tracking-tight">
-              Operational Coordination Hub
-            </h1>
-            <p className="text-sm text-[#5C4D50] mt-1">
-              Managing customer requests, technician project dispatch, support coordination, and field workflows.
-            </p>
-          </div>
-
-          {/* RBAC Boundary Capsule */}
-          <div className="bg-[#EEECEC]/50 p-4 rounded-2xl border border-[#EEECEC] text-xs text-[#5C4D50] max-w-sm">
-            <div className="flex items-center gap-1.5 font-bold text-[#1E1B1C] mb-1">
-              <Lock className="w-4 h-4 text-[#C01E25]" />
-              <span>Staff Authorization Scope</span>
-            </div>
-            <div>
-              Staff permissions allow operational coordination. Root permissions, security keys, audit logs, and escrow payouts are restricted to Administrator roles.
-            </div>
-          </div>
-        </div>
-
-        {/* Operational Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#EEECEC] shadow-xs">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#5C4D50]">Pending Customer Inquiries</span>
-            <div className="text-2xl font-black text-[#C01E25] mt-1">3 New</div>
-            <div className="text-xs text-[#5C4D50] mt-0.5">Average triage SLA: 18 minutes</div>
-          </div>
-
-          <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#EEECEC] shadow-xs">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#5C4D50]">Active Field Dispatches</span>
-            <div className="text-2xl font-black text-[#1E1B1C] mt-1">12 Jobs</div>
-            <div className="text-xs text-emerald-700 font-semibold mt-0.5">All on track per EPRA codes</div>
-          </div>
-
-          <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#EEECEC] shadow-xs">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#5C4D50]">Open Support Tickets</span>
-            <div className="text-2xl font-black text-[#1E1B1C] mt-1">1 Open</div>
-            <div className="text-xs text-[#DB7D81] font-semibold mt-0.5">Technical parts confirmation</div>
-          </div>
-
-          <div className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#EEECEC] shadow-xs">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#5C4D50]">Field Handover Sign-Offs</span>
-            <div className="text-2xl font-black text-emerald-600 mt-1">100% Ready</div>
-            <div className="text-xs text-[#5C4D50] mt-0.5">Awaiting customer digital signature</div>
-          </div>
-        </div>
-
-        {/* Status Notification Banner */}
-        {statusBanner && (
-          <div className="p-4 rounded-2xl bg-[#F0C9CB]/40 border border-[#C01E25] text-[#C01E25] text-xs sm:text-sm font-bold flex items-center justify-between shadow-xs">
-            <span>{statusBanner}</span>
-            <button onClick={() => setStatusBanner(null)} className="text-xs text-[#C01E25] font-bold">✕</button>
-          </div>
-        )}
-
-        {/* Portal Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[#EEECEC] pb-2">
-          <button
-            onClick={() => setActiveTab('requests')}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors ${
-              activeTab === 'requests'
-                ? 'bg-[#C01E25] text-white shadow-xs'
-                : 'bg-[#EEECEC]/70 text-[#1E1B1C] hover:bg-[#EEECEC]'
-            }`}
-          >
-            <Clock className="w-4 h-4" />
-            <span>Customer Request Queue</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('coordination')}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors ${
-              activeTab === 'coordination'
-                ? 'bg-[#C01E25] text-white shadow-xs'
-                : 'bg-[#EEECEC]/70 text-[#1E1B1C] hover:bg-[#EEECEC]'
-            }`}
-          >
-            <Wrench className="w-4 h-4" />
-            <span>Technician Dispatch Coordination</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('support')}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors ${
-              activeTab === 'support'
-                ? 'bg-[#C01E25] text-white shadow-xs'
-                : 'bg-[#EEECEC]/70 text-[#1E1B1C] hover:bg-[#EEECEC]'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>Support Communications Hub</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('rbac')}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors ${
-              activeTab === 'rbac'
-                ? 'bg-[#C01E25] text-white shadow-xs'
-                : 'bg-[#EEECEC]/70 text-[#1E1B1C] hover:bg-[#EEECEC]'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Staff Role Boundaries</span>
-          </button>
-        </div>
-
-        {/* TAB 1: REQUESTS QUEUE */}
-        {activeTab === 'requests' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#1E1B1C]">Active Customer Engineering Requests</h2>
-              <span className="text-xs text-[#5C4D50]">3 items in queue</span>
-            </div>
-
-            <div className="space-y-3">
-              {customerRequests.map((req) => (
-                <div
-                  key={req.id}
-                  className="bg-[#FFFFFF] p-5 rounded-2xl border border-[#EEECEC] hover:border-[#DB7D81] transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-[#1E1B1C]">{req.id}</span>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#C01E25] bg-[#F0C9CB]/40 px-2 py-0.5 rounded-full">
-                        {req.category}
-                      </span>
-                      <span className="text-[10px] font-semibold text-[#5C4D50] bg-[#EEECEC] px-2 py-0.5 rounded">
-                        {req.location}
-                      </span>
-                    </div>
-
-                    <div className="text-sm font-black text-[#1E1B1C]">{req.customerName}</div>
-                    <p className="text-xs text-[#5C4D50]">{req.notes}</p>
-                    <div className="text-[11px] font-semibold text-[#5C4D50]">
-                      Budget: <span className="text-[#C01E25] font-bold">{req.budget}</span> • Submitted: {req.submittedAt}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 self-start md:self-auto">
-                    <button
-                      onClick={() => {
-                        AuditLogService.addLog({
-                          actorEmail: 'ops.lead@hynovaenterprises.com',
-                          actorRole: 'staff',
-                          ipAddress: '102.219.208.50',
-                          actionCategory: 'Project Assignment',
-                          actionDetails: `Staff matched technician to request ${req.id}`,
-                          targetResource: `request:${req.id}`,
-                          status: 'SUCCESS',
-                        });
-                        showStatus(`Request ${req.id} routed to regional field coordinator in ${req.location}.`);
-                      }}
-                      className="bg-[#C01E25] hover:bg-[#a1181e] text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors cursor-pointer"
-                    >
-                      Assign Qualified Technician
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: COORDINATION */}
-        {activeTab === 'coordination' && (
-          <div className="bg-[#FFFFFF] p-6 rounded-3xl border border-[#EEECEC] space-y-4">
-            <h2 className="text-lg font-bold text-[#1E1B1C]">Field Dispatch & Work Order Monitor</h2>
-            <p className="text-xs text-[#5C4D50]">
-              Coordinators ensure that assigned technicians possess required EPRA/NCA certifications and that equipment from bonded warehouses arrives prior to installation start.
-            </p>
-
-            <div className="space-y-3 pt-2">
-              <div className="p-4 rounded-2xl bg-[#EEECEC]/40 border border-[#EEECEC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-[#1E1B1C]">JOB-4019: Kilimani AI CCTV Deployment</div>
-                  <div className="text-[11px] text-[#5C4D50]">Assigned to Dennis Koech (Level 3 Tech) • Hardware Picked Up</div>
-                </div>
-                <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">
-                  Site Survey Approved
-                </span>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#EEECEC]/40 border border-[#EEECEC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-[#1E1B1C]">JOB-4020: Ruiru School Wi-Fi & Solar</div>
-                  <div className="text-[11px] text-[#5C4D50]">Assigned to John Mutua (Level 2 Tech) • Awaiting Inverter Delivery</div>
-                </div>
-                <span className="text-xs font-bold text-amber-800 bg-amber-100 px-3 py-1 rounded-full">
-                  Hardware in Transit
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: SUPPORT COMMUNICATIONS */}
-        {activeTab === 'support' && (
-          <div className="bg-[#FFFFFF] p-6 rounded-3xl border border-[#EEECEC] space-y-4">
-            <div className="border-b border-[#EEECEC] pb-3">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#C01E25] bg-[#F0C9CB]/40 px-2 py-0.5 rounded-full">
-                Ticket {activeSupportTicket.id}
-              </span>
-              <h2 className="text-lg font-black text-[#1E1B1C] mt-1">{activeSupportTicket.subject}</h2>
-              <div className="text-xs text-[#5C4D50] mt-0.5">
-                Customer: {activeSupportTicket.customer} • Tech: {activeSupportTicket.technician}
-              </div>
-            </div>
-
-            {/* Chat History */}
-            <div className="space-y-3 p-4 bg-[#EEECEC]/30 rounded-2xl border border-[#EEECEC] max-h-80 overflow-y-auto">
-              {activeSupportTicket.messages.map((msg, i) => (
-                <div
-                  key={i}
-                  className={`p-3 rounded-xl text-xs max-w-xl ${
-                    msg.sender.includes('You')
-                      ? 'bg-[#C01E25] text-white ml-auto'
-                      : 'bg-white text-[#1E1B1C] border border-[#EEECEC]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] opacity-80 mb-1">
-                    <span className="font-bold">{msg.sender}</span>
-                    <span>{msg.time}</span>
-                  </div>
-                  <p className="leading-relaxed">{msg.text}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* Reply Input */}
-            <form onSubmit={handleSendReply} className="flex gap-2">
-              <input
-                type="text"
-                value={replyMessage}
-                onChange={(e) => setReplyMessage(e.target.value)}
-                placeholder="Type response to coordinate customer and field technician..."
-                className="flex-grow bg-[#EEECEC]/40 border border-[#EEECEC] rounded-xl px-4 py-2.5 text-xs text-[#1E1B1C] focus:outline-none focus:border-[#C01E25]"
-              />
-              <button
-                type="submit"
-                className="bg-[#C01E25] hover:bg-[#a1181e] text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Send</span>
-              </button>
-            </form>
-          </div>
-        )}
-
-        {/* TAB 4: RBAC BOUNDARIES FOR STAFF */}
-        {activeTab === 'rbac' && (
-          <div className="bg-[#FFFFFF] p-6 sm:p-8 rounded-3xl border border-[#EEECEC] space-y-6">
-            <h2 className="text-xl font-bold text-[#1E1B1C]">
-              Staff Role Access Control Specification
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-emerald-50/50 p-5 rounded-2xl border border-emerald-200">
-                <div className="flex items-center gap-2 font-bold text-emerald-950 text-sm mb-3">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                  <span>HYNOVA Staff CAN:</span>
-                </div>
-                <ul className="space-y-2 text-xs text-emerald-900">
-                  <li>• Manage customer project requests</li>
-                  <li>• Coordinate technician field dispatches</li>
-                  <li>• Manage communications between customers and technicians</li>
-                  <li>• Assist support cases and troubleshoot field inquiries</li>
-                  <li>• Update operational workflows and milestone checkpoints</li>
-                </ul>
-              </div>
-
-              <div className="bg-rose-50/50 p-5 rounded-2xl border border-rose-200">
-                <div className="flex items-center gap-2 font-bold text-rose-950 text-sm mb-3">
-                  <XCircle className="w-5 h-5 text-rose-600" />
-                  <span>HYNOVA Staff CANNOT:</span>
-                </div>
-                <ul className="space-y-2 text-xs text-rose-900">
-                  <li>• Modify system permissions or role structures</li>
-                  <li>• Access security architecture settings or HSM keys</li>
-                  <li>• Modify, delete, or tamper with immutable audit logs</li>
-                  <li>• Access platform ownership controls</li>
-                  <li>• Release escrow payouts without executive admin sign-off</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        )}
-
-      </div>
+  return <main className="min-h-[70vh] bg-[#F7F7F7] px-4 py-10 sm:px-8">
+    <div className="mx-auto max-w-6xl space-y-7">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#2D2D2D] p-7 text-white">
+        <div><p className="text-xs font-bold tracking-[0.22em] text-[#E6A4A7]">HYNOVA ENTERPRISES · INTERNAL</p><h1 className="mt-2 text-3xl font-black">Staff Operations Portal</h1><p className="mt-2 text-sm text-white/75">Customer requests, technical delivery and operational coordination.</p></div>
+        <div className="flex gap-2"><button onClick={() => setAccountOpen((v) => !v)} className="rounded-xl border border-white/30 px-4 py-2 text-sm font-bold hover:bg-white/10">Account settings</button><button onClick={onSignOut} className="rounded-xl border border-white/30 px-4 py-2 text-sm font-bold hover:bg-white/10">Sign out</button></div>
+      </header>
+      {loading ? <section className="rounded-2xl border bg-white p-6 text-sm">Verifying staff session…</section> : error ? <section className="rounded-2xl border border-red-200 bg-white p-6"><h2 className="font-extrabold text-red-800">Staff access not confirmed</h2><p className="mt-2 text-sm text-[#5C4D50]">{error}</p><button onClick={onSignOut} className="mt-4 rounded-xl bg-[#BB0D15] px-4 py-2 text-sm font-bold text-white">Return to sign in</button></section> : identity ? <>
+        {accountOpen && <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5 space-y-3"><div><h2 className="font-extrabold text-[#2D2D2D]">Account sign-in settings</h2><p className="mt-1 text-sm text-[#5C4D50]">Manage how you sign in. Your account role and access cannot be changed here.</p></div><p className="text-sm">Linked sign-in methods: <strong>{signInMethods.map((method) => method === 'password' ? 'Email and password' : method === 'google.com' ? 'Google' : method).join(', ') || 'Not available'}</strong></p><form onSubmit={savePassword} className="max-w-xl space-y-3"><label className="block text-sm font-semibold">Current password <span className="font-normal text-[#777]">(required only when changing an existing password)</span><input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="mt-1 w-full rounded-xl border p-3" /></label><label className="block text-sm font-semibold">New password<input required minLength={12} type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 12 characters" className="mt-1 w-full rounded-xl border p-3" /></label><button disabled={accountBusy || newPassword.length < 12} className="rounded-xl bg-[#BB0D15] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{accountBusy ? 'Updating…' : signInMethods.includes('password') ? 'Update password' : 'Add email and password sign-in'}</button></form>{accountMessage && <p role="status" className="text-sm text-[#5C4D50]">{accountMessage}</p>}</section>}
+        {(['ADMIN','OWNER'].includes(identity.role || '') || identity.platformAdmin) && <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5 space-y-4">
+          <div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">Team access</p><h2 className="mt-1 text-xl font-extrabold text-[#2D2D2D]">Invite a staff member</h2><p className="mt-1 text-sm text-[#5C4D50]">Create a single-use invitation for an authorised HYNOVA role. Invitations expire after 24 hours.</p></div>
+          <form onSubmit={sendInvite} className="grid gap-3 sm:grid-cols-[1fr_190px_auto] sm:items-end">
+            <label className="block text-sm font-semibold">Work email<input required type="email" value={inviteEmail} onChange={e=>setInviteEmail(e.target.value)} placeholder="colleague@hynovaenterprises.com" className="mt-1 w-full rounded-xl border border-[#D5D5D5] p-3 font-normal"/></label>
+            <label className="block text-sm font-semibold">Access role<select value={inviteRole} onChange={e=>setInviteRole(e.target.value)} className="mt-1 w-full rounded-xl border border-[#D5D5D5] bg-white p-3"><option value="OPERATIONS">Operations</option><option value="DISPATCH">Dispatch</option><option value="FINANCE">Finance</option><option value="EXECUTIVE">Executive</option><option value="SALES">Sales</option><option value="ADMIN">Administrator</option></select></label>
+            <button disabled={inviteBusy || !inviteEmail.trim()} className="rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{inviteBusy?'Creating…':'Create invitation'}</button>
+          </form>
+          {inviteMessage && <p role="status" className="text-sm text-[#5C4D50]">{inviteMessage}</p>}
+          {inviteLink === 'sent' && <div className="rounded-xl border border-[#B7DCC3] bg-[#EAF5EE] p-3 text-sm font-semibold text-[#23633B]">Invitation email sent. The staff member can use the Accept invitation button in the email to activate access.</div>}
+        </section>}
+        <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><p className="text-xs font-bold uppercase tracking-wider text-[#777]">Verified staff session</p><p className="mt-2 font-bold text-[#2D2D2D]">{identity.email || 'Authorized staff member'}</p><p className="mt-1 text-sm text-[#5C4D50]">Access role: <strong>{identity.role}</strong></p><span className="mt-3 inline-block rounded-full bg-[#EAF5EE] px-3 py-1 text-xs font-bold text-[#23633B]">Server verified</span></section>
+        <section><h2 className="text-xl font-extrabold text-[#2D2D2D]">Operations workspace</h2><p className="mt-1 text-sm text-[#5C4D50]">Work areas will be enabled as their D1-backed workflows and role permissions pass testing.</p><div className="mt-4 grid gap-4 sm:grid-cols-2">{areas.map(([title,description,access])=><article key={title} className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex items-start justify-between gap-3"><h3 className="font-extrabold text-[#2D2D2D]">{title}</h3><span className="rounded-full bg-[#F1CFD0] px-2.5 py-1 text-[10px] font-bold text-[#67070C]">In development</span></div><p className="mt-2 text-sm leading-6 text-[#5C4D50]">{description}</p><p className="mt-4 text-[11px] font-bold uppercase tracking-wide text-[#8C8C8C]">Intended access: {access}</p></article>)}</div></section>
+        <p className="text-xs text-[#777]">No customer or technician records are loaded by this portal shell. Each work area will enforce server-side permissions before reading or changing operational data.</p>
+      </> : null}
     </div>
-  );
+  </main>;
 };
