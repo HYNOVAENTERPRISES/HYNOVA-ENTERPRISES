@@ -49,6 +49,11 @@ for (const route of routes) {
   }
   const html = fs.readFileSync(file, 'utf8');
   htmlByRoute.set(route, html);
+  const fallbackPosition = html.indexOf('<main id="seo-prerendered"');
+  const rootPosition = html.indexOf('<div id="root"></div>');
+  if (fallbackPosition < 0 || rootPosition < 0 || fallbackPosition > rootPosition) {
+    errors.push('Prerendered fallback must be present outside and before the empty React root: ' + route);
+  }
   const canonical = site + route;
   if (!html.includes('rel="canonical" href="' + canonical + '"')) errors.push('Missing or incorrect canonical: ' + route);
   if (!/<h1(?:\s|>)/i.test(html)) errors.push('Missing H1: ' + route);
