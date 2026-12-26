@@ -23,6 +23,7 @@ import { TechnicianPortal } from './components/TechnicianPortal';
 import { SupplierPortal } from './components/SupplierPortal';
 import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
+import { StaffPortal } from './components/StaffPortal';
 import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
 import { ResourcesView, resourceArticles } from './components/ResourcesView';
@@ -95,6 +96,11 @@ export default function App() {
     if (params.get('payment') !== 'return' || !params.get('reference')) return;
     setActiveRole('customer');
     setCurrentView('customer-portal');
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('portal') === 'staff') setIsLoginModalOpen(true);
   }, []);
 
   const handleNavigate = (view: AppView) => {
@@ -244,6 +250,10 @@ export default function App() {
 
         {currentView === 'partner-portal' && (
           <PartnerPortal onNavigate={handleNavigate} />
+        )}
+
+        {currentView === 'staff-portal' && (
+          <StaffPortal onSignOut={handleSignOut} />
         )}
 
         {currentView === 'admin-portal' && (
