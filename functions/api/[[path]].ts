@@ -494,7 +494,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active organization membership is required.' }, 403);
     const founder = isFounderIdentity(auth);
     const permissions = founder
-      ? ['workspace.view','dashboard.company','enquiries.view','quotes.view','projects.view','invoices.view']
+      ? ['workspace.view','dashboard.company','enquiries.view','projects.view']
       : getHynovaPermissions(auth.role);
     return json({ success: true, role: founder ? 'FOUNDER' : auth.role, permissions, tenantId: auth.tenantId });
   }
@@ -1303,7 +1303,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
 
     if (method === 'GET' && path === '/api/customer/quotes') {
-      if (auth.role !== 'CUSTOMER' && !hasHynovaPermission(auth.role, 'quotes.view')) return json({ success: false, error: 'Quotation access is restricted.' }, 403);
+      if (isFounderIdentity(auth) || (auth.role !== 'CUSTOMER' && !hasHynovaPermission(getEffectiveWorkspaceRole(auth), 'quotes.view'))) return json({ success: false, error: 'Quotation access is restricted.' }, 403);
       const quotes = auth.role === 'CUSTOMER'
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
         : await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC')
