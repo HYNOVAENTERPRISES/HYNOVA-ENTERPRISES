@@ -902,7 +902,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         SUM(CASE WHEN follow_up_status = 'New' THEN 1 ELSE 0 END) AS new_count,
         SUM(CASE WHEN follow_up_status IN ('Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared') THEN 1 ELSE 0 END) AS in_progress,
         SUM(CASE WHEN follow_up_status = 'Converted' THEN 1 ELSE 0 END) AS converted
-        FROM lead_enquiries WHERE organization_id = ? OR organization_id IS NULL`).bind(auth.tenantId).first(),
+        FROM lead_enquiries WHERE organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform')`).bind(auth.tenantId, auth.tenantId).first(),
       env.DB.prepare(`SELECT COUNT(*) AS total FROM tenant_records
         WHERE collection = 'customers' AND (tenant_id = ? OR organization_id = ?)`).bind(auth.tenantId, auth.tenantId).first(),
       env.DB.prepare(`SELECT COUNT(*) AS total,
@@ -986,7 +986,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const now = new Date().toISOString();
     await env.DB.batch([
       env.DB.prepare(`UPDATE lead_enquiries SET follow_up_status = ?, updated_at = ?
-        WHERE lead_ref = ? AND (organization_id = ? OR organization_id IS NULL)`).bind(status, now, leadRef, auth.tenantId),
+        WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`).bind(status, now, leadRef, auth.tenantId, auth.tenantId),
       env.DB.prepare(`INSERT INTO lead_enquiry_activity
         (activity_id, lead_ref, organization_id, actor_user_id, action, previous_status, new_status, note, created_at)
         VALUES (?, ?, ?, ?, 'STATUS_CHANGED', ?, ?, ?, ?)`).bind(createRecordId('HYN-ACT'), leadRef, auth.tenantId, auth.user.user_id,
