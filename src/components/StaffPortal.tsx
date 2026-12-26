@@ -42,6 +42,9 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [workspaceData,setWorkspaceData] = useState<Record<string, any[]> | null>(null);
   const [workspaceDataError,setWorkspaceDataError] = useState('');
   const [workspaceDataLoading,setWorkspaceDataLoading] = useState(false);
+  const [customerDraft,setCustomerDraft] = useState({purchaserName:'',purchaserPhone:'',purchaserEmail:'',installationLocation:''});
+  const [customerSaving,setCustomerSaving] = useState(false);
+  const [customerMessage,setCustomerMessage] = useState('');
   const signInMethods = getCurrentSignInMethods();
   useEffect(() => {
     let active = true;
@@ -102,6 +105,26 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     })();
     return () => { active = false; };
   }, [identity,activeArea]);
+  const createCustomer = async (event:React.FormEvent) => {
+    event.preventDefault(); setCustomerSaving(true); setCustomerMessage('');
+    try {
+      const response = await fetch(getApiUrl('/api/sheets/customer/register'), {
+        method:'POST', credentials:'include', headers:await getAuthHeaders(),
+        body:JSON.stringify(customerDraft)
+      });
+      const data = await response.json() as {success?:boolean;customer?:Record<string,any>;error?:string};
+      if (!response.ok || !data.success) throw new Error(data.error || 'Customer record could not be created.');
+      setCustomerDraft({purchaserName:'',purchaserPhone:'',purchaserEmail:'',installationLocation:''});
+      setCustomerMessage('Customer record created successfully.');
+      const refresh = await fetch(getApiUrl('/api/sheets/worksheets'),{credentials:'include',headers:await getAuthHeaders()});
+      const refreshed = await refresh.json() as {success?:boolean;data?:Record<string,any[]>};
+      if (refresh.ok && refreshed.success) setWorkspaceData(refreshed.data || {});
+      const summary = await fetch(getApiUrl('/api/staff/workspace/summary'),{credentials:'include',headers:await getAuthHeaders()});
+      const summaryData = await summary.json() as {summary?:Record<string,any>};
+      if (summary.ok) setLiveSummary(summaryData.summary || {});
+    } catch(e) { setCustomerMessage(e instanceof Error ? e.message : 'Customer record could not be created.'); }
+    finally { setCustomerSaving(false); }
+  };
   const updateEnquiry = async (leadRef:string, status:string) => {
     setEnquiryBusy(true); setEnquiryError('');
     try {
