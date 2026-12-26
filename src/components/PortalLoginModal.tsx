@@ -50,7 +50,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [selectedTenantId, setSelectedTenantId] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [staffAuthMode, setStaffAuthMode] = useState<'login' | 'invite'>('login');
+  const [staffAuthMode, setStaffAuthMode] = useState<'login' | 'invite'>(new URLSearchParams(window.location.search).has('invite') ? 'invite' : 'login');
   
   // Customer register states (<60s)
   const [regFullName, setRegFullName] = useState('');
@@ -259,20 +259,20 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
         <div className="p-6 border-b border-[#EEECEC] flex items-center justify-between bg-gradient-to-r from-[#FFFFFF] via-[#EEECEC]/30 to-[#FFFFFF]">
           {gatewayView === 'enterprise' ? (
             <div className="flex items-center gap-2">
-              <button
+              {!isStaffEntry && <button
                 onClick={() => setGatewayView('customer')}
                 className="p-1.5 rounded-xl hover:bg-[#EEECEC] text-[#5C4D50] hover:text-[#1E1B1C] transition-colors cursor-pointer"
                 title="Back to Customer Login"
               >
                 <ChevronLeft className="w-5 h-5" />
-              </button>
+              </button>}
               <div>
                 <h2 className="text-lg font-black text-[#1E1B1C] flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-[#C01E25]" />
                   <span>{isStaffEntry ? 'HYNOVA Staff Sign In' : 'Enterprise Stakeholder Portal'}</span>
                 </h2>
                 <p className="text-xs text-[#5C4D50]">
-                  Vetted Technicians, Bonded Suppliers & Partners
+                  {isStaffEntry ? 'Secure access for authorised HYNOVA personnel' : 'Vetted Technicians, Bonded Suppliers & Partners'}
                 </p>
               </div>
             </div>
@@ -330,7 +330,48 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
           {/* VIEW 2: NON-PUBLIC ENTERPRISE & ROLE-BASED ACCESS GATEWAY */}
           {/* ========================================================= */}
           {gatewayView === 'enterprise' && (
-            <div className="space-y-4">
+            <div className="mx-auto w-full max-w-md space-y-5 py-2">
+              {isStaffEntry ? (
+                <div className="space-y-5">
+                  <div className="space-y-1 text-center">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F1CFD0]/50 text-[#BB0D15]">
+                      <Shield className="h-6 w-6" />
+                    </div>
+                    <h3 className="text-xl font-extrabold text-[#2D2D2D]">Welcome back</h3>
+                    <p className="text-sm text-[#777777]">Sign in to your HYNOVA workspace.</p>
+                  </div>
+                  <div className="space-y-4">
+                    <label className="block text-sm font-semibold text-[#2D2D2D]">
+                      Work email
+                      <input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@hynovaenterprises.com" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
+                    </label>
+                    <label className="block text-sm font-semibold text-[#2D2D2D]">
+                      Password
+                      <input type="password" autoComplete={staffAuthMode === 'invite' ? 'new-password' : 'current-password'} required value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'invite' ? 'Create a password (12+ characters)' : 'Enter your password'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
+                    </label>
+                    {staffAuthMode === 'login' && <div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">Forgot password?</button></div>}
+                    <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || password.length < (staffAuthMode === 'invite' ? 12 : 1)} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">
+                      {isSubmitting ? 'Verifying access…' : staffAuthMode === 'invite' ? 'Set up account' : 'Sign in'}
+                    </button>
+                  </div>
+                  {staffAuthMode === 'login' && <button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white py-3 text-sm font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
+                    Continue with Google <span className="font-normal text-[#8C8C8C]">(optional)</span>
+                  </button>}
+                  {new URLSearchParams(window.location.search).has('invite') && staffAuthMode === 'login' && <button type="button" onClick={() => setStaffAuthMode('invite')} className="w-full text-center text-xs font-semibold text-[#BB0D15] hover:underline">Set up your invited account</button>}
+                  {googleAuthError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{googleAuthError}</p>}
+                  {organizationMemberships.length > 1 && pendingGoogleIdToken && (
+                    <div className="space-y-2 rounded-xl border border-[#E7E1E1] p-3">
+                      <label className="text-xs font-bold text-[#5C4D50]" htmlFor="organization-select">Choose your organization</label>
+                      <select id="organization-select" value={selectedTenantId} onChange={event => setSelectedTenantId(event.target.value)} className="w-full rounded-xl border border-[#D5D5D5] bg-white p-3 text-sm">
+                        {organizationMemberships.map(membership => <option key={membership.tenant_id} value={membership.tenant_id}>{membership.name} — {membership.role}</option>)}
+                      </select>
+                      <button type="button" onClick={handleSelectedOrganizationSignIn} disabled={isSubmitting || !selectedTenantId} className="w-full rounded-xl bg-[#BB0D15] py-3 text-sm font-bold text-white disabled:opacity-50">Continue</button>
+                    </div>
+                  )}
+                  <p className="text-center text-xs text-[#8C8C8C]">Your access and permissions are verified securely by HYNOVA.</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
               {/* Stakeholder Role Selector */}
               <div>
                 <label className="text-xs font-bold text-[#5C4D50] block mb-1.5">Select Stakeholder Role</label>
@@ -621,6 +662,8 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                       </button>
                     </div>
                   )}
+                </div>
+              )}
                 </div>
               )}
             </div>
