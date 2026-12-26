@@ -471,7 +471,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: true, canPublish, articles: articles.results, media: media.results });
     }
     if (method === 'POST' && path === '/api/content/manage/media') {
-      const storageKey = typeof body.storageKey === 'string' ? body.storageKey.trim().replace(/^\\/+/, '') : '';
+      const storageKey = typeof body.storageKey === 'string' ? body.storageKey.trim().replace(/^\/+/, '') : '';
       const filename = typeof body.filename === 'string' ? body.filename.trim() : '';
       const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : 'image/webp';
       const altText = typeof body.altText === 'string' ? body.altText.trim() : '';
