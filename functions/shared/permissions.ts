@@ -17,6 +17,7 @@ export type HynovaPermission =
   | 'payroll.view';
 
 const rolePermissions: Record<HynovaRole, readonly HynovaPermission[]> = {
+  FOUNDER: ['workspace.view','dashboard.company','enquiries.view','quotes.view','projects.view','invoices.view'],
   OWNER: ['workspace.view','dashboard.company','enquiries.view','enquiries.manage','customers.view','customers.manage','quotes.view','quotes.prepare','quotes.approve','costs.view','margins.view','projects.view','projects.manage','jobs.manage_dispatch','invoices.view','invoices.manage','payments.view','payments.reconcile','technicians.view','technicians.manage','team.invite','roles.assign','audit.view','system.configure','payroll.view'],
   ADMIN: ['workspace.view','dashboard.company','enquiries.view','enquiries.manage','customers.view','customers.manage','quotes.view','quotes.prepare','quotes.approve','projects.view','projects.manage','jobs.manage_dispatch','invoices.view','technicians.view','technicians.manage','team.invite','roles.assign','audit.view','system.configure'],
   EXECUTIVE: ['workspace.view','dashboard.company','enquiries.view','quotes.view','projects.view','invoices.view'],
