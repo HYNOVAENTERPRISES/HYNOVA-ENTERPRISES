@@ -14,7 +14,7 @@ dotenv.config();
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb', strict: true }));
 
 // CORS & Preflight middleware for production cross-domain and local architecture
 app.use((req, res, next) => {
@@ -22,6 +22,7 @@ app.use((req, res, next) => {
   const allowedOrigins = [
     'https://hynovaenterprises.com',
     'https://www.hynovaenterprises.com',
+    'https://operations.hynovaenterprises.com',
     'http://localhost:3000',
     'http://localhost:5173',
     'http://127.0.0.1:3000',
@@ -30,15 +31,14 @@ app.use((req, res, next) => {
 
   const isAllowed = origin && (
     allowedOrigins.includes(origin) ||
-    origin.endsWith('.hynovaenterprises.com') ||
-    origin.endsWith('.run.app')
+    false
   );
 
   if (isAllowed && origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-session-token, x-google-token, x-verified-google-email');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-session-token');
   }
 
   if (req.method === 'OPTIONS') {
