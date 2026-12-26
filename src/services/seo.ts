@@ -26,6 +26,11 @@ const metadataByView: Partial<Record<AppView, { title: string; description: stri
     description: 'Learn about HYNOVA Enterprises, a property technology and technical solutions partner coordinating equipment sourcing and specialist project delivery in Kenya.',
     path: '/about/',
   },
+  'our-story': {
+    title: 'Our Story | HYNOVA Enterprises Kenya – Property Technology & Project Delivery',
+    description: 'Discover HYNOVA Enterprises, Kenya’s property technology and project execution partner. Coordinated technical solutions for property owners at home and abroad.',
+    path: '/our-story/',
+  },
   contact: {
     title: 'Contact HYNOVA Enterprises | Property Technology Support in Kenya',
     description: 'Contact HYNOVA Enterprises to discuss CCTV, networking, solar, access control, gate automation and other property technology requirements.',
@@ -111,7 +116,7 @@ export function applySeoMetadata(view: AppView, slug: string, article?: ArticleM
       parentOrganization: { '@id': `${SITE_URL}/#organization` },
     },
     {
-      '@type': 'WebPage',
+      '@type': view === 'our-story' ? 'AboutPage' : 'WebPage',
       '@id': `${canonical}#webpage`,
       url: canonical,
       name: title,

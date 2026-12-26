@@ -8,6 +8,7 @@ const routes = [
   '/solutions/',
   '/how-it-works/',
   '/about/',
+  '/our-story/',
   '/contact/',
   '/join/',
   '/resources/',
@@ -59,6 +60,15 @@ for (const route of routes) {
   if (!/<h1(?:\s|>)/i.test(html)) errors.push('Missing H1: ' + route);
   if (!/<meta\s+name="description"\s+content="[^"]{30,}"/i.test(html)) errors.push('Missing or too-short meta description: ' + route);
   if (!html.includes('application/ld+json')) errors.push('Missing structured data: ' + route);
+}
+
+const aboutHtml = htmlByRoute.get('/about/');
+if (aboutHtml && !aboutHtml.includes('/our-story/')) errors.push('About page prerendered content is missing the Learn More About HYNOVA link.');
+const storyHtml = htmlByRoute.get('/our-story/');
+if (storyHtml) {
+  for (const required of ['Your property. Our responsibility. Your peace of mind.', 'Confidence across distance', 'vetted specialist contractors', 'Request a quotation', '/solutions/', '/apartment-security-system-maintenance-nairobi/']) {
+    if (!storyHtml.includes(required)) errors.push('Our Story page is missing required brand content or conversion link: ' + required);
+  }
 }
 
 for (const route of articleRoutes) {
