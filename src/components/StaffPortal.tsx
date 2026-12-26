@@ -80,7 +80,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         const summaryData = await summaryResponse.json() as {success?:boolean;summary?:Record<string,any>;error?:string};
         if (!summaryResponse.ok || !summaryData.success) throw new Error(summaryData.error || 'Live counts could not be loaded.');
         if (active) setLiveSummary(summaryData.summary || {});
-        if (['OWNER','ADMIN','SALES','OPERATIONS'].includes(identity.role || '')) {
+        if (['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE'].includes(identity.role || '')) {
           const listResponse = await fetch(getApiUrl('/api/staff/enquiries'), { credentials:'include', headers });
           const listData = await listResponse.json() as {success?:boolean;enquiries?:Array<Record<string,any>>;error?:string};
           if (!listResponse.ok || !listData.success) throw new Error(listData.error || 'Enquiries could not be loaded.');
