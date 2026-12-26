@@ -216,7 +216,7 @@ function pageHtml(page) {
       const tagEnd = html.indexOf('>', position) + 1;
       html = `${html.slice(0, position)}${tag}${html.slice(tagEnd)}`;
     } else {
-      html = html.replace('</head>', `    ${tag}\n  </head>`);
+      html = html.replace('</head>', `    ${tag}\n    <style>.js-enabled #seo-prerendered{display:none!important}</style>\n    <script>document.documentElement.classList.add('js-enabled');</script>\n  </head>`);
     }
   };
   upsertMeta('name', 'description', page.description);
