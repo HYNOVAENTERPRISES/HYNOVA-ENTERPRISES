@@ -61,7 +61,7 @@ export default function App() {
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [aiWidgetExpanded, setAiWidgetExpanded] = useState<boolean>(false);
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
-  const isOperationsSubdomain = window.location.hostname.toLowerCase() === 'operations.hynovaenterprises.com';
+  const isOperationsSubdomain = window.location.hostname.toLowerCase() === 'operations.hynovaenterprises.com' || new URLSearchParams(window.location.search).get('portal') === 'staff';
 
   // Modals
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
