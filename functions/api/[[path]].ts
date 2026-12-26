@@ -610,7 +610,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'Invitation is invalid, expired, already used, or belongs to another email.' }, 403);
     }
     const user = await findUserByFirebaseUid(env, claims);
-    const claimedAt = new Date().toISOString();
+    const claimedAt = `${new Date().toISOString()}:${randomHex(8)}`;
     // Claim by the secret token hash, not the caller-visible invite ID. D1 batch
     // executes atomically: only the request that changes one row can create membership.
     const results = await env.DB.batch([
