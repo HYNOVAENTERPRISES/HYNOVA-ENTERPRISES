@@ -479,7 +479,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const byteSize = Number(body.byteSize);
       const width = body.width === '' || body.width == null ? null : Number(body.width);
       const height = body.height === '' || body.height == null ? null : Number(body.height);
-      if (!/^media\\/[a-zA-Z0-9._-]+$/.test(storageKey) || !filename || filename.length > 255
+      if (!/^media\/[a-zA-Z0-9._-]+$/.test(storageKey) || !filename || filename.length > 255
         || !['image/webp','image/jpeg','image/png','image/avif'].includes(mimeType)
         || !Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > 15 * 1024 * 1024
         || !altText || altText.length > 500 || caption.length > 500
