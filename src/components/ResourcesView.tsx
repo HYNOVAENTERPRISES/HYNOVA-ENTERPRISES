@@ -115,7 +115,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) =
       <div className="grid gap-5 md:grid-cols-2">
         {resourceArticles.map((article, index) => (
           <a key={article.slug} href={`/resources/${article.slug}/`} onClick={(event) => { event.preventDefault(); onOpenArticle(article.slug); }} className="group rounded-2xl border border-[#EEECEC] bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#DB7D81]/60 hover:shadow-md">
-            {article.image && <img src={article.image.src.replace('-1672.webp', '-640.webp')} width="640" height="360" alt={article.image.alt} loading="lazy" decoding="async" className="mb-5 aspect-video w-full rounded-xl object-cover" />}
+            {article.image && <img src={article.image.src} width="640" height="360" alt={article.image.alt} loading="lazy" decoding="async" className="mb-5 aspect-video w-full rounded-xl object-cover" />}
             <div className="flex items-center justify-between gap-3"><span className="rounded-full bg-[#F0C9CB]/35 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#BB0D15]">{article.category}</span><span className="text-xs font-bold text-[#817678]">GUIDE 0{index + 1}</span></div>
             <h3 className="mt-5 text-xl font-extrabold leading-snug text-[#1E1B1C] group-hover:text-[#BB0D15]">{article.title}</h3>
             <p className="mt-3 text-sm leading-relaxed text-[#5C4D50]">{article.description}</p>
