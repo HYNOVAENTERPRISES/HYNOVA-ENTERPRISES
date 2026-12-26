@@ -234,11 +234,11 @@ function pageHtml(page) {
   upsertMeta('property', 'og:title', page.title);
   upsertMeta('property', 'og:description', page.description);
   upsertMeta('property', 'og:url', canonical);
-  upsertMeta('property', 'og:image', editorialImage ? `${'${SITE}'}${'${editorialImage.src}'}` : image);
+  upsertMeta('property', 'og:image', editorialImage ? `${SITE}${editorialImage.src}` : image);
   upsertMeta('name', 'twitter:card', 'summary_large_image');
   upsertMeta('name', 'twitter:title', page.title);
   upsertMeta('name', 'twitter:description', page.description);
-  upsertMeta('name', 'twitter:image', editorialImage ? `${'${SITE}'}${'${editorialImage.src}'}` : image);
+  upsertMeta('name', 'twitter:image', editorialImage ? `${SITE}${editorialImage.src}` : image);
   html = html.replace('</head>', `<link rel="canonical" href="${canonical}" />\n    <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>\n  </head>`);
   // Keep the crawlable fallback outside React's managed root. createRoot() owns only the empty #root node, so the prerendered document remains available until the application has mounted.
   html = html.replace(/<div id="root"><\/div>/, `${body}<div id="root"></div>`);
