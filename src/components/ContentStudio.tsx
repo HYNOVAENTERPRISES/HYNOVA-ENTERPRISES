@@ -6,7 +6,7 @@ type Article = { article_id:string; slug:string; title:string; description:strin
 type Block = { heading:string; paragraphs:string[]; bullets?:string[] };
 const emptyArticle = () => ({ slug:'', title:'', description:'', category:'Property Technology', intro:'', seoTitle:'', seoDescription:'', heroMediaId:'', ogMediaId:'', content:[{heading:'Overview', paragraphs:['']}] as Block[] });
 
-export const ContentStudio: React.FC<{ role:string; platformAdmin:boolean }> = ({ role, platformAdmin }) => {
+export const ContentStudio: React.FC = () => {
   const [articles,setArticles] = useState<Article[]>([]);
   const [media,setMedia] = useState<Media[]>([]);
   const [canPublish,setCanPublish] = useState(false);
