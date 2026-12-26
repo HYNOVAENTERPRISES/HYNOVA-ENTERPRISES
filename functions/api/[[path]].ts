@@ -534,7 +534,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         SUM(CASE WHEN follow_up_status = 'New' THEN 1 ELSE 0 END) AS new_count,
         SUM(CASE WHEN follow_up_status IN ('Survey Requested','Survey Booked','Survey Completed','Quote Prepared') THEN 1 ELSE 0 END) AS in_progress,
         SUM(CASE WHEN follow_up_status = 'Converted' THEN 1 ELSE 0 END) AS converted
-        FROM lead_enquiries WHERE organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform')`).bind(tenantId).first(),
+        FROM lead_enquiries WHERE organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform')`).bind(tenantId, tenantId).first(),
       env.DB.prepare(`SELECT COUNT(*) AS total,
         SUM(CASE WHEN status IN ('Active Quote','Accepted') THEN 1 ELSE 0 END) AS active,
         COALESCE(SUM(CASE WHEN status IN ('Active Quote','Accepted') THEN grand_total_kes ELSE 0 END),0) AS pipeline_kes
