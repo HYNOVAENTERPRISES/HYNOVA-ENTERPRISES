@@ -195,12 +195,14 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   };
 
   useEffect(() => {
-    const inviteToken = new URLSearchParams(window.location.search).get('invite');
-    const inviteEmail = new URLSearchParams(window.location.search).get('email') || '';
+    const actionParams = new URLSearchParams(window.location.search);
+    const continueUrl = actionParams.get('continueUrl');
+    const inviteReturnUrl = continueUrl ? new URL(continueUrl) : new URL(window.location.href);
+    const inviteToken = inviteReturnUrl.searchParams.get('invite');
+    const inviteEmail = inviteReturnUrl.searchParams.get('email') || '';
     if (inviteEmail && !email) setEmail(inviteEmail);
-    const isEmailLink = new URLSearchParams(window.location.search).get('mode') === 'signIn'
-      || window.location.href.includes('oobCode=');
-    if (!hasStaffInvite || !isEmailLink || !inviteEmail) return;
+    const isEmailLink = actionParams.get('mode') === 'signIn' || actionParams.has('oobCode');
+    if (!inviteToken || !isEmailLink || !inviteEmail) return;
     let cancelled = false;
     setIsSubmitting(true);
     completeStaffInvitationSignInLink(inviteEmail, window.location.href)
@@ -419,14 +421,23 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                               Work email
                               <input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@hynovaenterprises.com" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
                             </label>
-                            <label className="block text-sm font-semibold text-[#2D2D2D]">
-                              Password
-                              <input type="password" autoComplete={staffAuthMode === 'invite' ? 'new-password' : 'current-password'} required value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'invite' ? 'Create a password (12+ characters)' : 'Enter your password'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
-                            </label>
-                            {<div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">{staffAuthMode === 'invite' ? 'Already have an account? Reset password' : 'Forgot password?'}</button></div>}
-                            <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || password.length < (staffAuthMode === 'invite' ? 12 : 1)} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">
-                              {isSubmitting ? 'Verifying access…' : staffAuthMode === 'invite' ? 'Create account' : 'Sign in'}
-                            </button>
+                            {staffAuthMode === 'login' && (
+                              <>
+                                <label className="block text-sm font-semibold text-[#2D2D2D]">
+                                  Password
+                                  <input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
+                                </label>
+                                <div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">Forgot password?</button></div>
+                                <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || !password} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
+                              </>
+                            )}
+                            {staffAuthMode === 'invite' && (
+                              <>
+                                <p className="text-xs text-[#6B6263]">For security, HYNOVA will email you a one-time sign-in link to verify this address. You won't need an existing password.</p>
+                                <button type="button" onClick={handleSendInvitationSignInLink} disabled={isSubmitting || !email.trim() || invitationLinkSent} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? 'Sending secure link…' : invitationLinkSent ? 'Sign-in link sent' : 'Email me a secure sign-in link'}</button>
+                                {invitationLinkSent && <p className="rounded-xl border border-[#B7DCC3] bg-[#EAF5EE] px-3 py-2 text-xs text-[#23633B]">Check your inbox and spam folder. Open the latest sign-in link on this device to activate your HYNOVA account.</p>}
+                              </>
+                            )}
                           </div>
                           {<button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white py-3 text-sm font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
                             Continue with Google <span className="font-normal text-[#8C8C8C]">(optional)</span>
