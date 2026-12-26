@@ -203,7 +203,19 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     }
   };
 
-  const handleStaffPasswordReset = async () => {\n    setGoogleAuthError(null);\n    if (!email.trim()) { setGoogleAuthError('Enter your HYNOVA work email address first.'); return; }\n    setIsSubmitting(true);\n    try {\n      await sendStaffPasswordReset(email);\n      setGoogleAuthError('If an account is registered for this email and password sign-in is enabled, a password reset email has been sent. Check your inbox and spam folder.');\n    } catch (err) {\n      setGoogleAuthError(err instanceof Error ? err.message : 'Password reset could not be requested.');\n    } finally { setIsSubmitting(false); }\n  };\n\n  const handleEnterpriseGoogleSignIn = async () => {
+  const handleStaffPasswordReset = async () => {
+    setGoogleAuthError(null);
+    if (!email.trim()) { setGoogleAuthError('Enter your HYNOVA work email address first.'); return; }
+    setIsSubmitting(true);
+    try {
+      await sendStaffPasswordReset(email);
+      setGoogleAuthError('If an account is registered for this email and password sign-in is enabled, a password reset email has been sent. Check your inbox and spam folder.');
+    } catch (err) {
+      setGoogleAuthError(err instanceof Error ? err.message : 'Password reset could not be requested.');
+    } finally { setIsSubmitting(false); }
+  };
+
+  const handleEnterpriseGoogleSignIn = async () => {
     setIsSubmitting(true);
     setGoogleAuthError(null);
     try {
