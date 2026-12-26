@@ -483,6 +483,94 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     });
   }
 
+  if (method === 'GET' && path === '/api/founder/overview') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    // Founder reporting is intentionally restricted to Josh's verified Firebase identity.
+    // OWNER membership alone does not grant access to this executive overview.
+    if (auth.user.firebase_uid !== 'CIMcvAZs3sW5xxg1Lbz361rwFfz2'
+      || auth.role !== 'OWNER' || auth.tenantId !== 'hynova-platform') {
+      return json({ success: false, error: 'Founder dashboard access is restricted.' }, 403);
+    }
+
+    const tenantId = auth.tenantId;
+    const [
+      enquiries, quoteSummary, jobSummary, orderSummary, invoiceSummary,
+      payments, applications, staff, recentEnquiries, recentQuotes, recentJobs, recentApplications
+    ] = await Promise.all([
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN follow_up_status = 'New' THEN 1 ELSE 0 END) AS new_count,
+        SUM(CASE WHEN follow_up_status IN ('Survey Requested','Survey Booked','Survey Completed','Quote Prepared') THEN 1 ELSE 0 END) AS in_progress,
+        SUM(CASE WHEN follow_up_status = 'Converted' THEN 1 ELSE 0 END) AS converted
+        FROM lead_enquiries WHERE organization_id = ? OR organization_id IS NULL`).bind(tenantId).first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status IN ('Active Quote','Accepted') THEN 1 ELSE 0 END) AS active,
+        COALESCE(SUM(CASE WHEN status IN ('Active Quote','Accepted') THEN grand_total_kes ELSE 0 END),0) AS pipeline_kes
+        FROM quotes WHERE tenant_id = ? OR organization_id = ?`).bind(tenantId, tenantId).first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status NOT IN ('Completed','Cancelled','Closed') THEN 1 ELSE 0 END) AS active,
+        SUM(CASE WHEN status IN ('Queued for Dispatch','Awaiting Technician Assignment') THEN 1 ELSE 0 END) AS awaiting_dispatch
+        FROM jobs WHERE tenant_id = ? OR organization_id = ?`).bind(tenantId, tenantId).first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN payment_status IN ('Paid','Complete','Completed') THEN 1 ELSE 0 END) AS paid,
+        SUM(CASE WHEN escrow_status IN ('Funded','Locked','Locked in M-Pesa Escrow') THEN 1 ELSE 0 END) AS escrow_funded
+        FROM orders WHERE tenant_id = ? OR organization_id = ?`).bind(tenantId, tenantId).first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'issued' THEN 1 ELSE 0 END) AS issued,
+        SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) AS paid,
+        COALESCE(SUM(CASE WHEN status = 'issued' THEN amount_kes ELSE 0 END),0) AS issued_kes
+        FROM invoices WHERE tenant_id = ? OR organization_id = ?`).bind(tenantId, tenantId).first(),
+      env.DB.prepare(`SELECT COALESCE(SUM(CASE WHEN status = 'success' THEN amount_kes ELSE 0 END),0) AS received_kes,
+        COALESCE(SUM(CASE WHEN status = 'success' AND substr(created_at,1,7) = strftime('%Y-%m','now') THEN amount_kes ELSE 0 END),0) AS received_this_month_kes,
+        COUNT(CASE WHEN status = 'success' THEN 1 END) AS successful_transactions
+        FROM payment_attempts WHERE tenant_id = ?`).bind(tenantId).first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'PENDING REVIEW' THEN 1 ELSE 0 END) AS pending,
+        SUM(CASE WHEN status = 'UNDER VERIFICATION' THEN 1 ELSE 0 END) AS under_verification,
+        SUM(CASE WHEN status = 'APPROVED' THEN 1 ELSE 0 END) AS approved
+        FROM technician_applications`).first(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active
+        FROM tenant_memberships WHERE tenant_id = ?`).bind(tenantId).first(),
+      env.DB.prepare(`SELECT follow_up_status AS status, created_at FROM lead_enquiries
+        WHERE organization_id = ? OR organization_id IS NULL ORDER BY created_at DESC LIMIT 4`).bind(tenantId).all(),
+      env.DB.prepare(`SELECT status, created_at FROM quotes
+        WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC LIMIT 4`).bind(tenantId, tenantId).all(),
+      env.DB.prepare(`SELECT status, created_at FROM jobs
+        WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC LIMIT 4`).bind(tenantId, tenantId).all(),
+      env.DB.prepare(`SELECT status, created_at FROM technician_applications
+        ORDER BY created_at DESC LIMIT 4`).all()
+    ]);
+
+    const updates = [
+      ...(recentEnquiries.results || []).map((r: any) => ({ area: 'Customer enquiries', status: r.status, at: r.created_at })),
+      ...(recentQuotes.results || []).map((r: any) => ({ area: 'Quotations', status: r.status, at: r.created_at })),
+      ...(recentJobs.results || []).map((r: any) => ({ area: 'Project delivery', status: r.status, at: r.created_at })),
+      ...(recentApplications.results || []).map((r: any) => ({ area: 'Technician network', status: r.status, at: r.created_at }))
+    ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 10);
+
+    return json({
+      success: true,
+      asOf: new Date().toISOString(),
+      business: {
+        enquiries: enquiries || {},
+        quotations: quoteSummary || {},
+        projects: jobSummary || {},
+        orders: orderSummary || {},
+        invoices: invoiceSummary || {},
+        payments: payments || {},
+        technicianNetwork: applications || {},
+        team: staff || {}
+      },
+      recentUpdates: updates,
+      dataNotes: {
+        cashReceived: 'Confirmed successful payment transactions only.',
+        quotationPipeline: 'Active and accepted quotation value; not recognised revenue.',
+        operationalCoverage: 'Counts reflect records currently held in the HYNOVA production database.'
+      }
+    });
+  }
+
   if (method === 'POST' && path === '/api/auth/tenant/select') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
