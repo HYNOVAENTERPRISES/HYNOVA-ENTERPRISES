@@ -100,7 +100,8 @@ export default function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('portal') === 'staff') setIsLoginModalOpen(true);
+    const isOperationsSubdomain = window.location.hostname.toLowerCase() === 'operations.hynovaenterprises.com';
+    if (isOperationsSubdomain || params.get('portal') === 'staff') setIsLoginModalOpen(true);
   }, []);
 
   const handleNavigate = (view: AppView) => {
