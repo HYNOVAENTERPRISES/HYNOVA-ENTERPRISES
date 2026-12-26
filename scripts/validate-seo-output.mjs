@@ -8,6 +8,7 @@ const routes = [
   '/solutions/',
   '/how-it-works/',
   '/about/',
+  '/our-story/',
   '/contact/',
   '/join/',
   '/resources/',
