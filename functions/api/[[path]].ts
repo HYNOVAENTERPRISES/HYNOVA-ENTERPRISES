@@ -270,7 +270,7 @@ const requireAuth = async (request: Request, env: Env): Promise<AuthContext | Re
 const isResponse = (value: AuthContext | Response): value is Response => value instanceof Response;
 
 const requirePermission = (auth: AuthContext, permission: HynovaPermission): Response | null =>
-  hasHynovaPermission(auth.role, permission)
+  hasHynovaPermission(getEffectiveWorkspaceRole(auth), permission)
     ? null
     : json({ success: false, error: 'Your role does not have permission to perform this action.', requiredPermission: permission }, 403);
 
@@ -278,6 +278,8 @@ const isFounderIdentity = (auth: AuthContext): boolean =>
   auth.user.firebase_uid === 'CIMcvAZs3sW5xxg1Lbz361rwFfz2'
   && auth.role === 'OWNER'
   && auth.tenantId === 'hynova-platform';
+
+const getEffectiveWorkspaceRole = (auth: AuthContext): string => isFounderIdentity(auth) ? 'FOUNDER' : (auth.role || '');
 
 
 const getOriginHeaders = (request: Request): Headers => {
@@ -655,7 +657,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       SELECT role FROM tenant_memberships
       WHERE tenant_id = ? AND user_id = ? AND status = 'active'
     `).bind(tenantId, auth.user.user_id).first<{ role: string }>();
-    if (!membership || !['OWNER', 'ADMIN'].includes(membership.role)) {
+    if (isFounderIdentity(auth) || !membership || !['OWNER', 'ADMIN'].includes(membership.role)) {
       return json({ success: false, error: 'Organization owner or administrator access required.' }, 403);
     }
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -910,7 +912,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       warranties: await readTenantRecords(env, auth.tenantId, organizationId, 'warranties'),
       support: await readTenantRecords(env, auth.tenantId, organizationId, 'support')
     };
-    const data = customer ? rawData : shapeWorkspaceCollections(auth.role || '', auth.user.user_id, auth.user.email, rawData);
+    const data = customer ? rawData : shapeWorkspaceCollections(getEffectiveWorkspaceRole(auth), auth.user.user_id, auth.user.email, rawData);
     return json({ success: true, data, isConnectedToGoogle: false });
   }
 
@@ -1106,7 +1108,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/finance/invoices') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['OWNER', 'ADMIN', 'FINANCE'].includes(auth.role || '')) {
+    if (isFounderIdentity(auth) || !auth.tenantId || !['OWNER', 'ADMIN', 'FINANCE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Finance or organization administrator access is required to issue invoices.' }, 403);
     }
     const quoteRef = typeof body.quoteRef === 'string' ? body.quoteRef.trim() : '';
@@ -1144,7 +1146,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const tenantId = auth.tenantId;
 
     if (method === 'GET' && path === '/api/customer/invoices') {
-      if (!['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Invoice and payment details are restricted to the customer, Finance and Owner.' }, 403);
+      if (isFounderIdentity(auth) || !['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Invoice and payment details are restricted to the customer, Finance and Owner.' }, 403);
       const invoices = auth.role === 'CUSTOMER'
         ? await env.DB.prepare(`SELECT i.*, COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'success'), 0) AS paid_kes,
           COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id = i.invoice_id AND p.status = 'pending'), 0) AS pending_kes,
@@ -1306,7 +1308,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
         : await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC')
           .bind(tenantId, tenantId).all();
-      return json({ success: true, tenantId, count: quotes.results.length, quotes: quotes.results.map((quote) => shapeQuoteForRole(auth.role, quote as Record<string, unknown>)) });
+      return json({ success: true, tenantId, count: quotes.results.length, quotes: quotes.results.map((quote) => shapeQuoteForRole(getEffectiveWorkspaceRole(auth), quote as Record<string, unknown>)) });
     }
     const quoteMatch = path.match(/^\/api\/customer\/quotes\/([^/]+)$/);
     if (method === 'GET' && quoteMatch) {
@@ -1316,7 +1318,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? AND quote_ref = ?').bind(tenantId, quoteRef).first()
         : await env.DB.prepare('SELECT * FROM quotes WHERE (tenant_id = ? OR organization_id = ?) AND quote_ref = ?')
           .bind(tenantId, tenantId, quoteRef).first();
-      return quote ? json({ success: true, quote: shapeQuoteForRole(auth.role, quote as Record<string, unknown>) }) : json({ success: false, error: 'Quote not found.' }, 404);
+      return quote ? json({ success: true, quote: shapeQuoteForRole(getEffectiveWorkspaceRole(auth), quote as Record<string, unknown>) }) : json({ success: false, error: 'Quote not found.' }, 404);
     }
     const quoteStatusMatch = path.match(/^\/api\/customer\/quotes\/([^/]+)\/status$/);
     if (method === 'PATCH' && quoteStatusMatch) {
