@@ -118,7 +118,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     const destinations: Record<string, { view: AppView; role: UserRole }> = {
       CUSTOMER: { view: 'customer-portal', role: 'customer' },
       OWNER: { view: 'admin-portal', role: 'admin' },
-      ADMIN: { view: 'admin-portal', role: 'admin' },
+      ADMIN: { view: 'staff-portal', role: 'staff' },
       EXECUTIVE: { view: 'admin-portal', role: 'admin' },
       SALES: { view: 'staff-portal', role: 'staff' },
       OPERATIONS: { view: 'staff-portal', role: 'staff' },
