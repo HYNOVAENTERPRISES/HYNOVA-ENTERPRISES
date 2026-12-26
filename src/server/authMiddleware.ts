@@ -68,23 +68,6 @@ export function deriveAuth(req: Request): VerifiedAuthContext {
     }
   }
 
-  // Check for verified Google OAuth workspace token if provided
-  const googleToken = req.headers['x-google-token'] as string;
-  const verifiedGoogleEmail = req.headers['x-verified-google-email'] as string;
-
-  if (googleToken && verifiedGoogleEmail) {
-    // Only accept verified corporate emails from Google Workspace OAuth
-    if (verifiedGoogleEmail.toLowerCase().endsWith('@hynovaenterprises.com') || verifiedGoogleEmail.toLowerCase() === 'info@hynovaenterprises.com') {
-      return {
-        authenticated: true,
-        role: 'ADMIN',
-        userId: `admin_${verifiedGoogleEmail}`,
-        tenantId: 'ten_hynova_enterprise_hq',
-        email: verifiedGoogleEmail
-      };
-    }
-  }
-
   // Default: Unauthenticated public customer. Zero access to private tenant or staff records.
   return {
     authenticated: false,

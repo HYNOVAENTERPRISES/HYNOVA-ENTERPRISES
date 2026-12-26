@@ -119,7 +119,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
       CUSTOMER: { view: 'customer-portal', role: 'customer' },
       OWNER: { view: data.user?.email?.toLowerCase() === 'josh@hynovaenterprises.com' ? 'founder-dashboard' : 'admin-portal', role: 'admin' },
       ADMIN: { view: 'staff-portal', role: 'staff' },
-      EXECUTIVE: { view: 'admin-portal', role: 'admin' },
+      EXECUTIVE: { view: 'staff-portal', role: 'staff' },
       SALES: { view: 'staff-portal', role: 'staff' },
       OPERATIONS: { view: 'staff-portal', role: 'staff' },
       FINANCE: { view: 'staff-portal', role: 'staff' },
