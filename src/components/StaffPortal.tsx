@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';\nimport { getCurrentSignInMethods, updateCurrentAccountPassword } from '../services/authService';
 import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 
 type Identity = { email: string | null; role: string | null; platformAdmin: boolean };
@@ -15,7 +15,7 @@ const areas = [
 export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [identity,setIdentity] = useState<Identity|null>(null);
   const [loading,setLoading] = useState(true);
-  const [error,setError] = useState('');
+  const [error,setError] = useState('');\n  const [accountOpen,setAccountOpen] = useState(false);\n  const [currentPassword,setCurrentPassword] = useState('');\n  const [newPassword,setNewPassword] = useState('');\n  const [accountMessage,setAccountMessage] = useState('');\n  const [accountBusy,setAccountBusy] = useState(false);\n  const signInMethods = getCurrentSignInMethods();
   useEffect(() => {
     let active = true;
     (async () => {
@@ -32,14 +32,29 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     })();
     return () => { active = false; };
   },[]);
+  const savePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAccountBusy(true);
+    setAccountMessage('');
+    try {
+      await updateCurrentAccountPassword(currentPassword, newPassword);
+      setAccountMessage(signInMethods.includes('password')
+        ? 'Password updated successfully.'
+        : 'Email and password sign-in has been added to this account.');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (e) {
+      setAccountMessage(e instanceof Error ? e.message : 'Account sign-in settings could not be updated.');
+    } finally { setAccountBusy(false); }
+  };
   return <main className="min-h-[70vh] bg-[#F7F7F7] px-4 py-10 sm:px-8">
     <div className="mx-auto max-w-6xl space-y-7">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-[#2D2D2D] p-7 text-white">
         <div><p className="text-xs font-bold tracking-[0.22em] text-[#E6A4A7]">HYNOVA ENTERPRISES · INTERNAL</p><h1 className="mt-2 text-3xl font-black">Staff Operations Portal</h1><p className="mt-2 text-sm text-white/75">Customer requests, technical delivery and operational coordination.</p></div>
-        <button onClick={onSignOut} className="rounded-xl border border-white/30 px-4 py-2 text-sm font-bold hover:bg-white/10">Sign out</button>
+        <div className="flex gap-2"><button onClick={() => setAccountOpen((v) => !v)} className="rounded-xl border border-white/30 px-4 py-2 text-sm font-bold hover:bg-white/10">Account settings</button><button onClick={onSignOut} className="rounded-xl border border-white/30 px-4 py-2 text-sm font-bold hover:bg-white/10">Sign out</button></div>
       </header>
       {loading ? <section className="rounded-2xl border bg-white p-6 text-sm">Verifying staff session…</section> : error ? <section className="rounded-2xl border border-red-200 bg-white p-6"><h2 className="font-extrabold text-red-800">Staff access not confirmed</h2><p className="mt-2 text-sm text-[#5C4D50]">{error}</p><button onClick={onSignOut} className="mt-4 rounded-xl bg-[#BB0D15] px-4 py-2 text-sm font-bold text-white">Return to sign in</button></section> : identity ? <>
-        <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><p className="text-xs font-bold uppercase tracking-wider text-[#777]">Verified staff session</p><p className="mt-2 font-bold text-[#2D2D2D]">{identity.email || 'Authorized staff member'}</p><p className="mt-1 text-sm text-[#5C4D50]">Access role: <strong>{identity.role}</strong></p><span className="mt-3 inline-block rounded-full bg-[#EAF5EE] px-3 py-1 text-xs font-bold text-[#23633B]">Server verified</span></section>
+        {accountOpen && <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5 space-y-3"><div><h2 className="font-extrabold text-[#2D2D2D]">Account sign-in settings</h2><p className="mt-1 text-sm text-[#5C4D50]">Manage how you sign in. Your account role and access cannot be changed here.</p></div><p className="text-sm">Linked sign-in methods: <strong>{signInMethods.map((method) => method === 'password' ? 'Email and password' : method === 'google.com' ? 'Google' : method).join(', ') || 'Not available'}</strong></p><form onSubmit={savePassword} className="max-w-xl space-y-3"><label className="block text-sm font-semibold">Current password <span className="font-normal text-[#777]">(required only when changing an existing password)</span><input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="mt-1 w-full rounded-xl border p-3" /></label><label className="block text-sm font-semibold">New password<input required minLength={12} type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 12 characters" className="mt-1 w-full rounded-xl border p-3" /></label><button disabled={accountBusy || newPassword.length < 12} className="rounded-xl bg-[#BB0D15] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{accountBusy ? 'Updating…' : signInMethods.includes('password') ? 'Update password' : 'Add email and password sign-in'}</button></form>{accountMessage && <p role="status" className="text-sm text-[#5C4D50]">{accountMessage}</p>}</section>}\n        <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><p className="text-xs font-bold uppercase tracking-wider text-[#777]">Verified staff session</p><p className="mt-2 font-bold text-[#2D2D2D]">{identity.email || 'Authorized staff member'}</p><p className="mt-1 text-sm text-[#5C4D50]">Access role: <strong>{identity.role}</strong></p><span className="mt-3 inline-block rounded-full bg-[#EAF5EE] px-3 py-1 text-xs font-bold text-[#23633B]">Server verified</span></section>
         <section><h2 className="text-xl font-extrabold text-[#2D2D2D]">Operations workspace</h2><p className="mt-1 text-sm text-[#5C4D50]">Work areas will be enabled as their D1-backed workflows and role permissions pass testing.</p><div className="mt-4 grid gap-4 sm:grid-cols-2">{areas.map(([title,description,access])=><article key={title} className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex items-start justify-between gap-3"><h3 className="font-extrabold text-[#2D2D2D]">{title}</h3><span className="rounded-full bg-[#F1CFD0] px-2.5 py-1 text-[10px] font-bold text-[#67070C]">In development</span></div><p className="mt-2 text-sm leading-6 text-[#5C4D50]">{description}</p><p className="mt-4 text-[11px] font-bold uppercase tracking-wide text-[#8C8C8C]">Intended access: {access}</p></article>)}</div></section>
         <p className="text-xs text-[#777]">No customer or technician records are loaded by this portal shell. Each work area will enforce server-side permissions before reading or changing operational data.</p>
       </> : null}
