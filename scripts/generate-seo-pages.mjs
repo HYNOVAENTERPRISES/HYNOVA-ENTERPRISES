@@ -23,9 +23,11 @@ const pages = [
     heading: 'Property technology solutions',
     intro: 'Explore coordinated technical solutions for residential, commercial and institutional properties.',
     sections: [
-      ['Security and surveillance', 'CCTV surveillance, access control, intercom systems, electric fencing and automated gate solutions.'],
-      ['Connectivity and energy', 'Networking infrastructure, connectivity, solar and backup energy solutions.'],
-      ['Smart property technology', 'Smart home automation, electrical and other property technical solutions planned around the needs of each site.'],
+      ['Security and surveillance', 'Plan CCTV coverage around entrances, shared spaces, parking and operational needs. HYNOVA can coordinate assessment, equipment sourcing and specialist delivery for CCTV, access control, intercoms, electric fencing and automated gates.'],
+      ['Networking and connectivity', 'Reliable property systems depend on suitable network coverage, structured cabling, equipment placement and secure administration. We coordinate networking requirements for homes, apartments, offices, schools and commercial properties.'],
+      ['Solar and energy solutions', 'Solar and backup-energy projects should begin with an understanding of loads, usage patterns, site conditions and continuity requirements. HYNOVA helps define the scope and coordinate the required equipment and specialist work.'],
+      ['Smart property and electrical technology', 'Smart home automation and related electrical solutions should fit the property, its users and existing infrastructure. We help organise requirements, quotation and coordinated project delivery.'],
+      ['How a solution is delivered', 'HYNOVA reviews the requirement, prepares a quotation, and after customer approval and payment sources the agreed equipment and coordinates vetted specialist contractors. The customer works with HYNOVA as the project delivery partner.'],
     ],
   },
   {
@@ -35,10 +37,12 @@ const pages = [
     heading: 'How HYNOVA works',
     intro: 'A clear process helps customers understand the proposed work, costs and next steps before a project begins.',
     sections: [
-      ['1. Share your requirements', 'Tell HYNOVA about the property, location, existing systems and the technical work you need.'],
-      ['2. Review your quotation', 'HYNOVA assesses the scope and prepares a quotation for your review and approval.'],
-      ['3. Approve and proceed', 'After you approve the quotation and make payment under the agreed terms, HYNOVA sources the required equipment.'],
-      ['4. Coordinated delivery', 'HYNOVA coordinates vetted specialist contractors, manages the agreed project and provides handover.'],
+      ['1. Share your property requirements', 'Tell us the property type and location, the systems already installed, the issue you want to solve and the outcome you need. Photos, existing equipment details and access arrangements can help clarify the initial scope.'],
+      ['2. Assessment and scope definition', 'Where the work requires site verification, HYNOVA can arrange an assessment to understand the installation environment, compatibility, coverage, infrastructure and materials required. The scope should identify what is included and any assumptions or exclusions.'],
+      ['3. Receive and review a quotation', 'HYNOVA prepares a quotation for the proposed work. Review the equipment, service scope, costs, payment terms and any dependencies. Work proceeds only after the customer approves the quotation and makes the agreed payment.'],
+      ['4. Equipment sourcing and specialist coordination', 'After approval and payment, HYNOVA sources the agreed equipment and coordinates vetted specialist contractors appropriate to the project. HYNOVA remains the customer-facing project partner.'],
+      ['5. Delivery, checks and handover', 'The agreed work is coordinated at the property, relevant system checks are completed within the approved scope, and the customer receives a handover of the completed work and any agreed operating information.'],
+      ['Changes and additional work', 'If site conditions or customer requirements change the approved scope, the additional work and any cost implications should be clarified and approved before proceeding.'],
     ],
   },
   {
@@ -48,8 +52,11 @@ const pages = [
     heading: 'About HYNOVA Enterprises',
     intro: 'HYNOVA Enterprises is a property technology and technical solutions company focused on making access to technical services simpler, more accessible and reliable.',
     sections: [
-      ['Our role', 'HYNOVA is the customer-facing project partner: we prepare quotations, coordinate equipment sourcing and vetted specialist contractors, and manage agreed project delivery.'],
-      ['LIMITLESS ACCESS', 'Our brand promise reflects our aim to make property technology and technical solutions more accessible to customers and property owners.'],
+      ['Who we are', 'HYNOVA Enterprises is a Kenya-focused property technology and technical solutions company. We help homeowners, apartment managers, businesses, schools, developers and property professionals organise the technical systems their properties depend on.'],
+      ['What we do', 'Our solution areas include CCTV surveillance, networking and connectivity, access control, intercom systems, electric fencing, automated gates, solar and energy solutions, smart home automation and related property technical work.'],
+      ['How we work with customers', 'HYNOVA is the customer-facing project and delivery partner. We understand the requirement, prepare a quotation, and after the customer approves and pays, source the agreed equipment and coordinate vetted specialist contractors to deliver the project.'],
+      ['A coordinated approach', 'Property technology often involves connected equipment, infrastructure, site conditions and different specialist skills. A coordinated scope, clear quotation, managed delivery and useful handover help customers make informed decisions.'],
+      ['LIMITLESS ACCESS', 'Our brand promise reflects our aim to make accessing, sourcing and coordinating property technology and technical solutions simpler, more accessible and reliable.'],
     ],
   },
   {
@@ -70,8 +77,10 @@ const pages = [
     heading: 'Join HYNOVA',
     intro: 'HYNOVA welcomes applications from technical professionals and specialist contractors interested in relevant project opportunities.',
     sections: [
-      ['Contractor applications', 'Applicants may share their technical experience, service capabilities and relevant credentials for consideration.'],
-      ['Vetting and project coordination', 'HYNOVA reviews contractor applications and may coordinate vetted specialists for customer-approved projects.'],
+      ['Who should apply', 'HYNOVA welcomes applications from technical professionals and specialist contracting businesses with relevant experience in CCTV and security systems, networking, access control, intercoms, electric fencing, gate automation, solar, electrical work and related property technology services.'],
+      ['Information to prepare', 'Applicants should provide accurate contact details, service locations, areas of technical capability, relevant experience, business information where applicable and supporting credentials or examples of completed work. Do not submit confidential customer information without permission.'],
+      ['Review and vetting', 'Applications are reviewed for relevance, experience, service capability and supporting information. Submission does not guarantee acceptance, employment, a contract or allocation of projects.'],
+      ['Working on coordinated projects', 'Where a specialist is considered suitable and vetted for relevant work, HYNOVA may coordinate that contractor as part of a customer-approved project. Project scope, availability and commercial terms are agreed separately.'],
     ],
   },
   {
@@ -223,7 +232,8 @@ function pageHtml(page) {
   upsertMeta('name', 'twitter:description', page.description);
   upsertMeta('name', 'twitter:image', image);
   html = html.replace('</head>', `<link rel="canonical" href="${canonical}" />\n    <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>\n  </head>`);
-  html = html.replace(/<div id="root"><\/div>/, `<div id="root">${body}</div>`);
+  // Keep the crawlable fallback outside React's managed root. createRoot() owns only the empty #root node, so the prerendered document remains available until the application has mounted.
+  html = html.replace(/<div id="root"><\/div>/, `${body}<div id="root"></div>`);
   return html;
 }
 
