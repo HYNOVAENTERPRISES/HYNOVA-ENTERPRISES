@@ -299,7 +299,7 @@ export default function App() {
       {/* Single Customer Login & Enterprise Gateway Modal */}
       <PortalLoginModal
         isOpen={isLoginModalOpen}
-        onClose={() => { if (!isOperationsSubdomain) setIsLoginModalOpen(false); }}
+        onClose={() => setIsLoginModalOpen(false)}
         onSelectPortal={handleSelectPortalFromLogin}
         currentRole={activeRole}
       />
