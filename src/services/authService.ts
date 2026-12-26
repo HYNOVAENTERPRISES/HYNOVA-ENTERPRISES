@@ -7,6 +7,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  sendEmailVerification,
   sendSignInLinkToEmail,
   isSignInWithEmailLink,
   signInWithEmailLink,
@@ -137,6 +138,20 @@ export const completeStaffInvitationSignInLink = async (email: string, link: str
   if (!normalizedEmail || !isSignInWithEmailLink(auth, link)) throw new Error('This is not a valid HYNOVA email sign-in link.');
   const credential = await signInWithEmailLink(auth, normalizedEmail, link);
   return { user: credential.user, idToken: await credential.user.getIdToken() };
+};
+
+export const sendStaffEmailVerification = async (continueUrl: string): Promise<void> => {
+  const user = auth.currentUser;
+  if (!user || !user.email) throw new Error('Sign in again before requesting email verification.');
+  if (user.emailVerified) return;
+  await sendEmailVerification(user, {
+    url: continueUrl,
+    handleCodeInApp: false
+  });
+  // This app intentionally uses in-memory Firebase persistence. Sign out after
+  // sending so the user returns to a clean sign-in after completing verification.
+  await signOut(auth);
+  cachedAccessToken = null;
 };
 
 export const sendStaffPasswordReset = async (email: string): Promise<void> => {
