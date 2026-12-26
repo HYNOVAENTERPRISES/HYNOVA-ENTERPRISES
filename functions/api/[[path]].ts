@@ -1042,6 +1042,28 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, customer, customerId, leadRef, status: 'Converted' }, 201);
   }
 
+  if (path === '/api/staff/workspace/finance' && method === 'GET') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const role = getEffectiveWorkspaceRole(auth);
+    if (!auth.tenantId || !hasHynovaPermission(role, 'invoices.view')
+      || !hasHynovaPermission(role, 'payments.view')) {
+      return json({ success: false, error: 'Finance records are restricted to authorised Finance and Owner roles.' }, 403);
+    }
+    const [invoices, payments] = await Promise.all([
+      env.DB.prepare(`SELECT invoice_id, invoice_number, quote_ref, amount_kes, deposit_amount_kes,
+        currency, status, created_at FROM invoices
+        WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC LIMIT 200`)
+        .bind(auth.tenantId, auth.tenantId).all(),
+      env.DB.prepare(`SELECT p.payment_id, p.invoice_id, i.invoice_number, p.reference,
+        p.amount_kes, p.payment_type, p.status, p.created_at, p.updated_at
+        FROM payment_attempts p JOIN invoices i ON i.invoice_id = p.invoice_id
+        WHERE p.tenant_id = ? ORDER BY p.created_at DESC LIMIT 200`)
+        .bind(auth.tenantId).all()
+    ]);
+    return json({ success: true, invoices: invoices.results, payments: payments.results });
+  }
+
   if (method === 'GET' && path === '/api/sheets/worksheets') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
