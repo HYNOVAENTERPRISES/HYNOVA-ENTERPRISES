@@ -1,6 +1,6 @@
 import { logout } from './services/authService';
 import { getApiUrl, getAuthHeaders } from './services/apiConfig';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { AppView, UserRole } from './types';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
@@ -67,6 +67,13 @@ export default function App() {
   const [isContactModalOpen, setIsContactModalOpen] = useState<boolean>(false);
   const [isSiteSurveyModalOpen, setIsSiteSurveyModalOpen] = useState<boolean>(false);
   const [privacyTermsType, setPrivacyTermsType] = useState<'privacy' | 'terms' | null>(null);
+
+  // The SEO generator places a crawlable fallback beside (not inside) #root.
+  // Remove that fallback only after React has committed the real page, so createRoot()
+  // cannot erase prerendered HTML before the application is ready.
+  useLayoutEffect(() => {
+    document.getElementById('seo-prerendered')?.remove();
+  }, []);
 
   // Keep public URLs shareable and support browser back/forward navigation.
   useEffect(() => {
