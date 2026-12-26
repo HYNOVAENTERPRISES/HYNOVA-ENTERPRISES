@@ -344,14 +344,14 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                         <p className="text-sm text-[#777777]">Access your secure staff workspace.</p>
                       </div>
                       <button type="button" onClick={() => setStaffAuthMode('invite')} className="w-full rounded-xl bg-[#BB0D15] px-4 py-4 text-left text-white shadow-sm transition hover:bg-[#920A10]">
-                        <span className="block text-base font-extrabold">Create an account</span>
-                        <span className="mt-1 block text-xs text-white/90">First time here? Set up your account with a HYNOVA invitation.</span>
+                        <span className="block text-base font-extrabold">Accept an invitation</span>
+                        <span className="mt-1 block text-xs text-white/90">Received an invitation from HYNOVA? Activate your staff account.</span>
                       </button>
                       <button type="button" onClick={() => setStaffAuthMode('login')} className="w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-4 text-left text-[#2D2D2D] transition hover:bg-[#F7F7F7]">
                         <span className="block text-base font-extrabold">Sign in</span>
-                        <span className="mt-1 block text-xs text-[#777777]">Already have an account? Continue to your workspace.</span>
+                        <span className="mt-1 block text-xs text-[#777777]">Already activated your account? Continue to your workspace.</span>
                       </button>
-                      <p className="text-center text-xs text-[#8C8C8C]">Account creation is invitation-only. Your role and permissions are assigned by HYNOVA.</p>
+                      <p className="text-center text-xs text-[#8C8C8C]">HYNOVA administrators issue invitations and assign staff roles and permissions. Self-registration is disabled.</p>
                     </div>
                   ) : (
                     <div className="space-y-5">
