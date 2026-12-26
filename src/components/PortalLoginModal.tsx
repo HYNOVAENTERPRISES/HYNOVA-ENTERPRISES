@@ -51,7 +51,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const hasStaffInvite = Boolean(new URLSearchParams(window.location.search).get('invite'));
-  const [staffAuthMode, setStaffAuthMode] = useState<'choice' | 'login' | 'invite'>(hasStaffInvite ? 'invite' : 'login');
+  const [staffAuthMode, setStaffAuthMode] = useState<'login' | 'invite'>(hasStaffInvite ? 'invite' : 'login');
   
   // Customer register states (<60s)
   const [regFullName, setRegFullName] = useState('');
@@ -344,7 +344,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                         <div className="space-y-3 rounded-xl border border-[#F1CFD0] bg-[#FDF6F6] p-4">
                           <p className="text-sm font-semibold text-[#2D2D2D]">A HYNOVA invitation is required.</p>
                           <p className="text-xs text-[#6B6263]">Staff accounts cannot be created through public registration. Ask your HYNOVA administrator to send you an invitation, then open the invitation link to finish setting up your account.</p>
-                          <button type="button" onClick={() => setStaffAuthMode('choice')} className="text-sm font-bold text-[#BB0D15] hover:underline">Back</button>
+                          <button type="button" onClick={() => setStaffAuthMode('login')} className="text-sm font-bold text-[#BB0D15] hover:underline">Back</button>
                         </div>
                       ) : (
                         <>
@@ -378,7 +378,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                         </div>
                       )}
                       {hasStaffInvite && <button type="button" onClick={() => setStaffAuthMode('invite')} className="w-full text-center text-xs font-semibold text-[#BB0D15] hover:underline">Return to account setup</button>}
-                      <p className="text-center text-xs text-[#8C8C8C]">Your access and permissions are verified securely by HYNOVA.</p>
+                      <p className="text-center text-xs text-[#8C8C8C]">New to HYNOVA? Contact your administrator to receive an invitation. Your access and permissions are verified securely by HYNOVA.</p>
                     </div>
                 </div>
               ) : (
