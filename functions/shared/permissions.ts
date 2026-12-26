@@ -17,7 +17,7 @@ export type HynovaPermission =
   | 'payroll.view';
 
 const rolePermissions: Record<HynovaRole, readonly HynovaPermission[]> = {
-  FOUNDER: ['workspace.view','dashboard.company','enquiries.view','quotes.view','projects.view','invoices.view'],
+  FOUNDER: ['workspace.view','dashboard.company','enquiries.view','projects.view'],
   OWNER: ['workspace.view','dashboard.company','enquiries.view','enquiries.manage','customers.view','customers.manage','quotes.view','quotes.prepare','quotes.approve','costs.view','margins.view','projects.view','projects.manage','jobs.manage_dispatch','invoices.view','invoices.manage','payments.view','payments.reconcile','technicians.view','technicians.manage','team.invite','roles.assign','audit.view','system.configure','payroll.view'],
   ADMIN: ['workspace.view','dashboard.company','enquiries.view','enquiries.manage','customers.view','customers.manage','quotes.view','quotes.prepare','quotes.approve','projects.view','projects.manage','jobs.manage_dispatch','invoices.view','technicians.view','technicians.manage','team.invite','roles.assign','audit.view','system.configure'],
   EXECUTIVE: ['workspace.view','dashboard.company','enquiries.view','quotes.view','projects.view','invoices.view'],
@@ -53,7 +53,7 @@ export const shapeWorkspaceCollections = (
   const collectionPermission: Record<string, HynovaPermission> = {
     customers: 'customers.view', jobs: 'projects.view', siteSurveys: 'projects.view',
     technicians: 'technicians.view', quotes: 'quotes.view', dispatches: 'jobs.view_assigned',
-    orders: 'projects.view', signoffs: 'projects.view', payments: 'payments.view',
+    orders: 'payments.view', signoffs: 'projects.view', payments: 'payments.view',
     maintenance: 'projects.view', warranties: 'projects.view', support: 'enquiries.view'
   };
   for (const [collection, records] of Object.entries(source)) {
@@ -74,7 +74,7 @@ export const shapeWorkspaceCollections = (
       if (!allowed.has('costs.view')) {
         for (const key of Object.keys(safe)) if (sensitiveCostKeys.test(key)) delete safe[key];
       }
-      if (role === 'EXECUTIVE') {
+      if (role === 'EXECUTIVE' || role === 'FOUNDER') {
         for (const key of Object.keys(safe)) {
           if (sensitiveCustomerKeys.test(key) && !['customerName','purchaserName'].includes(key)) delete safe[key];
         }
