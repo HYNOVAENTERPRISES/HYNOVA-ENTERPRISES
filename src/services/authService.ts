@@ -16,10 +16,30 @@ import {
   User,
   signOut
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+// Use the Firebase project injected by the Cloudflare Pages build environment.
+// This keeps Preview and Production authentication aligned with their own
+// VITE_FIREBASE_* configuration instead of a hard-coded development project.
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
 
-// Reuse existing Firebase app instance if already initialized.
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+const requiredFirebaseConfig = ['apiKey', 'authDomain', 'projectId', 'appId', 'messagingSenderId'] as const;
+const missingFirebaseConfig = requiredFirebaseConfig.filter((key) => !firebaseConfig[key]);
+if (missingFirebaseConfig.length > 0) {
+  throw new Error(`Missing Firebase build configuration: ${missingFirebaseConfig.join(', ')}. Check the Cloudflare Pages VITE_FIREBASE_* variables and rebuild.`);
+}
+
+// Reuse an existing default app only when it targets the same configured project.
+const existingApp = getApps().find((candidate) => candidate.name === '[DEFAULT]');
+if (existingApp && existingApp.options.projectId !== firebaseConfig.projectId) {
+  throw new Error('Firebase app was initialized with a different project. Check for another Firebase initialization in the application.');
+}
+const app = existingApp || initializeApp(firebaseConfig);
 export const auth = initializeAuth(app, {
   persistence: inMemoryPersistence,
   popupRedirectResolver: browserPopupRedirectResolver
