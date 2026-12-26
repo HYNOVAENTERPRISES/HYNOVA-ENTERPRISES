@@ -24,6 +24,7 @@ import { SupplierPortal } from './components/SupplierPortal';
 import { PartnerPortal } from './components/PartnerPortal';
 import { AdminPortal } from './components/AdminPortal';
 import { StaffPortal } from './components/StaffPortal';
+import { FounderDashboard } from './components/FounderDashboard';
 import { AIEcosystemChat } from './components/AIEcosystemChat';
 import { AIAgentOSView } from './components/AIAgentOSView';
 import { ResourcesView, resourceArticles } from './components/ResourcesView';
@@ -266,6 +267,10 @@ export default function App() {
 
         {currentView === 'staff-portal' && (
           <StaffPortal onSignOut={handleSignOut} />
+        )}
+
+        {currentView === 'founder-dashboard' && (
+          <FounderDashboard onSignOut={handleSignOut} />
         )}
 
         {currentView === 'admin-portal' && (
