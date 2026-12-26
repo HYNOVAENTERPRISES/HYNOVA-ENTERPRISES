@@ -446,6 +446,105 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 
   const body = method === 'POST' || method === 'PATCH' ? await parseBody(request) : {};
 
+  // D1-backed Resources publishing API. Media files are versioned static assets in /media/.
+  if (method === 'GET' && path === '/api/content/articles') {
+    const articles = await env.DB.prepare(`SELECT article_id, slug, title, description, category, intro, content_json,
+      hero_media_id, seo_title, seo_description, og_media_id, published_at
+      FROM resource_articles WHERE status = 'published' ORDER BY published_at DESC`).all();
+    return json({ success: true, articles: articles.results });
+  }
+
+  if (path.startsWith('/api/content/manage')) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const role = (auth.role || '').toUpperCase();
+    const staffRoles = new Set(['OWNER','ADMIN','SALES','OPERATIONS','EXECUTIVE','MARKETING']);
+    if (!staffRoles.has(role) && !auth.platformAdmin) return json({ success: false, error: 'Authorised staff access is required.' }, 403);
+    const canPublish = ['OWNER','ADMIN'].includes(role) || auth.platformAdmin;
+    if (method === 'GET' && path === '/api/content/manage') {
+      const [articles, media] = await Promise.all([
+        env.DB.prepare('SELECT * FROM resource_articles ORDER BY updated_at DESC').all(),
+        env.DB.prepare("SELECT * FROM media_assets WHERE status = 'active' ORDER BY created_at DESC").all()
+      ]);
+      return json({ success: true, canPublish, articles: articles.results, media: media.results });
+    }
+    if (method === 'POST' && path === '/api/content/manage/articles') {
+      const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const description = typeof body.description === 'string' ? body.description.trim() : '';
+      const category = typeof body.category === 'string' ? body.category.trim() : '';
+      const intro = typeof body.intro === 'string' ? body.intro.trim() : '';
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || !title || !description || !category || !intro) {
+        return json({ success: false, error: 'Valid slug, title, description, category and intro are required.' }, 400);
+      }
+      if (title.length > 180 || description.length > 500 || intro.length > 3000) return json({ success: false, error: 'Article fields exceed their allowed length.' }, 400);
+      const articleId = 'art_' + randomHex(12);
+      const now = new Date().toISOString();
+      const content = Array.isArray(body.content) ? JSON.stringify(body.content.slice(0, 200)) : '[]';
+      const seoTitle = typeof body.seoTitle === 'string' ? body.seoTitle.slice(0, 180) : '';
+      const seoDescription = typeof body.seoDescription === 'string' ? body.seoDescription.slice(0, 320) : '';
+      const heroMediaId = typeof body.heroMediaId === 'string' ? body.heroMediaId : null;
+      const ogMediaId = typeof body.ogMediaId === 'string' ? body.ogMediaId : null;
+      try {
+        await env.DB.batch([
+          env.DB.prepare(`INSERT INTO resource_articles
+            (article_id,slug,title,description,category,intro,content_json,hero_media_id,seo_title,seo_description,og_media_id,created_by,updated_by,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(articleId,slug,title,description,category,intro,content,heroMediaId,seoTitle,seoDescription,ogMediaId,auth.user.user_id,auth.user.user_id,now,now),
+          env.DB.prepare(`INSERT INTO resource_article_revisions (revision_id,article_id,revision_number,snapshot_json,changed_by,created_at)
+            VALUES (?,?,1,?,?,?)`).bind('rev_'+randomHex(12),articleId,JSON.stringify(body),auth.user.user_id,now),
+          env.DB.prepare(`INSERT INTO content_audit_log (audit_id,actor_user_id,action,entity_type,entity_id,details_json,created_at)
+            VALUES (?,?, 'article.create','article',?,?,?)`).bind('aud_'+randomHex(12),auth.user.user_id,articleId,'{}',now)
+        ]);
+      } catch (error) {
+        return json({ success: false, error: 'Article could not be saved. Check that its slug is unique and media references exist.' }, 409);
+      }
+      return json({ success: true, articleId, status: 'draft' }, 201);
+    }
+    const articleMatch = path.match(/^\/api\/content\/manage\/articles\/([a-zA-Z0-9_-]+)(?:\/(publish|unpublish))?$/);
+    if (articleMatch && method === 'PATCH' && !articleMatch[2]) {
+      const articleId = articleMatch[1];
+      const existing = await env.DB.prepare('SELECT * FROM resource_articles WHERE article_id = ?').bind(articleId).first<Record<string, unknown>>();
+      if (!existing) return json({ success: false, error: 'Article not found.' }, 404);
+      if (existing.status === 'published' && !canPublish) return json({ success: false, error: 'Only OWNER or ADMIN can edit published articles.' }, 403);
+      const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : String(existing.slug);
+      const title = typeof body.title === 'string' ? body.title.trim() : String(existing.title);
+      const description = typeof body.description === 'string' ? body.description.trim() : String(existing.description);
+      const category = typeof body.category === 'string' ? body.category.trim() : String(existing.category);
+      const intro = typeof body.intro === 'string' ? body.intro.trim() : String(existing.intro);
+      const content = Array.isArray(body.content) ? JSON.stringify(body.content.slice(0, 200)) : String(existing.content_json);
+      const now = new Date().toISOString();
+      const snapshot = { slug,title,description,category,intro,content: JSON.parse(content),
+        heroMediaId: body.heroMediaId ?? existing.hero_media_id, ogMediaId: body.ogMediaId ?? existing.og_media_id,
+        seoTitle: body.seoTitle ?? existing.seo_title, seoDescription: body.seoDescription ?? existing.seo_description };
+      const revision = await env.DB.prepare('SELECT COALESCE(MAX(revision_number),0)+1 AS next FROM resource_article_revisions WHERE article_id = ?').bind(articleId).first<{next:number}>();
+      try {
+        await env.DB.batch([
+          env.DB.prepare(`UPDATE resource_articles SET slug=?,title=?,description=?,category=?,intro=?,content_json=?,hero_media_id=?,og_media_id=?,seo_title=?,seo_description=?,updated_by=?,updated_at=? WHERE article_id=?`)
+            .bind(slug,title,description,category,intro,content,snapshot.heroMediaId,snapshot.ogMediaId,snapshot.seoTitle,snapshot.seoDescription,auth.user.user_id,now,articleId),
+          env.DB.prepare('INSERT INTO resource_article_revisions (revision_id,article_id,revision_number,snapshot_json,changed_by,created_at) VALUES (?,?,?,?,?,?)')
+            .bind('rev_'+randomHex(12),articleId,revision?.next || 1,JSON.stringify(snapshot),auth.user.user_id,now),
+          env.DB.prepare("INSERT INTO content_audit_log (audit_id,actor_user_id,action,entity_type,entity_id,details_json,created_at) VALUES (?,?, 'article.update','article',?,?,?)")
+            .bind('aud_'+randomHex(12),auth.user.user_id,articleId,'{}',now)
+        ]);
+      } catch { return json({ success: false, error: 'Article update failed. Check slug uniqueness and media references.' }, 409); }
+      return json({ success: true, articleId, status: existing.status });
+    }
+    if (articleMatch && method === 'POST' && articleMatch[2]) {
+      if (!canPublish) return json({ success: false, error: 'Only OWNER and ADMIN can publish or unpublish articles.' }, 403);
+      const articleId = articleMatch[1];
+      const publish = articleMatch[2] === 'publish';
+      const now = new Date().toISOString();
+      const status = publish ? 'published' : 'draft';
+      const result = await env.DB.prepare(`UPDATE resource_articles SET status=?,published_at=?,published_by=?,updated_by=?,updated_at=? WHERE article_id=?`)
+        .bind(status,publish?now:null,publish?auth.user.user_id:null,auth.user.user_id,now,articleId).run();
+      if (!result.meta.changes) return json({ success: false, error: 'Article not found.' }, 404);
+      await env.DB.prepare('INSERT INTO content_audit_log (audit_id,actor_user_id,action,entity_type,entity_id,details_json,created_at) VALUES (?,?,?,?,?,?,?)')
+        .bind('aud_'+randomHex(12),auth.user.user_id,publish?'article.publish':'article.unpublish','article',articleId,'{}',now).run();
+      return json({ success: true, articleId, status });
+    }
+    return json({ success: false, error: 'Content management route not found.' }, 404);
+  }
+
   if (method === 'GET' && path === '/api/health') {
     return json({ success: true, service: 'HYNOVA Cloudflare API', timestamp: new Date().toISOString() });
   }
