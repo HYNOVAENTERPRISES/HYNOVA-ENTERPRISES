@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, ChevronRight } from 'lucide-react';
 import { AppView } from '../types';
 import { resourceArticles } from './ResourcesView';
@@ -40,20 +40,34 @@ const relatedByArticle: Record<string, string[]> = {
   'property-security-systems-coordination': ['apartment-cctv-maintenance-kenya', 'automatic-gate-intercom-maintenance']
 };
 
+type PublishedArticle = { slug:string; title:string; description:string; category:string; intro:string; sections:{heading:string;paragraphs:string[];bullets?:string[]}[]; hero_image?:string|null; hero_alt?:string|null; seo_title?:string; seo_description?:string };
 export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, onNavigate, onOpenArticle }) => {
-  const article = resourceArticles.find((item) => item.slug === slug) || resourceArticles[0];
+  const [publishedArticle,setPublishedArticle] = useState<PublishedArticle|null>(null);
+  useEffect(() => {
+    let active = true;
+    fetch('/api/content/articles').then(r=>r.json()).then((data:{success?:boolean;articles?:Array<Record<string,unknown>>})=>{
+      const row = data.articles?.find(item=>item.slug===slug);
+      if(!active||!row)return;
+      let sections:PublishedArticle['sections']=[];
+      try { const parsed=JSON.parse(String(row.content_json||'[]')); if(Array.isArray(parsed)) sections=parsed.map((v:any)=>({heading:String(v.heading||''),paragraphs:Array.isArray(v.paragraphs)?v.paragraphs.map(String):[],bullets:Array.isArray(v.bullets)?v.bullets.map(String):[]})); } catch {}
+      setPublishedArticle({slug:String(row.slug),title:String(row.title),description:String(row.description),category:String(row.category),intro:String(row.intro),sections,hero_image:typeof row.hero_image==='string'?row.hero_image:null,hero_alt:typeof row.hero_alt==='string'?row.hero_alt:null,seo_title:String(row.seo_title||''),seo_description:String(row.seo_description||'')});
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[slug]);
+  const fallback = resourceArticles.find((item) => item.slug === slug) || resourceArticles[0];
+  const article = publishedArticle || fallback;
   const faqs = faqsByArticle[article.slug] || [];
   const relatedArticles = (relatedByArticle[article.slug] || []).map((relatedSlug) => resourceArticles.find((item) => item.slug === relatedSlug)).filter(Boolean);
 
   useEffect(() => {
-    document.title = `${article.title} | HYNOVA Enterprises`;
+    document.title = `${('seo_title' in article && article.seo_title) || article.title} | HYNOVA Enterprises`;
     let description = document.querySelector('meta[name="description"]');
     if (!description) {
       description = document.createElement('meta');
       description.setAttribute('name', 'description');
       document.head.appendChild(description);
     }
-    description.setAttribute('content', article.description);
+    description.setAttribute('content', ('seo_description' in article && article.seo_description) || article.description);
     let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
     if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
     canonical.href = `https://hynovaenterprises.com/resources/${article.slug}/`;
@@ -65,6 +79,7 @@ export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, 
       <section className="border-b border-[#EEECEC] bg-gradient-to-br from-white via-[#F0C9CB]/15 to-[#EEECEC]/40">
         <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
           <a href="/resources/" onClick={(event) => { event.preventDefault(); onNavigate('resources'); }} className="inline-flex items-center gap-2 text-sm font-bold text-[#BB0D15] hover:text-[#920A10]"><ArrowLeft className="h-4 w-4" /> All resources</a>
+          {'hero_image' in article && article.hero_image && <img src={'/'+article.hero_image.replace(/^\\/+/, '')} alt={article.hero_alt || article.title} className="mb-8 aspect-[16/9] w-full rounded-2xl object-cover" />}
           <div className="mt-8 max-w-3xl">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#817678]"><BookOpen className="h-4 w-4 text-[#BB0D15]" /><span>HYNOVA Resources</span><ChevronRight className="h-3 w-3" /><span>{article.category}</span></div>
             <h1 className="mt-4 text-3xl font-black leading-tight tracking-tight text-[#1E1B1C] sm:text-4xl lg:text-5xl">{article.title}</h1>
