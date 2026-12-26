@@ -1,4 +1,5 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
+import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -268,6 +269,17 @@ const requireAuth = async (request: Request, env: Env): Promise<AuthContext | Re
 
 const isResponse = (value: AuthContext | Response): value is Response => value instanceof Response;
 
+const requirePermission = (auth: AuthContext, permission: HynovaPermission): Response | null =>
+  hasHynovaPermission(auth.role, permission)
+    ? null
+    : json({ success: false, error: 'Your role does not have permission to perform this action.', requiredPermission: permission }, 403);
+
+const isFounderIdentity = (auth: AuthContext): boolean =>
+  auth.user.firebase_uid === 'CIMcvAZs3sW5xxg1Lbz361rwFfz2'
+  && auth.role === 'OWNER'
+  && auth.tenantId === 'hynova-platform';
+
+
 const getOriginHeaders = (request: Request): Headers => {
   const headers = new Headers();
   const origin = request.headers.get('Origin');
@@ -465,6 +477,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       memberships,
       platformAdmin
     });
+  }
+
+  if (method === 'GET' && path === '/api/staff/permissions') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active organization membership is required.' }, 403);
+    const founder = isFounderIdentity(auth);
+    const permissions = founder
+      ? ['workspace.view','dashboard.company','enquiries.view','quotes.view','projects.view','invoices.view']
+      : getHynovaPermissions(auth.role);
+    return json({ success: true, role: founder ? 'FOUNDER' : auth.role, permissions, tenantId: auth.tenantId });
   }
 
   if (method === 'GET' && path === '/api/auth/me') {
@@ -861,12 +884,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
-    const staffRoles = ['OWNER', 'ADMIN', 'SALES', 'TECHNICIAN', 'SUPPLIER', 'PARTNER', 'DISPATCH', 'OPERATIONS', 'FINANCE', 'EXECUTIVE'];
     const customer = auth.role === 'CUSTOMER';
-    if (!customer && !staffRoles.includes(auth.role)) return json({ success: false, error: 'Your role cannot view operational records.' }, 403);
+    if (!customer && !hasHynovaPermission(auth.role, 'workspace.view')) return json({ success: false, error: 'Your role cannot view operational records.' }, 403);
 
     const organizationId = customer ? null : auth.tenantId;
-    const data: Record<string, unknown> = {
+    const rawData: Record<string, unknown[]> = {
       customers: await readTenantRecords(env, auth.tenantId, organizationId, 'customers'),
       jobs: await readTenantRecords(env, auth.tenantId, organizationId, 'jobs'),
       siteSurveys: await readTenantRecords(env, auth.tenantId, organizationId, 'siteSurveys'),
@@ -880,12 +902,15 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       warranties: await readTenantRecords(env, auth.tenantId, organizationId, 'warranties'),
       support: await readTenantRecords(env, auth.tenantId, organizationId, 'support')
     };
+    const data = customer ? rawData : shapeWorkspaceCollections(auth.role || '', auth.user.user_id, auth.user.email, rawData);
     return json({ success: true, data, isConnectedToGoogle: false });
   }
 
   if (method === 'POST' && path === '/api/sheets/customer/register') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'customers.manage');
+    if (denied) return denied;
     if (!auth.tenantId || !auth.role) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
     const customerRole = auth.role === 'CUSTOMER';
     if (!customerRole && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role)) {
@@ -915,6 +940,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'quotes.prepare');
+    if (denied) return denied;
     if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Customer or sales authorization is required to create a quote.' }, 403);
     }
@@ -996,6 +1023,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/sheets/job/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'projects.manage');
+    if (denied) return denied;
     if (!auth.tenantId || !['OWNER', 'ADMIN', 'SALES', 'DISPATCH', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Operations authorization is required to create a job.' }, 403);
     }
@@ -1025,6 +1054,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (method === 'POST' && path === '/api/technicians/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'technicians.manage');
+    if (denied) return denied;
     if (!auth.tenantId || !['OWNER', 'ADMIN', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
       return json({ success: false, error: 'Organization administrator access is required to create technicians.' }, 403);
     }
