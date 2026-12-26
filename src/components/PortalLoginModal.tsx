@@ -326,8 +326,8 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1E1B1C]/65 backdrop-blur-xs animate-in fade-in-50">
-      <div className="bg-[#FFFFFF] border border-[#EEECEC] rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden animate-in zoom-in-95 flex flex-col max-h-[90vh]">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in-50 ${isStaffEntry ? "staff-entry-shell overflow-y-auto bg-[#171719]" : "bg-[#1E1B1C]/65 backdrop-blur-xs"}`} role="dialog" aria-modal="true" aria-labelledby="hynova-login-title">
+      <div className={`bg-[#FFFFFF] border border-[#EEECEC] shadow-2xl w-full overflow-hidden animate-in zoom-in-95 flex flex-col max-h-[94vh] ${isStaffEntry ? "staff-entry-card relative max-w-md rounded-3xl" : "max-w-lg rounded-3xl"}`}>
         
         {/* MODAL HEADER */}
         <div className="p-6 border-b border-[#EEECEC] flex items-center justify-between bg-gradient-to-r from-[#FFFFFF] via-[#EEECEC]/30 to-[#FFFFFF]">
@@ -341,7 +341,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                 <ChevronLeft className="w-5 h-5" />
               </button>}
               <div>
-                <h2 className="text-lg font-black text-[#1E1B1C] flex items-center gap-1.5">
+                <h2 id="hynova-login-title" className="text-lg font-black text-[#1E1B1C] flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-[#C01E25]" />
                   <span>{isStaffEntry ? 'HYNOVA Staff Sign In' : 'Enterprise Stakeholder Portal'}</span>
                 </h2>
@@ -365,17 +365,11 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
             </div>
           )}
 
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-[#5C4D50] hover:text-[#1E1B1C] hover:bg-[#EEECEC] transition-colors cursor-pointer"
-            aria-label="Close dialog"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          {!isStaffEntry && <button onClick={onClose} className="p-3 min-h-12 min-w-12 rounded-xl text-[#5C4D50] hover:text-[#1E1B1C] hover:bg-[#EEECEC] transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#BB0D15]" aria-label="Close dialog"><X className="w-5 h-5" /></button>}
         </div>
 
         {/* MODAL CONTENT */}
-        <div className="p-6 overflow-y-auto space-y-6">
+        <div className={`overflow-y-auto space-y-6 ${isStaffEntry ? "px-6 py-7 sm:px-8" : "p-6"}`}>
           
           {/* ========================================================= */}
           {/* VIEW 1: PUBLIC CUSTOMER EXPERIENCE (CLEAN & SIMPLE)       */}
@@ -424,7 +418,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                           <div className="space-y-4">
                             <label className="block text-sm font-semibold text-[#2D2D2D]">
                               Work email
-                              <input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@hynovaenterprises.com" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
+                              <input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@hynovaenterprises.com" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-base outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/20" />
                             </label>
                             {staffAuthMode === 'login' && (
                               <>
@@ -433,7 +427,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                                   <input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" className="mt-1.5 w-full rounded-xl border border-[#D5D5D5] bg-white px-4 py-3 text-sm outline-none transition focus:border-[#BB0D15] focus:ring-2 focus:ring-[#BB0D15]/10" />
                                 </label>
                                 <div className="flex justify-end"><button type="button" onClick={handleStaffPasswordReset} disabled={isSubmitting} className="text-sm font-semibold text-[#BB0D15] hover:underline disabled:opacity-50">Forgot password?</button></div>
-                                <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || !password} className="w-full rounded-xl bg-[#BB0D15] py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
+                                <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || !password} className="w-full rounded-xl bg-[#BB0D15] min-h-12 py-3.5 text-base font-extrabold text-white shadow-sm transition hover:bg-[#920A10] disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
                               </>
                             )}
                             {staffAuthMode === 'invite' && (
@@ -444,7 +438,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                               </>
                             )}
                           </div>
-                          {<button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white py-3 text-sm font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
+                          {<button type="button" onClick={handleEnterpriseGoogleSignIn} disabled={isSubmitting} className="w-full rounded-xl border border-[#D5D5D5] bg-white min-h-12 py-3 text-base font-bold text-[#2D2D2D] transition hover:bg-[#F7F7F7] disabled:opacity-50">
                             Continue with Google <span className="font-normal text-[#8C8C8C]">(optional)</span>
                           </button>}
                         </>
