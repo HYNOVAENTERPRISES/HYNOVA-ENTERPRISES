@@ -60,6 +60,25 @@ const pages = [
     ],
   },
   {
+    path: '/our-story/',
+    title: 'Our Story | HYNOVA Enterprises Kenya – Property Technology & Project Delivery',
+    description: 'Discover HYNOVA Enterprises, Kenya’s property technology and project execution partner. Coordinated technical solutions for property owners at home and abroad.',
+    heading: 'Your property. Our responsibility. Your peace of mind.',
+    intro: 'Distance should never come between you and the confidence of knowing your property in Kenya is in good hands. HYNOVA Enterprises brings property owners, technology, equipment sourcing and vetted specialist contractors together through one coordinated project-delivery experience.',
+    sections: [
+      ['The problem we solve', 'Property projects can become difficult when owners must independently find technicians, compare equipment, coordinate suppliers, arrange access and follow up on work. For owners living abroad, distance can make every decision and update feel harder.'],
+      ['A better way to get property work done', 'HYNOVA was built around a simple idea: make property technology and technical services easier to access, manage and trust. We take the customer-facing role in understanding requirements, preparing quotations and coordinating approved work.'],
+      ['One accountable partner', 'Customers receive a quotation from HYNOVA. Once the quotation is approved and the agreed payment is made, HYNOVA sources the required equipment and coordinates vetted specialist contractors for the approved scope. Customers work with HYNOVA as their project-delivery partner.'],
+      ['Technology with purpose', 'We help identify and coordinate solutions that address actual property needs, including surveillance, access, connectivity, energy and automation. Equipment choices and project scope should fit the site, intended use and approved requirements.'],
+      ['Confidence across distance', 'For Kenyans living in the diaspora and other international property owners, HYNOVA provides a local coordination point for approved property technology projects in Kenya. Clear scope, communication and agreed updates help customers stay connected without needing to manage every supplier or technician independently.'],
+      ['Solutions for property owners in Kenya', 'We support homeowners, apartment managers, property developers, businesses, schools and commercial property teams with coordinated property technology and technical installation projects.'],
+      ['Property solutions for Kenyans abroad', 'Whether you are in the United Kingdom, Canada, the United States, Australia or elsewhere, you can discuss a property requirement in Kenya, review a quotation and approve the agreed project before coordinated delivery begins.'],
+      ['Our service categories', 'HYNOVA coordinates CCTV and security surveillance, access control and intercoms, networking and connectivity, electric fencing and gate automation, solar and energy solutions, smart home automation and related property technical projects.'],
+      ['What makes HYNOVA different', 'Our focus is not simply to pass along a technician’s contact. We organise the customer journey around a defined requirement, a quotation, approved equipment and scope, vetted specialist contractors and coordinated delivery.'],
+      ['Our promise', 'Your property deserves more than a contact number. It deserves a clear process and a partner that takes responsibility for coordinating the agreed outcome. HYNOVA Enterprises. LIMITLESS ACCESS.'],
+    ],
+  },
+  {
     path: '/contact/',
     title: 'Contact HYNOVA Enterprises | Property Technology Support in Kenya',
     description: 'Contact HYNOVA Enterprises to discuss CCTV, networking, solar, access control, gate automation and other property technology requirements.',
@@ -190,7 +209,7 @@ function pageHtml(page) {
   const graph = [
     { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'HYNOVA Enterprises Ltd.', url: SITE, slogan: 'LIMITLESS ACCESS', logo: `${SITE}/hynova-logo.svg`, telephone: '+254727547310', email: 'info@hynovaenterprises.com' },
     { '@type': 'LocalBusiness', '@id': `${SITE}/#localbusiness`, name: 'HYNOVA Enterprises', url: SITE, image, telephone: '+254727547310', address: { '@type': 'PostalAddress', addressLocality: 'Nairobi', addressCountry: 'KE' }, parentOrganization: { '@id': `${SITE}/#organization` } },
-    { '@type': 'WebPage', '@id': `${canonical}#webpage`, url: canonical, name: page.title, description: page.description, isPartOf: { '@id': `${SITE}/#website` }, about: { '@id': `${SITE}/#organization` } },
+    { '@type': page.path === '/our-story/' ? 'AboutPage' : 'WebPage', '@id': `${canonical}#webpage`, url: canonical, name: page.title, description: page.description, isPartOf: { '@id': `${SITE}/#website` }, about: { '@id': `${SITE}/#organization` } },
     { '@type': 'BreadcrumbList', itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: SITE },
       ...(page.path === '/' ? [] : [{ '@type': 'ListItem', position: 2, name: page.heading, item: canonical }]),
