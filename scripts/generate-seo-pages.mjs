@@ -188,7 +188,7 @@ function pageHtml(page) {
     '/resources/property-security-systems-coordination/': { src: '/images/editorial/hynova-property-security-coordination-1672.webp', alt: 'Black Kenyan technical professionals coordinating CCTV, access control and perimeter security at a residential property', width: 1672, height: 941 },
   };
   const editorialImage = editorialImages[page.path];
-  const articleImageHtml = editorialImage ? '<figure class="article-hero"><img src="' + editorialImage.src + '" srcset="' + editorialImage.src.replace('-1672.webp', '-640.webp') + ' 640w, ' + editorialImage.src.replace('-1672.webp', '-960.webp') + ' 960w, ' + editorialImage.src + ' 1672w" sizes="(min-width: 1024px) 768px, 100vw" width="' + editorialImage.width + '" height="' + editorialImage.height + '" alt="' + escapeHtml(editorialImage.alt) + '" loading="eager" fetchpriority="high" decoding="async"></figure>' : '';
+  const articleImageHtml = editorialImage ? '<figure class="article-hero"><img src="' + editorialImage.src + '" width="' + editorialImage.width + '" height="' + editorialImage.height + '" alt="' + escapeHtml(editorialImage.alt) + '" loading="eager" fetchpriority="high" decoding="async"></figure>' : '';
   const articleSections = extra ? fullArticleSections[page.path.split('/').filter(Boolean).pop()] : null;
   const renderedSections = articleSections || page.sections;
   const faqHtml = extra ? '<section id="article-faqs"><h2>Frequently asked questions</h2>' + extra.faqs.map(([q,a]) => '<details><summary>' + escapeHtml(q) + '</summary><p>' + escapeHtml(a) + '</p></details>').join('') + '</section>' : '';
