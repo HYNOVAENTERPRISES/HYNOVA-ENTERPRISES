@@ -6,6 +6,11 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updatePassword,
+  EmailAuthProvider,
+  linkWithCredential,
+  reauthenticateWithCredential,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
@@ -95,4 +100,31 @@ export const setAccessTokenManually = (token: string | null) => {
 export const logout = async () => {
   await signOut(auth);
   cachedAccessToken = null;
+};
+
+
+export const sendStaffPasswordReset = async (email: string): Promise<void> => {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) throw new Error('Enter your HYNOVA work email first.');
+  await sendPasswordResetEmail(auth, normalizedEmail);
+};
+
+export const updateCurrentAccountPassword = async (currentPassword: string, newPassword: string): Promise<void> => {
+  const user = auth.currentUser;
+  if (!user || !user.email) throw new Error('Your authenticated account could not be found. Sign in again.');
+  if (newPassword.length < 12) throw new Error('Use a password with at least 12 characters.');
+  const hasPasswordProvider = user.providerData.some((provider) => provider.providerId === 'password');
+  if (hasPasswordProvider) {
+    if (!currentPassword) throw new Error('Enter your current password to confirm this change.');
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+    await updatePassword(user, newPassword);
+    return;
+  }
+  const credential = EmailAuthProvider.credential(user.email, newPassword);
+  await linkWithCredential(user, credential);
+};
+
+export const getCurrentSignInMethods = (): string[] => {
+  return auth.currentUser?.providerData.map((provider) => provider.providerId) || [];
 };
