@@ -20,7 +20,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { AppView, UserRole } from '../types';
-import { googleSignIn, emailPasswordSignIn, createEmailPasswordAccount, sendStaffPasswordReset, sendStaffInvitationSignInLink, completeStaffInvitationSignInLink } from '../services/authService';
+import { googleSignIn, emailPasswordSignIn, createEmailPasswordAccount, sendStaffEmailVerification, sendStaffPasswordReset, sendStaffInvitationSignInLink, completeStaffInvitationSignInLink } from '../services/authService';
 import { getApiUrl } from '../services/apiConfig';
 
 interface PortalLoginModalProps {
@@ -240,6 +240,10 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
         }
       } else {
         result = await emailPasswordSignIn(email, password);
+      }
+      if (!result.user.emailVerified) {
+        await sendStaffEmailVerification(`${window.location.origin}${window.location.pathname}`);
+        throw new Error('Your email address is not verified yet. We have sent a verification link to your inbox. Open that link, then return here and sign in again.');
       }
       const inviteToken = new URLSearchParams(window.location.search).get('invite');
       if (inviteToken) {
