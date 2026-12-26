@@ -36,7 +36,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   onSelectPortal,
 }) => {
   // Main view: 'customer' or 'enterprise'
-  const isStaffEntry = new URLSearchParams(window.location.search).get('portal') === 'staff';
+  const isStaffEntry = window.location.hostname.toLowerCase() === 'operations.hynovaenterprises.com' || new URLSearchParams(window.location.search).get('portal') === 'staff';
   const [gatewayView, setGatewayView] = useState<'customer' | 'enterprise'>(isStaffEntry ? 'enterprise' : 'customer');
   
   const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
