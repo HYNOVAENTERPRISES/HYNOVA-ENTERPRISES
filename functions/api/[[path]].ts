@@ -499,7 +499,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       } catch { return json({ success: false, error: 'Media record could not be created. Check that the path is unique.' }, 409); }
       return json({ success: true, mediaId, storageKey }, 201);
     }
-    const mediaMatch = path.match(/^\\/api\\/content\\/manage\\/media\\/([a-zA-Z0-9_-]+)$/);
+    const mediaMatch = path.match(/^\/api\/content\/manage\/media\/([a-zA-Z0-9_-]+)$/);
     if (mediaMatch && method === 'PATCH') {
       const mediaId = mediaMatch[1];
       const altText = typeof body.altText === 'string' ? body.altText.trim() : '';
