@@ -36,7 +36,8 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   onSelectPortal,
 }) => {
   // Main view: 'customer' or 'enterprise'
-  const [gatewayView, setGatewayView] = useState<'customer' | 'enterprise'>('customer');
+  const isStaffEntry = new URLSearchParams(window.location.search).get('portal') === 'staff';
+  const [gatewayView, setGatewayView] = useState<'customer' | 'enterprise'>(isStaffEntry ? 'enterprise' : 'customer');
   
   const [googleAuthError, setGoogleAuthError] = useState<string | null>(null);
   const [pendingGoogleIdToken, setPendingGoogleIdToken] = useState<string | null>(null);
@@ -59,7 +60,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   const [regNationalId, setRegNationalId] = useState('');
   
   // Enterprise stakeholders
-  const [selectedEnterpriseRole, setSelectedEnterpriseRole] = useState<'technician' | 'supplier' | 'partner' | 'staff' | 'admin'>('technician');
+  const [selectedEnterpriseRole, setSelectedEnterpriseRole] = useState<'technician' | 'supplier' | 'partner' | 'staff' | 'admin'>(isStaffEntry ? 'staff' : 'technician');
   const [enterpriseAction, setEnterpriseAction] = useState<'login' | 'apply'>('login');
   
   // Technician vetting application form
@@ -256,7 +257,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
               <div>
                 <h2 className="text-lg font-black text-[#1E1B1C] flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-[#C01E25]" />
-                  <span>Enterprise Stakeholder Portal</span>
+                  <span>{isStaffEntry ? 'HYNOVA Staff Sign In' : 'Enterprise Stakeholder Portal'}</span>
                 </h2>
                 <p className="text-xs text-[#5C4D50]">
                   Vetted Technicians, Bonded Suppliers & Partners
@@ -295,7 +296,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
           {/* ========================================================= */}
           {gatewayView === 'customer' && (
             <div className="space-y-4 text-center">
-              <p className="text-sm text-[#5C4D50]">Sign in securely with your Google account.</p>
+              <p className="text-sm text-[#5C4D50]">Customer sign-in options.</p>
               {googleAuthError && <p className="text-sm text-rose-700" role="alert">{googleAuthError}</p>}
               {organizationMemberships.length > 1 ? (
                 <div className="space-y-3">
