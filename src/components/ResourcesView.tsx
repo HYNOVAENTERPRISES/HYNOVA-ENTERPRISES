@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, BookOpen, ChevronRight } from 'lucide-react';
 
 export interface ResourceArticle {
@@ -76,6 +76,17 @@ export const resourceArticles: ResourceArticle[] = [
 interface ResourcesViewProps { onOpenArticle: (slug: string) => void; }
 
 export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) => {
+  const [publishedArticles,setPublishedArticles] = useState<ResourceArticle[]>([]);
+  useEffect(() => {
+    let active=true;
+    fetch('/api/content/articles').then(r=>r.json()).then((data:{success?:boolean;articles?:Array<Record<string,unknown>>})=>{
+      if(!active||!data.success||!Array.isArray(data.articles))return;
+      const dynamic=data.articles.map(row=>({slug:String(row.slug),title:String(row.title),description:String(row.description),category:String(row.category),intro:String(row.intro),sections:[]} as ResourceArticle));
+      setPublishedArticles(dynamic);
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[]);
+  const articleList=[...publishedArticles,...resourceArticles.filter(item=>!publishedArticles.some(p=>p.slug===item.slug))];
   useEffect(() => {
     document.title = 'Resources | HYNOVA Enterprises';
     let description = document.querySelector('meta[name="description"]');
@@ -108,7 +119,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) =
         <a href="/apartment-security-system-maintenance-nairobi/#assess-property" className="mt-5 inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#920A10] sm:mt-0">Assess My Property <ArrowRight className="h-4 w-4" /></a>
       </div>
       <div className="grid gap-5 md:grid-cols-2">
-        {resourceArticles.map((article, index) => (
+        {articleList.map((article, index) => (
           <a key={article.slug} href={`/resources/${article.slug}/`} onClick={(event) => { event.preventDefault(); onOpenArticle(article.slug); }} className="group rounded-2xl border border-[#EEECEC] bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#DB7D81]/60 hover:shadow-md">
             <div className="flex items-center justify-between gap-3"><span className="rounded-full bg-[#F0C9CB]/35 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#BB0D15]">{article.category}</span><span className="text-xs font-bold text-[#817678]">GUIDE 0{index + 1}</span></div>
             <h3 className="mt-5 text-xl font-extrabold leading-snug text-[#1E1B1C] group-hover:text-[#BB0D15]">{article.title}</h3>
