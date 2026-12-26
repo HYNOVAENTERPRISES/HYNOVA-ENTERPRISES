@@ -265,7 +265,7 @@ export default function App() {
         )}
 
         {currentView === 'admin-portal' && (
-          <AdminPortal onNavigate={handleNavigate} />
+          <AdminPortal onNavigate={handleNavigate} onSignOut={handleSignOut} />
         )}
 
         {currentView === 'agent-os' && (

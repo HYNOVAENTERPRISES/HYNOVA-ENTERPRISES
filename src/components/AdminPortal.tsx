@@ -21,7 +21,8 @@ import {
   Plus,
   Save,
   Cpu,
-  FileSpreadsheet
+  FileSpreadsheet,
+  LogOut
 } from 'lucide-react';
 import { AppView } from '../types';
 import { AuditLogService } from '../services/securityService';
@@ -32,6 +33,7 @@ import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 
 interface AdminPortalProps {
   onNavigate: (view: AppView) => void;
+  onSignOut: () => void;
 }
 
 type AcceptedQuote = { quote_ref: string; purchaser_name: string; project_scope: string; grand_total_kes: number; status: string };
@@ -118,7 +120,7 @@ const AcceptedQuoteInvoices: React.FC = () => {
 };
 
 
-export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
+export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate, onSignOut }) => {
   const [activeTab, setActiveTab] = useState<'sheets' | 'overview' | 'locations' | 'products' | 'technicians' | 'escrow' | 'billing' | 'governance' | 'adminAI'>('sheets');
 
   // Operating Agreement Section 9: Central Product Cost Database State
@@ -296,6 +298,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigate }) => {
             >
               <Milestone className="w-4 h-4 text-[#C01E25]" />
               <span>Phased Roadmap</span>
+            </button>
+
+            <button
+              onClick={onSignOut}
+              className="bg-white hover:bg-[#EEECEC] text-[#1E1B1C] text-xs font-bold px-3.5 py-2.5 rounded-xl border border-[#DB7D81]/40 flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 text-[#C01E25]" />
+              <span>Sign Out</span>
             </button>
 
             <button
