@@ -468,6 +468,62 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       ]);
       return json({ success: true, canPublish, articles: articles.results, media: media.results });
     }
+    if (method === 'POST' && path === '/api/content/manage/media') {
+      const storageKey = typeof body.storageKey === 'string' ? body.storageKey.trim().replace(/^\\/+/, '') : '';
+      const filename = typeof body.filename === 'string' ? body.filename.trim() : '';
+      const mimeType = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : 'image/webp';
+      const altText = typeof body.altText === 'string' ? body.altText.trim() : '';
+      const caption = typeof body.caption === 'string' ? body.caption.trim() : '';
+      const byteSize = Number(body.byteSize);
+      const width = body.width === '' || body.width == null ? null : Number(body.width);
+      const height = body.height === '' || body.height == null ? null : Number(body.height);
+      if (!/^media\\/[a-zA-Z0-9._-]+$/.test(storageKey) || !filename || filename.length > 255
+        || !['image/webp','image/jpeg','image/png','image/avif'].includes(mimeType)
+        || !Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > 15 * 1024 * 1024
+        || !altText || altText.length > 500 || caption.length > 500
+        || (width !== null && (!Number.isSafeInteger(width) || width < 1 || width > 20000))
+        || (height !== null && (!Number.isSafeInteger(height) || height < 1 || height > 20000))) {
+        return json({ success: false, error: 'Provide a valid media/ repository path, supported image type, file size, dimensions and descriptive alt text.' }, 400);
+      }
+      const mediaId = 'med_' + randomHex(12);
+      const now = new Date().toISOString();
+      try {
+        await env.DB.batch([
+          env.DB.prepare(`INSERT INTO media_assets (media_id,storage_key,original_filename,mime_type,byte_size,width,height,alt_text,caption,uploaded_by,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(mediaId,storageKey,filename,mimeType,byteSize,width,height,altText,caption,auth.user.user_id,now,now),
+          env.DB.prepare(`INSERT INTO content_audit_log (audit_id,actor_user_id,action,entity_type,entity_id,details_json,created_at)
+            VALUES (?,?, 'media.upload','media',?,?,?)`).bind('aud_'+randomHex(12),auth.user.user_id,mediaId,JSON.stringify({storageKey}),now)
+        ]);
+      } catch { return json({ success: false, error: 'Media record could not be created. Check that the path is unique.' }, 409); }
+      return json({ success: true, mediaId, storageKey }, 201);
+    }
+    const mediaMatch = path.match(/^\\/api\\/content\\/manage\\/media\\/([a-zA-Z0-9_-]+)$/);
+    if (mediaMatch && method === 'PATCH') {
+      const mediaId = mediaMatch[1];
+      const altText = typeof body.altText === 'string' ? body.altText.trim() : '';
+      const caption = typeof body.caption === 'string' ? body.caption.trim() : '';
+      if (!altText || altText.length > 500 || caption.length > 500) return json({ success: false, error: 'Alt text is required (max 500 characters); caption must be 500 characters or fewer.' }, 400);
+      const now = new Date().toISOString();
+      const result = await env.DB.prepare("UPDATE media_assets SET alt_text=?,caption=?,updated_at=? WHERE media_id=? AND status='active'")
+        .bind(altText,caption,now,mediaId).run();
+      if (!result.meta.changes) return json({ success: false, error: 'Active media record not found.' }, 404);
+      await env.DB.prepare("INSERT INTO content_audit_log (audit_id,actor_user_id,action,entity_type,entity_id,details_json,created_at) VALUES (?,?, 'media.update','media',?,?,?)")
+        .bind('aud_'+randomHex(12),auth.user.user_id,mediaId,'{}',now).run();
+      return json({ success: true, mediaId });
+    }
+    if (mediaMatch && method === 'DELETE') {
+      const mediaId = mediaMatch[1];
+      const referenced = await env.DB.prepare('SELECT article_id FROM resource_articles WHERE hero_media_id=? OR og_media_id=? LIMIT 1')
+        .bind(mediaId,mediaId).first<{article_id:string}>();
+      if (referenced) return json({ success: false, error: 'This image is assigned to an article. Remove the image assignment before archiving it.' }, 409);
+      const now = new Date().toISOString();
+      const result = await env.DB.prepare("UPDATE media_assets SET status='archived',updated_at=? WHERE media_id=? AND status='active'")
+        .bind(now,mediaId).run();
+      if (!result.meta.changes) return json({ success: false, error: 'Active media record not found.' }, 404);
+      await env.DB.prepare("INSERT INTO content_audit_log (audit_id,actor_user_id,action,entity_type,entity_id,details_json,created_at) VALUES (?,?, 'media.archive','media',?,?,?)")
+        .bind('aud_'+randomHex(12),auth.user.user_id,mediaId,'{}',now).run();
+      return json({ success: true, mediaId, status: 'archived' });
+    }
     if (method === 'POST' && path === '/api/content/manage/articles') {
       const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
       const title = typeof body.title === 'string' ? body.title.trim() : '';
