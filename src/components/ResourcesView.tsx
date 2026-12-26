@@ -8,11 +8,13 @@ export interface ResourceArticle {
   category: string;
   intro: string;
   sections: { heading: string; paragraphs: string[]; bullets?: string[] }[];
+  image?: { src: string; alt: string; width: number; height: number };
 }
 
 export const resourceArticles: ResourceArticle[] = [
   {
     slug: 'apartment-cctv-maintenance-kenya',
+    image: { src: '/images/editorial/hynova-apartment-cctv-maintenance-1672.webp', alt: 'HYNOVA technician adjusting a wall-mounted CCTV camera on an apartment building exterior', width: 1672, height: 941 },
     title: "Apartment CCTV Maintenance in Kenya: A Property Manager's Checklist",
     description: 'A practical guide to inspecting CCTV cameras, recording, storage, power, network access and privacy in apartment buildings.',
     category: 'CCTV & Surveillance',
@@ -28,6 +30,7 @@ export const resourceArticles: ResourceArticle[] = [
   },
   {
     slug: 'apartment-security-maintenance-plan',
+    image: { src: '/images/editorial/hynova-apartment-security-maintenance-plan-1672.webp', alt: 'Black Kenyan property professional reviewing a planned security-system maintenance checklist at an apartment property', width: 1672, height: 941 },
     title: 'What Should an Apartment Security-System Maintenance Plan Include?',
     description: 'Understand the checks, reporting, response arrangements and service scope to consider for apartment CCTV, access control, intercoms and perimeter systems.',
     category: 'Property Management',
@@ -43,6 +46,7 @@ export const resourceArticles: ResourceArticle[] = [
   },
   {
     slug: 'automatic-gate-intercom-maintenance',
+    image: { src: '/images/editorial/hynova-automatic-gate-intercom-maintenance-1672.webp', alt: 'Black Kenyan technician inspecting an automated residential gate and intercom entrance system', width: 1672, height: 941 },
     title: 'Automatic Gate and Intercom Maintenance for Residential Estates',
     description: 'Common checks and planning considerations for automated gates, access control and intercom systems in managed residential properties.',
     category: 'Gates & Access Control',
@@ -58,6 +62,7 @@ export const resourceArticles: ResourceArticle[] = [
   },
   {
     slug: 'property-security-systems-coordination',
+    image: { src: '/images/editorial/hynova-property-security-coordination-1672.webp', alt: 'Black Kenyan technical professionals coordinating CCTV, access control and perimeter security at a residential property', width: 1672, height: 941 },
     title: 'How to Coordinate CCTV, Access Control and Perimeter Security in One Property',
     description: 'A guide for property managers planning connected security systems, maintenance responsibilities, privacy and contractor coordination.',
     category: 'Integrated Property Technology',
@@ -110,6 +115,7 @@ export const ResourcesView: React.FC<ResourcesViewProps> = ({ onOpenArticle }) =
       <div className="grid gap-5 md:grid-cols-2">
         {resourceArticles.map((article, index) => (
           <a key={article.slug} href={`/resources/${article.slug}/`} onClick={(event) => { event.preventDefault(); onOpenArticle(article.slug); }} className="group rounded-2xl border border-[#EEECEC] bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#DB7D81]/60 hover:shadow-md">
+            {article.image && <img src={article.image.src.replace('-1672.webp', '-640.webp')} width="640" height="360" alt={article.image.alt} loading="lazy" decoding="async" className="mb-5 aspect-video w-full rounded-xl object-cover" />}
             <div className="flex items-center justify-between gap-3"><span className="rounded-full bg-[#F0C9CB]/35 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#BB0D15]">{article.category}</span><span className="text-xs font-bold text-[#817678]">GUIDE 0{index + 1}</span></div>
             <h3 className="mt-5 text-xl font-extrabold leading-snug text-[#1E1B1C] group-hover:text-[#BB0D15]">{article.title}</h3>
             <p className="mt-3 text-sm leading-relaxed text-[#5C4D50]">{article.description}</p>
