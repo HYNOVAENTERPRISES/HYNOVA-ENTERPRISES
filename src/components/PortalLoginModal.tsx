@@ -20,7 +20,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { AppView, UserRole } from '../types';
-import { googleSignIn, emailPasswordSignIn, createEmailPasswordAccount } from '../services/authService';
+import { googleSignIn, emailPasswordSignIn, createEmailPasswordAccount, sendStaffPasswordReset } from '../services/authService';
 import { getApiUrl } from '../services/apiConfig';
 
 interface PortalLoginModalProps {
@@ -203,7 +203,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     }
   };
 
-  const handleEnterpriseGoogleSignIn = async () => {
+  const handleStaffPasswordReset = async () => {\n    setGoogleAuthError(null);\n    if (!email.trim()) { setGoogleAuthError('Enter your HYNOVA work email address first.'); return; }\n    setIsSubmitting(true);\n    try {\n      await sendStaffPasswordReset(email);\n      setGoogleAuthError('If an account is registered for this email and password sign-in is enabled, a password reset email has been sent. Check your inbox and spam folder.');\n    } catch (err) {\n      setGoogleAuthError(err instanceof Error ? err.message : 'Password reset could not be requested.');\n    } finally { setIsSubmitting(false); }\n  };\n\n  const handleEnterpriseGoogleSignIn = async () => {
     setIsSubmitting(true);
     setGoogleAuthError(null);
     try {
@@ -565,8 +565,8 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                         <button type="button" onClick={() => setStaffAuthMode('login')} className={`flex-1 rounded-lg py-2 ${staffAuthMode === 'login' ? 'bg-white text-[#BB0D15]' : 'text-[#5C4D50]'}`}>Sign in</button>
                         <button type="button" onClick={() => setStaffAuthMode('invite')} className={`flex-1 rounded-lg py-2 ${staffAuthMode === 'invite' ? 'bg-white text-[#BB0D15]' : 'text-[#5C4D50]'}`}>Set up invited account</button>
                       </div>
-                      <input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Work email address" className="w-full rounded-xl border border-[#EEECEC] p-3 text-sm" />
-                      <input type="password" autoComplete={staffAuthMode === 'login' ? 'current-password' : 'new-password'} value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'login' ? 'Password' : 'Create a strong password (12+ characters)'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="w-full rounded-xl border border-[#EEECEC] p-3 text-sm" />
+                      <label className="block text-xs font-bold text-[#5C4D50]">Username (HYNOVA work email)<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="name@hynovaenterprises.com" className="mt-1 w-full rounded-xl border border-[#EEECEC] p-3 text-sm" /></label>
+                      <label className="block text-xs font-bold text-[#5C4D50]">Password<input type="password" autoComplete={staffAuthMode === 'login' ? 'current-password' : 'new-password'} required value={password} onChange={e => setPassword(e.target.value)} placeholder={staffAuthMode === 'login' ? 'Enter your password' : 'Create a strong password (12+ characters)'} minLength={staffAuthMode === 'invite' ? 12 : undefined} className="mt-1 w-full rounded-xl border border-[#EEECEC] p-3 text-sm" /></label>
                       <button type="button" onClick={handleEmailPasswordSignIn} disabled={isSubmitting || !email.trim() || password.length < (staffAuthMode === 'invite' ? 12 : 1)} className="w-full rounded-xl bg-[#BB0D15] py-3 text-sm font-extrabold text-white disabled:opacity-50">
                         {isSubmitting ? 'Verifying account…' : staffAuthMode === 'invite' ? 'Create account and accept invitation' : 'Sign in with email'}
                       </button>
