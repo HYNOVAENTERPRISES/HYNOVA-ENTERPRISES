@@ -610,15 +610,30 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({ success: false, error: 'Invitation is invalid, expired, already used, or belongs to another email.' }, 403);
     }
     const user = await findUserByFirebaseUid(env, claims);
-    await env.DB.batch([
+    const claimedAt = new Date().toISOString();
+    // Claim by the secret token hash, not the caller-visible invite ID. D1 batch
+    // executes atomically: only the request that changes one row can create membership.
+    const results = await env.DB.batch([
       env.DB.prepare(`
-        INSERT INTO tenant_memberships (tenant_id, user_id, role, created_at)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(tenant_id, user_id) DO UPDATE SET role = excluded.role, status = 'active'
-      `).bind(invite.tenant_id, user.user_id, invite.role, new Date().toISOString()),
-      env.DB.prepare('UPDATE organization_invites SET accepted_at = ? WHERE invite_id = ? AND accepted_at IS NULL')
-        .bind(new Date().toISOString(), invite.invite_id)
+        UPDATE organization_invites
+           SET accepted_at = ?
+         WHERE token_hash = ?
+           AND accepted_at IS NULL
+           AND expires_at > ?
+           AND lower(email) = ?
+      `).bind(claimedAt, await sha256(inviteToken), Date.now(), claims.email.toLowerCase()),
+      env.DB.prepare(`
+        INSERT OR IGNORE INTO tenant_memberships (tenant_id, user_id, role, created_at)
+        SELECT tenant_id, ?, role, ?
+          FROM organization_invites
+         WHERE token_hash = ?
+           AND accepted_at = ?
+           AND lower(email) = ?
+      `).bind(user.user_id, claimedAt, await sha256(inviteToken), claimedAt, claims.email.toLowerCase())
     ]);
+    if (results[0]?.meta?.changes !== 1) {
+      return json({ success: false, error: 'Invitation is invalid, expired, or already used.' }, 403);
+    }
     return json({ success: true, tenantId: invite.tenant_id, role: invite.role });
   }
 
