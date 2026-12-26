@@ -117,7 +117,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     const role = data.tenant?.role || (data.platformAdmin ? 'ADMIN' : '');
     const destinations: Record<string, { view: AppView; role: UserRole }> = {
       CUSTOMER: { view: 'customer-portal', role: 'customer' },
-      OWNER: { view: 'admin-portal', role: 'admin' },
+      OWNER: { view: data.user?.email?.toLowerCase() === 'josh@hynovaenterprises.com' ? 'founder-dashboard' : 'admin-portal', role: 'admin' },
       ADMIN: { view: 'staff-portal', role: 'staff' },
       EXECUTIVE: { view: 'admin-portal', role: 'admin' },
       SALES: { view: 'staff-portal', role: 'staff' },
@@ -160,7 +160,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
     const role = data.tenant?.role || (data.platformAdmin ? 'ADMIN' : '');
     const destinations: Record<string, { view: AppView; role: UserRole }> = {
       CUSTOMER: { view: 'customer-portal', role: 'customer' },
-      OWNER: { view: 'admin-portal', role: 'admin' },
+      OWNER: { view: data.user?.email?.toLowerCase() === 'josh@hynovaenterprises.com' ? 'founder-dashboard' : 'admin-portal', role: 'admin' },
       ADMIN: { view: 'staff-portal', role: 'staff' },
       EXECUTIVE: { view: 'staff-portal', role: 'staff' },
       SALES: { view: 'staff-portal', role: 'staff' },
