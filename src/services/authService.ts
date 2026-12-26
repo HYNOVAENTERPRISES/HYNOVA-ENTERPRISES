@@ -7,6 +7,9 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  sendSignInLinkToEmail,
+  isSignInWithEmailLink,
+  signInWithEmailLink,
   updatePassword,
   EmailAuthProvider,
   linkWithCredential,
@@ -122,6 +125,19 @@ export const logout = async () => {
   cachedAccessToken = null;
 };
 
+
+export const sendStaffInvitationSignInLink = async (email: string, continueUrl: string): Promise<void> => {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) throw new Error('Enter your HYNOVA work email first.');
+  await sendSignInLinkToEmail(auth, normalizedEmail, { url: continueUrl, handleCodeInApp: true });
+};
+
+export const completeStaffInvitationSignInLink = async (email: string, link: string): Promise<{ user: User; idToken: string }> => {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || !isSignInWithEmailLink(auth, link)) throw new Error('This is not a valid HYNOVA email sign-in link.');
+  const credential = await signInWithEmailLink(auth, normalizedEmail, link);
+  return { user: credential.user, idToken: await credential.user.getIdToken() };
+};
 
 export const sendStaffPasswordReset = async (email: string): Promise<void> => {
   const normalizedEmail = email.trim().toLowerCase();
