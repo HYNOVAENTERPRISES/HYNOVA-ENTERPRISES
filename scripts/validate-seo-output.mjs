@@ -62,6 +62,13 @@ for (const route of routes) {
   if (!html.includes('application/ld+json')) errors.push('Missing structured data: ' + route);
 }
 
+const storyHtml = htmlByRoute.get('/our-story/');
+if (storyHtml) {
+  for (const required of ['Your property. Our responsibility. Your peace of mind.', 'Confidence across distance', 'vetted specialist contractors', 'Request a quotation', '/solutions/', '/apartment-security-system-maintenance-nairobi/']) {
+    if (!storyHtml.includes(required)) errors.push('Our Story page is missing required brand content or conversion link: ' + required);
+  }
+}
+
 for (const route of articleRoutes) {
   const html = htmlByRoute.get(route);
   if (!html) continue;
