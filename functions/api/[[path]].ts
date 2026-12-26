@@ -448,9 +448,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 
   // D1-backed Resources publishing API. Media files are versioned static assets in /media/.
   if (method === 'GET' && path === '/api/content/articles') {
-    const articles = await env.DB.prepare(`SELECT article_id, slug, title, description, category, intro, content_json,
-      hero_media_id, seo_title, seo_description, og_media_id, published_at
-      FROM resource_articles WHERE status = 'published' ORDER BY published_at DESC`).all();
+    const articles = await env.DB.prepare(`SELECT a.article_id, a.slug, a.title, a.description, a.category, a.intro, a.content_json,
+      a.hero_media_id, m.storage_key AS hero_image, m.alt_text AS hero_alt, a.seo_title, a.seo_description,
+      a.og_media_id, a.published_at
+      FROM resource_articles a LEFT JOIN media_assets m ON m.media_id = a.hero_media_id AND m.status = 'active'
+      WHERE a.status = 'published' ORDER BY a.published_at DESC`).all();
     return json({ success: true, articles: articles.results });
   }
 
