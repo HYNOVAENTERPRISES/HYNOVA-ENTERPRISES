@@ -379,6 +379,13 @@ const recordVerifiedPaystackSuccess = async (
   ]);
 };
 
+const shapeQuoteForRole = (role: string | null, quote: Record<string, unknown>): Record<string, unknown> => {
+  if (role === 'OWNER' || role === 'FINANCE') return quote;
+  const safe = { ...quote };
+  for (const key of ['hardware_subtotal_kes','labour_kes','vat_kes','raw_json','direct_cost_kes','upfront_cost_kes','contribution_kes','contribution_margin_bps','markup_bps','bom_json']) delete safe[key];
+  return safe;
+};
+
 const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   const sanitizedHeaders = new Headers(request.headers);
   for (const header of sanitizedHeaders.keys()) {
@@ -1126,7 +1133,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   if (customerAuth) {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
-    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE', 'FINANCE'].includes(auth.role || '')) {
+    if (!auth.tenantId || !['CUSTOMER', 'OWNER', 'FINANCE'].includes(auth.role || '')) {
       return json({ success: false, error: 'An active customer or organization membership is required.' }, 403);
     }
     const tenantId = auth.tenantId;
@@ -1292,7 +1299,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? ORDER BY created_at DESC').bind(tenantId).all()
         : await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? OR organization_id = ? ORDER BY created_at DESC')
           .bind(tenantId, tenantId).all();
-      return json({ success: true, tenantId, count: quotes.results.length, quotes: quotes.results });
+      return json({ success: true, tenantId, count: quotes.results.length, quotes: quotes.results.map((quote) => shapeQuoteForRole(auth.role, quote as Record<string, unknown>)) });
     }
     const quoteMatch = path.match(/^\/api\/customer\/quotes\/([^/]+)$/);
     if (method === 'GET' && quoteMatch) {
@@ -1301,7 +1308,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         ? await env.DB.prepare('SELECT * FROM quotes WHERE tenant_id = ? AND quote_ref = ?').bind(tenantId, quoteRef).first()
         : await env.DB.prepare('SELECT * FROM quotes WHERE (tenant_id = ? OR organization_id = ?) AND quote_ref = ?')
           .bind(tenantId, tenantId, quoteRef).first();
-      return quote ? json({ success: true, quote }) : json({ success: false, error: 'Quote not found.' }, 404);
+      return quote ? json({ success: true, quote: shapeQuoteForRole(auth.role, quote as Record<string, unknown>) }) : json({ success: false, error: 'Quote not found.' }, 404);
     }
     const quoteStatusMatch = path.match(/^\/api\/customer\/quotes\/([^/]+)\/status$/);
     if (method === 'PATCH' && quoteStatusMatch) {
@@ -1314,7 +1321,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           ? 'Customers may only accept or decline a quote.'
           : 'An allowed quote status is required.' }, 400);
       }
-      if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS', 'EXECUTIVE'].includes(auth.role || '')) {
+      if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS'].includes(auth.role || '')) {
         return json({ success: false, error: 'Your role cannot update quote status.' }, 403);
       }
       const result = auth.role === 'CUSTOMER'
