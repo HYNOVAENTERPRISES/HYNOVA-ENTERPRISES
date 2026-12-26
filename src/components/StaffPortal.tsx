@@ -45,6 +45,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [customerDraft,setCustomerDraft] = useState({purchaserName:'',purchaserPhone:'',purchaserEmail:'',installationLocation:''});
   const [customerSaving,setCustomerSaving] = useState(false);
   const [customerMessage,setCustomerMessage] = useState('');
+  const [financeRecords,setFinanceRecords] = useState<{invoices:any[];payments:any[]}>({invoices:[],payments:[]});
   const signInMethods = getCurrentSignInMethods();
   useEffect(() => {
     let active = true;
@@ -99,6 +100,12 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         const data = await response.json() as {success?:boolean;data?:Record<string,any[]>;error?:string};
         if (!response.ok || !data.success) throw new Error(data.error || 'Workspace records could not be loaded.');
         if (active) setWorkspaceData(data.data || {});
+        if (activeArea === 'Finance and payments') {
+          const financeResponse = await fetch(getApiUrl('/api/staff/workspace/finance'), { credentials:'include', headers:await getAuthHeaders() });
+          const financeData = await financeResponse.json() as {success?:boolean;invoices?:any[];payments?:any[];error?:string};
+          if (!financeResponse.ok || !financeData.success) throw new Error(financeData.error || 'Finance records could not be loaded.');
+          if (active) setFinanceRecords({invoices:financeData.invoices || [],payments:financeData.payments || []});
+        }
       } catch (e) {
         if (active) setWorkspaceDataError(e instanceof Error ? e.message : 'Workspace records could not be loaded.');
       } finally { if (active) setWorkspaceDataLoading(false); }
@@ -248,7 +255,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         {activeArea==='Finance and payments' && permissions.includes('payments.view') && <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5 space-y-3">
           <h3 className="font-extrabold">Finance and payments</h3><p className="text-sm text-[#777]">Payment and order records are restricted to Finance and Owner permissions. Sensitive costs remain hidden from other roles.</p>
           {workspaceDataLoading && <p className="text-sm text-[#777]">Loading finance records…</p>}
-          {['payments','orders'].map(key=><div key={key}><h4 className="text-xs font-bold uppercase tracking-wide text-[#8C8C8C]">{key}</h4>{(workspaceData?.[key] || []).length===0?<p className="py-2 text-sm text-[#777]">No {key} records.</p>:(workspaceData?.[key] || []).map((item:any)=><article key={item.paymentId || item.orderId || item.id || JSON.stringify(item)} className="my-2 rounded-xl border border-[#E7E1E1] p-3"><p className="font-bold">{item.reference || item.orderId || item.paymentId || 'Payment record'}</p><p className="text-sm">{item.status || item.paymentStatus || '—'} · {item.amountKES ? 'KES '+Number(item.amountKES).toLocaleString('en-KE') : ''}</p></article>)}</div>)}
+          {['invoices','payments'].map(key=><div key={key}><h4 className="text-xs font-bold uppercase tracking-wide text-[#8C8C8C]">{key}</h4>{(financeRecords as any)[key].length===0?<p className="py-2 text-sm text-[#777]">No {key} records.</p>:(financeRecords as any)[key].map((item:any)=><article key={item.invoice_id || item.payment_id} className="my-2 rounded-xl border border-[#E7E1E1] p-3"><p className="font-bold">{item.invoice_number || item.reference || item.payment_id}</p><p className="text-sm">{item.status} · KES {Number(item.amount_kes).toLocaleString('en-KE')}</p><p className="text-xs text-[#777]">{item.payment_type || item.quote_ref || ''} · {item.created_at || ''}</p></article>)}</div>)}
         </section>}
         {activeArea==='Technician network' && permissions.includes('technicians.view') && <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5 space-y-3">
           <h3 className="font-extrabold">Vetted technician network</h3><p className="text-sm text-[#777]">Contractor profiles available to authorised Operations and Admin staff.</p>
