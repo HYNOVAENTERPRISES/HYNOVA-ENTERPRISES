@@ -6,15 +6,21 @@ type Identity = { email: string | null; role: string | null; platformAdmin: bool
 interface Props { onSignOut: () => void }
 const STAFF_ROLES = new Set(['OWNER','SALES','OPERATIONS','FINANCE','DISPATCH','ADMIN','EXECUTIVE']);
 
-const areas = [
-  ['Website enquiries','Review new customer requests and manage follow-up.','SALES · OPERATIONS'],
-  ['Technician applications','Review applications, record decisions and manage onboarding.','OPERATIONS · ADMIN'],
-  ['Projects and quotations','Coordinate surveys, quotations, approvals and delivery.','OPERATIONS · FINANCE'],
-  ['Team access and audit','Review staff access and operational activity.','AUTHORIZED ADMIN']
+const areas: Array<[string,string,string,string]> = [
+  ['Website enquiries','Review customer requests and manage the follow-up pipeline.','enquiries.view','SALES · OPERATIONS · EXECUTIVE'],
+  ['Customer records','Access customer information required for authorised work.','customers.view','SALES · OPERATIONS'],
+  ['Quotations','Prepare and review quotations within your approval authority.','quotes.view','SALES · OPERATIONS · FINANCE · EXECUTIVE'],
+  ['Project delivery','Coordinate surveys, procurement and project execution.','projects.view','OPERATIONS · FINANCE · EXECUTIVE'],
+  ['Assigned jobs','View assigned work orders and coordinate technician schedules.','jobs.view_assigned','DISPATCH'],
+  ['Finance and payments','Review costs, invoices, receipts and reconciliations.','payments.view','FINANCE · OWNER'],
+  ['Technician network','Review and coordinate vetted specialist contractors.','technicians.view','OPERATIONS · ADMIN'],
+  ['Team access and audit','Manage staff invitations, roles and access activity.','team.invite','OWNER · ADMIN']
 ];
 
 export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [identity,setIdentity] = useState<Identity|null>(null);
+  const [workspaceRole,setWorkspaceRole] = useState('');
+  const [permissions,setPermissions] = useState<string[]>([]);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
   const [accountOpen,setAccountOpen] = useState(false);
@@ -37,7 +43,14 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         if (!response.ok || !data.success || !data.authenticated) throw new Error(data.error || 'Your staff session could not be verified. Sign in again.');
         const role = String(data.role || '').toUpperCase();
         if (!data.platformAdmin && !STAFF_ROLES.has(role)) throw new Error('This account does not have an authorized HYNOVA staff role.');
-        if (active) setIdentity({email:data.email || null,role:data.platformAdmin?'PLATFORM ADMIN':role,platformAdmin:Boolean(data.platformAdmin),tenantId:data.tenantId || null});
+        const permissionResponse = await fetch(getApiUrl('/api/staff/permissions'), { credentials:'include', headers:await getAuthHeaders() });
+        const permissionData = await permissionResponse.json() as {success?:boolean;role?:string;permissions?:string[]};
+        if (!permissionResponse.ok || !permissionData.success) throw new Error('Your workspace permissions could not be verified.');
+        if (active) {
+          setIdentity({email:data.email || null,role:data.platformAdmin?'PLATFORM ADMIN':role,platformAdmin:Boolean(data.platformAdmin),tenantId:data.tenantId || null});
+          setWorkspaceRole(permissionData.role || role);
+          setPermissions(Array.isArray(permissionData.permissions) ? permissionData.permissions : []);
+        }
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : 'Staff access could not be verified.');
       } finally { if (active) setLoading(false); }
@@ -99,7 +112,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           {inviteLink === 'sent' && <div className="rounded-xl border border-[#B7DCC3] bg-[#EAF5EE] p-3 text-sm font-semibold text-[#23633B]">Invitation email sent. The staff member can use the Accept invitation button in the email to activate access.</div>}
         </section>}
         <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><p className="text-xs font-bold uppercase tracking-wider text-[#777]">Verified staff session</p><p className="mt-2 font-bold text-[#2D2D2D]">{identity.email || 'Authorized staff member'}</p><p className="mt-1 text-sm text-[#5C4D50]">Access role: <strong>{identity.role}</strong></p><span className="mt-3 inline-block rounded-full bg-[#EAF5EE] px-3 py-1 text-xs font-bold text-[#23633B]">Server verified</span></section>
-        <section><h2 className="text-xl font-extrabold text-[#2D2D2D]">Operations workspace</h2><p className="mt-1 text-sm text-[#5C4D50]">Work areas will be enabled as their D1-backed workflows and role permissions pass testing.</p><div className="mt-4 grid gap-4 sm:grid-cols-2">{areas.map(([title,description,access])=><article key={title} className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex items-start justify-between gap-3"><h3 className="font-extrabold text-[#2D2D2D]">{title}</h3><span className="rounded-full bg-[#F1CFD0] px-2.5 py-1 text-[10px] font-bold text-[#67070C]">In development</span></div><p className="mt-2 text-sm leading-6 text-[#5C4D50]">{description}</p><p className="mt-4 text-[11px] font-bold uppercase tracking-wide text-[#8C8C8C]">Intended access: {access}</p></article>)}</div></section>
+        <section><h2 className="text-xl font-extrabold text-[#2D2D2D]">{workspaceRole || 'Staff'} workspace</h2><p className="mt-1 text-sm text-[#5C4D50]">Your workspace is generated from permissions verified by the server. Restricted data is not sent to roles that cannot access it.</p><div className="mt-4 grid gap-4 sm:grid-cols-2">{areas.filter(([, , permission]) => permissions.includes(permission)).map(([title,description,,access])=><article key={title} className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex items-start justify-between gap-3"><h3 className="font-extrabold text-[#2D2D2D]">{title}</h3><span className="rounded-full bg-[#EAF5EE] px-2.5 py-1 text-[10px] font-bold text-[#23633B]">Access enabled</span></div><p className="mt-2 text-sm leading-6 text-[#5C4D50]">{description}</p><p className="mt-4 text-[11px] font-bold uppercase tracking-wide text-[#8C8C8C]">Workspace: {access}</p></article>)}</div>{permissions.length===0 && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No workspace permissions were returned. Contact an administrator.</p>}</section>
         <p className="text-xs text-[#777]">No customer or technician records are loaded by this portal shell. Each work area will enforce server-side permissions before reading or changing operational data.</p>
       </> : null}
     </div>
