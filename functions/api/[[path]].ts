@@ -1793,7 +1793,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const lastName=typeof body.lastName==='string'?body.lastName.trim().slice(0,100):'';
       const email=typeof body.email==='string'?body.email.trim().toLowerCase().slice(0,200):'';
       const phone=typeof body.phone==='string'?body.phone.trim().slice(0,40):'';
-      if (!firstName || !email || !/^\\S+@\\S+\\.\\S+$/.test(email)) return json({success:false,error:'A contact name and valid primary email address are required.'},400);
+      if (!firstName || !email || !/^\S+@\S+\.\S+$/.test(email)) return json({success:false,error:'A contact name and valid primary email address are required.'},400);
       const duplicate=await env.DB.prepare("SELECT contact_id, first_name, last_name, email, phone FROM crm_contacts WHERE organization_id=? AND lower(trim(email))=? LIMIT 1").bind(tenantId,email).first();
       if (duplicate) return json({success:false,error:'A contact with this primary email already exists. Open the existing contact profile instead.',duplicate},409);
       const legacyDuplicate=await env.DB.prepare("SELECT record_id, json_extract(data_json,'$.purchaserName') AS name, json_extract(data_json,'$.purchaserEmail') AS email, json_extract(data_json,'$.purchaserPhone') AS phone FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) AND lower(trim(COALESCE(json_extract(data_json,'$.purchaserEmail'),'')))=? LIMIT 1").bind(tenantId,tenantId,email).first();
