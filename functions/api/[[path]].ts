@@ -1723,27 +1723,26 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
        if(status==='Active Quote'&&(!workflow||!['QUOTE_DRAFT','QUOTE_APPROVED'].includes(workflow.status)))return json({success:false,error:'This quotation must be linked to a draft project workflow before it can be issued.'},409);
       const alreadyAccepted=auth.role==='CUSTOMER'&&quote.status==='Accepted'&&status==='Accepted';
       if(auth.role==='CUSTOMER'&&quote.status!=='Active Quote'&&!alreadyAccepted)return json({success:false,error:'This quotation is no longer awaiting your response.'},409);
-      if(!alreadyAccepted){
-        const updated = await env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND status=? AND (tenant_id=? OR organization_id=?)")
-          .bind(status,quoteRef,quote.status,tenantId,tenantId).run();
-        if (!updated.meta.changes) return json({success:false,error:'Quotation changed while this action was being processed. Refresh and try again.'},409);
-        const raw = await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
-          .bind(quoteRef,tenantId,tenantId).first<{data_json:string}>();
-        if (raw) {
-          try { const record=JSON.parse(raw.data_json) as Record<string,unknown>;record.status=status;
-            await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
-              .bind(JSON.stringify(record),new Date().toISOString(),quoteRef,tenantId,tenantId).run();
-          } catch { /* The normalized quotes row remains authoritative if a legacy projection is malformed. */ }
-        }
-      }
-       if(status==='Active Quote'&&workflow){
+       if(!alreadyAccepted){
          const approvalAt=new Date().toISOString();
-         await env.DB.batch([
-           env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',management_approved_by=COALESCE(management_approved_by,?),management_approved_at=COALESCE(management_approved_at,?),updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_DRAFT','QUOTE_APPROVED')")
-             .bind(auth.user.user_id,approvalAt,approvalAt,workflow.workflow_id,quote.organization_id||quote.tenant_id),
-           env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,?,'MANAGEMENT_APPROVED',?,?,? WHERE NOT EXISTS (SELECT 1 FROM project_workflow_events WHERE workflow_id=? AND event_type='MANAGEMENT_APPROVED')")
-             .bind(createRecordId('HYN-WFE'),workflow.workflow_id,auth.user.user_id,JSON.stringify({quoteRef,source:'quote_status'}),approvalAt,workflow.workflow_id)
-         ]);
+         const statusWrites=[env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND status=? AND (tenant_id=? OR organization_id=?)")
+           .bind(status,quoteRef,quote.status,tenantId,tenantId)];
+         if(status==='Active Quote'&&workflow){
+           statusWrites.push(
+             env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',management_approved_by=COALESCE(management_approved_by,?),management_approved_at=COALESCE(management_approved_at,?),updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_DRAFT','QUOTE_APPROVED')")
+               .bind(auth.user.user_id,approvalAt,approvalAt,workflow.workflow_id,quote.organization_id||quote.tenant_id),
+             env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,?,'MANAGEMENT_APPROVED',?,?,? WHERE NOT EXISTS (SELECT 1 FROM project_workflow_events WHERE workflow_id=? AND event_type='MANAGEMENT_APPROVED')")
+               .bind(createRecordId('HYN-WFE'),workflow.workflow_id,auth.user.user_id,JSON.stringify({quoteRef,source:'quote_status'}),approvalAt,workflow.workflow_id)
+           );
+         }
+         const updated=await env.DB.batch(statusWrites);
+         if(!updated[0]?.meta.changes)return json({success:false,error:'Quotation changed while this action was being processed. Refresh and try again.'},409);
+         const raw=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+           .bind(quoteRef,tenantId,tenantId).first<{data_json:string}>();
+         if(raw){try{const record=JSON.parse(raw.data_json) as Record<string,unknown>;record.status=status;
+           await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+             .bind(JSON.stringify(record),approvalAt,quoteRef,tenantId,tenantId).run();
+         }catch{/* The normalized quote row remains authoritative if a legacy projection is malformed. */}}
        }
       if (status !== 'Accepted') return json({success:true,quoteRef,status});
       const now = new Date().toISOString();
