@@ -205,3 +205,43 @@
 .staff-workspace-root.hynova-theme-dark .crm-content-shell { background:#171719!important; }
 .staff-workspace-root.hynova-theme-dark [role="dialog"],
 .staff-workspace-root.hynova-theme-dark .shadow-xl { box-shadow:0 20px 60px rgba(0,0,0,.55)!important; }
+
+
+/* Mobile and tablet appearance parity + predictable horizontal workflow scrolling */
+.staff-workspace-root.hynova-theme-dark {
+  min-height:100dvh;
+  background:#171719!important;
+  color:#F4F1F2!important;
+}
+.staff-workspace-root.hynova-theme-dark .crm-content-shell,
+.staff-workspace-root.hynova-theme-dark .crm-topbar,
+.staff-workspace-root.hynova-theme-dark .staff-sidebar {
+  background:#1D1B1F!important;
+  color:#F4F1F2!important;
+  border-color:#39343B!important;
+}
+.staff-workspace-root.hynova-theme-dark main,
+.staff-workspace-root.hynova-theme-dark [role="main"] {
+  background:#171719!important;
+}
+.staff-workspace-root.hynova-theme-dark [class*="bg-white"],
+.staff-workspace-root.hynova-theme-dark [class*="bg-[#FB"],
+.staff-workspace-root.hynova-theme-dark [class*="bg-[#F"] {
+  background-color:#242126!important;
+  color:#F4F1F2!important;
+  border-color:#403A43!important;
+}
+.staff-workspace-root.hynova-theme-dark .fixed {
+  color:#F4F1F2;
+}
+.staff-workspace-root .crm-content-shell,
+.staff-workspace-root main { min-width:0; max-width:100%; }
+.staff-workspace-root .overflow-x-auto { max-width:100%; overscroll-behavior-x:contain; scrollbar-width:thin; }
+@media (max-width:767px) {
+  .staff-workspace-root .crm-topbar { padding-left:10px!important; padding-right:10px!important; gap:6px!important; }
+  .staff-workspace-root .crm-content-shell { padding:10px!important; overflow-x:hidden; }
+  .staff-workspace-root section { min-width:0; }
+  .staff-workspace-root table { min-width:600px; }
+  .staff-workspace-root [aria-label="Pipeline types"] { max-width:100%; overflow-x:auto; flex-wrap:nowrap; }
+  .staff-workspace-root .w-\\[300px\\] { width:280px; min-width:280px; }
+}
