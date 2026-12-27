@@ -1,5 +1,6 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
 import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
+import { dispatchWorkflowStageEvent } from '../shared/workflowSync';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -31,6 +32,7 @@ interface Env {
   PAYSTACK_WEBHOOK_SECRET?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
+  NOTION_API_TOKEN?: string;
 }
 
 interface UserRow {
@@ -983,7 +985,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!allowedStatuses.includes(status)) return json({ success: false, error: 'Choose a valid enquiry status.' }, 400);
     const current = await env.DB.prepare(`SELECT follow_up_status FROM lead_enquiries
       WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`).bind(leadRef, auth.tenantId, auth.tenantId)
-      .first<{follow_up_status:string}>();
+      .first<{follow_up_status:string;customer_name:string}>();
     if (!current) return json({ success: false, error: 'Enquiry not found.' }, 404);
     if (current.follow_up_status === 'Converted' && status !== 'Converted') {
       return json({ success: false, error: 'A converted enquiry cannot be moved backwards. Update the customer or project record instead.' }, 409);
@@ -1814,6 +1816,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if(pipelineMoveMatch&&method==='PATCH'){
       const entityType=pipelineMoveMatch[1],entityId=decodeURIComponent(pipelineMoveMatch[2]);
       const stage=typeof body.stage==='string'?body.stage.trim():'';
+      let previousStage='Unassigned';
+      let eventTitle=entityId;
       if(entityType==='lead'){
         if(!hasHynovaPermission(role,'enquiries.manage'))return json({success:false,error:'Your role cannot move enquiry stages.'},403);
         const allowed=['New','Assigned','Contacted','Survey booked','Survey completed','Qualification','Quote preparation','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
@@ -1821,8 +1825,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         const salesStages=['Qualification','Quote preparation','Site survey','Costing','Quote approval','Quote issued','Follow-up'];
         if(salesStages.includes(stage)&&!hasHynovaPermission(role,'quotes.prepare'))return json({success:false,error:'Your role cannot manage qualified sales stages.'},403);
         if(stage==='Quote issued'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval is required before a quotation can be issued.'},403);
-        const row=await env.DB.prepare("SELECT follow_up_status FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{follow_up_status:string}>();
+        const row=await env.DB.prepare("SELECT follow_up_status,customer_name FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{follow_up_status:string;customer_name:string}>();
         if(!row)return json({success:false,error:'Enquiry not found.'},404);
+        previousStage=String(row.follow_up_status||'New'); eventTitle=String(row.customer_name||entityId);
         const sourceStatus=({'New':'New','Assigned':'Contacted','Contacted':'Contacted','Survey booked':'Survey Booked','Survey completed':'Survey Completed','Qualification':'Contacted','Quote preparation':'Quote Prepared','Site survey':'Survey Requested','Costing':'Quote Prepared','Quote approval':'Quote Prepared','Quote issued':'Quote Prepared','Follow-up':'Quote Prepared','Won':'Converted','Lost':'Closed'} as Record<string,string>)[stage];
         await env.DB.batch([
           env.DB.prepare("UPDATE lead_enquiries SET follow_up_status=?,updated_at=? WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(sourceStatus,now,entityId,tenantId,tenantId),
@@ -1833,8 +1838,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         if(!hasHynovaPermission(role,'technicians.manage')||tenantId!=='hynova-platform')return json({success:false,error:'Technician onboarding decisions require authorised platform operations staff.'},403);
         const allowed=['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid technician application stage.'},400);
-        const row=await env.DB.prepare("SELECT status FROM technician_applications WHERE application_ref=?").bind(entityId).first<{status:string}>();
+        const row=await env.DB.prepare("SELECT status,full_name FROM technician_applications WHERE application_ref=?").bind(entityId).first<{status:string;full_name:string}>();
         if(!row)return json({success:false,error:'Technician application not found.'},404);
+        previousStage=String(row.status||'Received'); eventTitle=String(row.full_name||entityId);
         await env.DB.batch([env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId),env.DB.prepare("INSERT INTO technician_application_audit (audit_id,application_ref,actor_type,actor_ref,action,change_summary_json,created_at) VALUES (?,?, 'ADMIN',?,'STATUS_CHANGED',?,?)").bind(id('HYN-TAU'),entityId,auth.user.user_id,JSON.stringify({from:row.status,to:stage}),now),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'technician_application',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
       }else if(entityType==='sales_lead'){
         if(!hasHynovaPermission(role,'quotes.prepare'))return json({success:false,error:'Your role cannot manage qualified sales opportunities.'},403);
@@ -1844,24 +1850,40 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         const lead=await env.DB.prepare("SELECT lead_ref FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first();
         if(!lead)return json({success:false,error:'Sales enquiry not found.'},404);
         const previous=await env.DB.prepare("SELECT to_stage FROM crm_stage_history WHERE organization_id=? AND entity_type='sales_lead' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(tenantId,entityId).first<{to_stage:string}>();
-        await env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'sales_lead',?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,previous?.to_stage||'Qualification',stage,auth.user.user_id,now).run();
+        previousStage=String(previous?.to_stage||'Qualification'); eventTitle=entityId;
+        await env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'sales_lead',?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,previousStage,stage,auth.user.user_id,now).run();
       }else if(entityType==='quote'){
         if(!hasHynovaPermission(role,'quotes.prepare'))return json({success:false,error:'Your role cannot move sales quotation stages.'},403);
         if(stage==='Quote issued'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval is required before a quotation can be issued.'},403);
         const allowed=['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid sales stage.'},400);
-        const row=await env.DB.prepare("SELECT status FROM quotes WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string}>();
+        const row=await env.DB.prepare("SELECT status,quote_ref FROM quotes WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string;quote_ref:string}>();
         if(!row)return json({success:false,error:'Quotation not found.'},404);
+        previousStage=String(row.status||'Qualification'); eventTitle='Quotation '+String(row.quote_ref||entityId);
         await env.DB.batch([env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'quote',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
       }else{
         if(!canManageProjects&&!hasHynovaPermission(role,'jobs.manage_dispatch'))return json({success:false,error:'Your role cannot move delivery jobs.'},403);
         const allowed=['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid delivery stage.'},400);
-        const row=await env.DB.prepare("SELECT status FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string}>();
+        const row=await env.DB.prepare("SELECT status,site_location FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string;site_location:string}>();
         if(!row)return json({success:false,error:'Delivery job not found.'},404);
+        previousStage=String(row.status||'Awaiting deposit'); eventTitle=String(row.site_location||entityId);
         await env.DB.batch([env.DB.prepare("UPDATE jobs SET status=? WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,'job',entityId,row.status,stage,auth.user.user_id,now)]);
       }
-      return json({success:true,entityType,entityId,stage,updatedAt:now});
+      const eventId=id('HYN-EVT');
+      const portalUrl=new URL('/',request.url).toString();
+      await env.DB.prepare(`
+        INSERT INTO workflow_event_outbox
+          (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
+      `).bind(eventId,tenantId,tenantId,entityType==='sales_lead'?'lead':entityType,entityId,previousStage,stage,auth.user.user_id,JSON.stringify({title:eventTitle,portalUrl}),now).run();
+      await dispatchWorkflowStageEvent(env,{
+        eventId,tenantId,organizationId:tenantId,
+        entityType:(entityType==='sales_lead'?'lead':entityType) as 'lead'|'technician_application'|'quote'|'job',
+        entityId,previousStage,newStage:stage,actorUserId:auth.user.user_id,
+        portalUrl,title:eventTitle,createdAt:now
+      });
+      return json({success:true,entityType,entityId,stage,updatedAt:now,eventId});
     }
 
     const genericRecordStageMatch=path.match(/^\/api\/staff\/crm\/records\/(jobs|siteSurveys|maintenance|warranties|signoffs)\/([^/]+)\/stage$/);
