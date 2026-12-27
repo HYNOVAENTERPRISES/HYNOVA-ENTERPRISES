@@ -27,3 +27,41 @@
 @media (max-width:1023px) {
   .staff-workspace-root { padding-bottom: env(safe-area-inset-bottom); }
 }
+
+/* Compact GHL-inspired HYNOVA CRM workspace */
+@media (min-width:1024px) {
+  .staff-workspace-root { background:#f5f6f8!important; font-size:13px; }
+  .staff-sidebar { width:232px!important; background:#242326!important; border-color:#343236!important; color:#f7f7f7; box-shadow:none!important; }
+  .staff-sidebar [class*="border-[#F0ECEC]"],.staff-sidebar [class*="border-[#E9E5E5]"] { border-color:#39373b!important; }
+  .staff-sidebar [class*="text-[#A19A9A]"],.staff-sidebar [class*="text-[#9A9292]"] { color:#a9a6aa!important; }
+  .staff-sidebar [class*="text-[#625B5B]"],.staff-sidebar [class*="text-[#776D6D]"] { color:#d4d1d5!important; }
+  .staff-sidebar button { border-radius:7px!important; font-size:12px!important; min-height:34px!important; }
+  .staff-sidebar button:hover { background:#343136!important; }
+  .staff-sidebar button[class*="bg-[#F9EDEE]"] { background:#421f23!important; color:#ff777e!important; box-shadow:inset 3px 0 #BB0D15; }
+  .staff-sidebar .rounded-full { background:#BB0D15!important; }
+  .crm-topbar { height:58px!important; padding-left:20px!important; padding-right:20px!important; background:#fff!important; }
+  .crm-content-shell { padding:18px 22px!important; }
+  .staff-workspace-root section,.staff-workspace-root article { border-radius:9px!important; }
+  .staff-workspace-root [class*="rounded-2xl"] { border-radius:9px!important; }
+  .staff-workspace-root [class*="rounded-xl"] { border-radius:7px!important; }
+  .staff-workspace-root [class*="p-6"] { padding:14px!important; }
+  .staff-workspace-root [class*="p-5"] { padding:12px!important; }
+  .staff-workspace-root [class*="p-4"] { padding:10px!important; }
+  .staff-workspace-root [class*="gap-6"] { gap:14px!important; }
+  .staff-workspace-root [class*="gap-5"] { gap:12px!important; }
+  .staff-workspace-root [class*="gap-4"] { gap:10px!important; }
+  .staff-workspace-root button { min-height:32px; }
+  .staff-workspace-root input,.staff-workspace-root select,.staff-workspace-root textarea,
+  .staff-entry-shell input,.staff-entry-shell select,.staff-entry-shell textarea {
+    min-height:34px!important; font-size:13px!important; line-height:1.35!important; padding-top:6px!important; padding-bottom:6px!important;
+  }
+  .staff-workspace-root h1 { font-size:22px!important; line-height:1.25!important; }
+  .staff-workspace-root h2 { font-size:17px!important; line-height:1.3!important; }
+  .staff-workspace-root h3 { font-size:14px!important; line-height:1.35!important; }
+  .staff-workspace-root table { font-size:12px!important; }
+  .staff-workspace-root th,.staff-workspace-root td { padding:8px 10px!important; }
+  .staff-workspace-root [class*="shadow-xl"],.staff-workspace-root [class*="shadow-lg"] { box-shadow:0 4px 18px rgba(25,25,35,.07)!important; }
+}
+@media (max-width:1023px) {
+  .crm-content-shell { padding:12px!important; }
+}
