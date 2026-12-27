@@ -792,8 +792,5 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         </div>}
         {!activeArea && <div className="grid gap-3 sm:grid-cols-3">{['enquiries','customers','quotes'].map(key=><div key={key} className="rounded-xl border bg-white p-4"><p className="text-xs uppercase text-[#777]">{key}</p><p className="mt-1 text-2xl font-black">{liveSummary?.[key]?.total ?? '—'}</p><p className="text-xs text-[#777]">Live database records</p></div>)}</div>}
       </> : null}
-      </div>
-      </div>
-    </div>
   </main>;
 };
