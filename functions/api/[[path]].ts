@@ -1876,10 +1876,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         INSERT INTO workflow_event_outbox
           (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?)
-      `).bind(eventId,tenantId,tenantId,entityType,entityId,previousStage,stage,auth.user.user_id,JSON.stringify({title:eventTitle,portalUrl}),now).run();
+      `).bind(eventId,tenantId,tenantId,entityType==='sales_lead'?'lead':entityType,entityId,previousStage,stage,auth.user.user_id,JSON.stringify({title:eventTitle,portalUrl}),now).run();
       await dispatchWorkflowStageEvent(env,{
         eventId,tenantId,organizationId:tenantId,
-        entityType:entityType as 'lead'|'technician_application'|'quote'|'job',
+        entityType:(entityType==='sales_lead'?'lead':entityType) as 'lead'|'technician_application'|'quote'|'job',
         entityId,previousStage,newStage:stage,actorUserId:auth.user.user_id,
         portalUrl,title:eventTitle,createdAt:now
       });
