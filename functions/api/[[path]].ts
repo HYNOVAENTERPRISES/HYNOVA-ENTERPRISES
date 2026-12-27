@@ -2119,6 +2119,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
            ]);
          }
          await env.DB.batch([env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(quoteStatus,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'quote',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
+          const rawQuote=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{data_json:string}>();
+          if(rawQuote){try{const record=JSON.parse(rawQuote.data_json) as Record<string,unknown>;record.status=quoteStatus;await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(record),now,entityId,tenantId,tenantId).run();}catch{/* Normalized quote status remains authoritative. */}}
       }else{
         if(!canManageProjects&&!hasHynovaPermission(role,'jobs.manage_dispatch'))return json({success:false,error:'Your role cannot move delivery jobs.'},403);
         const allowed=['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold'];
@@ -2138,8 +2140,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
          if(stage==='Completed')return json({success:false,error:'Use the project completion action after recording a signed handover.'},409);
          previousStage=String(row.status||'Awaiting deposit'); eventTitle=String(row.site_location||entityId); externalRecipientEmail=String(row.customer_email||'').trim()||null; externalRecipientName=String(row.customer_first_name||'').trim()||null; externalAudience='customer';
          await env.DB.batch([env.DB.prepare("UPDATE jobs SET status=? WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,'job',entityId,row.status,stage,auth.user.user_id,now)]);
-          const rawQuote=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{data_json:string}>();
-          if(rawQuote){try{const record=JSON.parse(rawQuote.data_json) as Record<string,unknown>;record.status=quoteStatus;await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(record),now,entityId,tenantId,tenantId).run();}catch{/* Normalized quote status remains authoritative. */}}
       }
       const eventId=id('HYN-EVT');
       const portalUrl=new URL('/',request.url).toString();
