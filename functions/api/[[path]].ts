@@ -1889,6 +1889,23 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       await env.DB.prepare("INSERT OR IGNORE INTO crm_contact_tags (contact_id,tag_id,organization_id,created_by,created_at) VALUES (?,?,?,?,?)").bind(contactId,tagId,tenantId,auth.user.user_id,now).run();
       return json({success:true,contactId,tagId},201);
     }
+    if(path==='/api/staff/crm/reports' && method==='GET') {
+      if(!hasHynovaPermission(role,'dashboard.company') && !['OWNER','ADMIN','FINANCE','EXECUTIVE'].includes(role))return json({success:false,error:'Management reporting is restricted.'},403);
+      const [contacts,tasks,conversations,enquiries,quotes,jobs]=await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN lifecycle_stage='Lead' THEN 1 ELSE 0 END) AS leads, SUM(CASE WHEN lifecycle_stage='Customer' THEN 1 ELSE 0 END) AS customers FROM crm_contacts WHERE organization_id=?").bind(tenantId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN status='Completed' THEN 1 ELSE 0 END) AS completed, SUM(CASE WHEN due_at IS NOT NULL AND due_at<? AND status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END) AS overdue FROM crm_tasks WHERE organization_id=?").bind(now,tenantId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open FROM crm_conversations WHERE organization_id=?").bind(tenantId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN follow_up_status='New' THEN 1 ELSE 0 END) AS new_count, SUM(CASE WHEN follow_up_status='Converted' THEN 1 ELSE 0 END) AS converted FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform')").bind(tenantId,tenantId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Accepted' THEN 1 ELSE 0 END) AS accepted FROM quotes WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first(),
+        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status NOT IN ('Completed','Cancelled','Closed') THEN 1 ELSE 0 END) AS active FROM jobs WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first()
+      ]);
+      const report:Record<string,unknown>={contacts,tasks,conversations,enquiries,quotes,jobs};
+      if(hasHynovaPermission(role,'invoices.view')&&hasHynovaPermission(role,'payments.view')){
+        const finance=await env.DB.prepare("SELECT COUNT(*) AS invoices, SUM(CASE WHEN status='paid' THEN amount_kes ELSE 0 END) AS paid_kes, SUM(CASE WHEN status='issued' THEN amount_kes ELSE 0 END) AS outstanding_kes FROM invoices WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first();
+        report.finance=finance;
+      }
+      return json({success:true,report,generatedAt:now});
+    }
     if(path==='/api/staff/crm/automations' && method==='GET') {
       if(!['OWNER','ADMIN'].includes(role))return json({success:false,error:'Automation administration is restricted to Owner and Admin.'},403);
       const rows=await env.DB.prepare("SELECT * FROM crm_automation_rules WHERE organization_id=? ORDER BY created_at DESC").bind(tenantId).all();
