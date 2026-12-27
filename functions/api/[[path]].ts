@@ -1701,11 +1701,20 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
 
     if (path === '/api/staff/crm/contacts' && method === 'GET') {
       if (!canViewCustomers) return json({success:false,error:'Customer access is restricted.'},403);
-      const records = await env.DB.prepare("SELECT record_id, data_json, created_at, updated_at FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) ORDER BY updated_at DESC LIMIT 500").bind(tenantId,tenantId).all<{record_id:string;data_json:string;created_at:string;updated_at:string}>();
+      const [records,crmRows] = await Promise.all([
+        env.DB.prepare("SELECT record_id, data_json, created_at, updated_at FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) ORDER BY updated_at DESC LIMIT 500").bind(tenantId,tenantId).all<{record_id:string;data_json:string;created_at:string;updated_at:string}>(),
+        env.DB.prepare("SELECT contact_id,customer_record_id,first_name,last_name,email,phone,lifecycle_stage,source,custom_fields_json,created_at,updated_at FROM crm_contacts WHERE organization_id=? ORDER BY updated_at DESC LIMIT 500").bind(tenantId).all<Record<string,unknown>>()
+      ]);
       const contacts = records.results.map((row) => {
         let data:Record<string,unknown> = {}; try { data = JSON.parse(row.data_json) as Record<string,unknown>; } catch {}
         return {contactId:row.record_id,customerRecordId:row.record_id,firstName:String(data.purchaserName||data.customerName||data.name||'Customer'),lastName:'',email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserEmail||data.email||''),phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserPhone||data.phone||''),lifecycleStage:String(data.lifecycleStatus||'Customer'),source:String(data.source||'HYNOVA'),location:String(data.installationLocation||''),createdAt:row.created_at,updatedAt:row.updated_at};
       });
+      const legacyKeys=new Set(contacts.flatMap(c=>[String(c.email||'').toLowerCase(),String(c.phone||'')]).filter(Boolean));
+      for(const row of crmRows.results){
+        const email=String(row.email||''),phone=String(row.phone||'');
+        if((email&&legacyKeys.has(email.toLowerCase()))||(phone&&legacyKeys.has(phone)))continue;
+        contacts.push({contactId:String(row.contact_id),customerRecordId:String(row.customer_record_id||''),firstName:String(row.first_name||''),lastName:String(row.last_name||''),email:role==='EXECUTIVE'||role==='FOUNDER'?'':email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':phone,lifecycleStage:String(row.lifecycle_stage||'Lead'),source:String(row.source||''),createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')});
+      }
       return json({success:true,contacts,count:contacts.length});
     }
     if (path === '/api/staff/crm/contacts' && method === 'POST') {
