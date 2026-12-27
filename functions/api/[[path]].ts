@@ -1846,6 +1846,38 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       catch { return json({success:false,error:'A tag with this name already exists.'},409); }
       return json({success:true,tagId},201);
     }
+    if(path==='/api/staff/crm/members' && method==='GET') {
+      const rows=await env.DB.prepare("SELECT u.user_id,u.display_name,u.email,tm.role FROM tenant_memberships tm JOIN users u ON u.user_id=tm.user_id WHERE tm.tenant_id=? AND tm.status='active' ORDER BY u.display_name").bind(tenantId).all();
+      return json({success:true,members:rows.results});
+    }
+    if(path==='/api/staff/crm/custom-fields' && method==='GET') {
+      if(!canViewCustomers)return json({success:false,error:'Custom fields are restricted.'},403);
+      const rows=await env.DB.prepare("SELECT field_id,entity_type,field_key,label,field_type,options_json,required FROM crm_custom_fields WHERE organization_id=? ORDER BY entity_type,label").bind(tenantId).all();
+      return json({success:true,fields:rows.results});
+    }
+    if(path==='/api/staff/crm/custom-fields' && method==='POST') {
+      if(!canManageCustomers)return json({success:false,error:'Only authorised customer managers can create custom fields.'},403);
+      const entityType=['contact','company','task'].includes(String(body.entityType))?String(body.entityType):'contact';
+      const label=typeof body.label==='string'?body.label.trim().slice(0,80):'';
+      const fieldType=['text','number','date','select','checkbox','url'].includes(String(body.fieldType))?String(body.fieldType):'text';
+      const fieldKey=label.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,60);
+      if(!label||!fieldKey)return json({success:false,error:'A valid field label is required.'},400);
+      const fieldId=id('HYN-FLD');
+      try{await env.DB.prepare("INSERT INTO crm_custom_fields (field_id,tenant_id,organization_id,entity_type,field_key,label,field_type,options_json,required,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(fieldId,tenantId,tenantId,entityType,fieldKey,label,fieldType,JSON.stringify(Array.isArray(body.options)?body.options.slice(0,30):[]),body.required===true?1:0,auth.user.user_id,now).run();}catch{return json({success:false,error:'A custom field with this label already exists for that record type.'},409);}
+      return json({success:true,fieldId,fieldKey},201);
+    }
+    const contactTagsMatch=path.match(/^\/api\/staff\/crm\/contacts\/([^/]+)\/tags$/);
+    if(contactTagsMatch && method==='POST') {
+      if(!canManageCustomers)return json({success:false,error:'Your role cannot tag contacts.'},403);
+      const contactId=decodeURIComponent(contactTagsMatch[1]),tagId=typeof body.tagId==='string'?body.tagId:'';
+      const [contact,tag]=await Promise.all([
+        env.DB.prepare("SELECT contact_id FROM crm_contacts WHERE contact_id=? AND organization_id=?").bind(contactId,tenantId).first(),
+        env.DB.prepare("SELECT tag_id FROM crm_tags WHERE tag_id=? AND organization_id=?").bind(tagId,tenantId).first()
+      ]);
+      if(!contact||!tag)return json({success:false,error:'Contact or tag not found in this workspace.'},404);
+      await env.DB.prepare("INSERT OR IGNORE INTO crm_contact_tags (contact_id,tag_id,organization_id,created_by,created_at) VALUES (?,?,?,?,?)").bind(contactId,tagId,tenantId,auth.user.user_id,now).run();
+      return json({success:true,contactId,tagId},201);
+    }
     if(path==='/api/staff/crm/automations' && method==='GET') {
       if(!['OWNER','ADMIN'].includes(role))return json({success:false,error:'Automation administration is restricted to Owner and Admin.'},403);
       const rows=await env.DB.prepare("SELECT * FROM crm_automation_rules WHERE organization_id=? ORDER BY created_at DESC").bind(tenantId).all();
