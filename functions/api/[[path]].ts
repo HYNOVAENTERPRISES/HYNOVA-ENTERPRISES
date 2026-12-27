@@ -1,6 +1,7 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
 import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
 import { dispatchWorkflowStageEvent } from '../shared/workflowSync';
+import { enqueueNotionTaskSync, processNotionTaskSyncQueue, importNotionTaskUpdates, linkPortalUserToNotion } from '../shared/notionTaskSync';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -1772,6 +1773,41 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const canManageCustomers = hasHynovaPermission(role,'customers.manage');
     const canManageProjects = hasHynovaPermission(role,'projects.manage');
 
+    if (path === '/api/staff/crm/notion-sync/health' && method === 'GET') {
+      if (!['OWNER','ADMIN','EXECUTIVE','OPERATIONS'].includes(role||'')) return json({success:false,error:'Delivery sync health is restricted.'},403);
+      const [queue,links]=await Promise.all([
+        env.DB.prepare("SELECT status,COUNT(*) AS count FROM notion_task_sync_outbox WHERE organization_id=? GROUP BY status").bind(tenantId).all<{status:string;count:number}>(),
+        env.DB.prepare("SELECT last_sync_status AS status,COUNT(*) AS count FROM notion_task_links WHERE organization_id=? GROUP BY last_sync_status").bind(tenantId).all<{status:string;count:number}>()
+      ]);
+      const failed=await env.DB.prepare("SELECT sync_event_id,portal_task_id,operation,attempts,last_error,next_attempt_at,created_at FROM notion_task_sync_outbox WHERE organization_id=? AND status='failed' ORDER BY created_at DESC LIMIT 30").bind(tenantId).all();
+      const pending=await env.DB.prepare("SELECT COUNT(*) AS count FROM notion_task_sync_outbox WHERE organization_id=? AND status IN ('pending','processing')").bind(tenantId).first<{count:number}>();
+      return json({success:true,configured:Boolean(env.NOTION_API_TOKEN),queue:queue.results,links:links.results,failed:failed.results,pending:Number(pending?.count||0)});
+    }
+    if (path === '/api/staff/crm/notion-sync/user-mappings' && method === 'POST') {
+      if (!['OWNER','ADMIN'].includes(role||'')) return json({success:false,error:'Only workspace owners and administrators can manage staff identity mappings.'},403);
+      if (!env.NOTION_API_TOKEN) return json({success:false,error:'NOTION_API_TOKEN is not configured for this Cloudflare environment.'},503);
+      const userId=typeof body.userId==='string'?body.userId.trim():'';
+      const notionUserId=typeof body.notionUserId==='string'?body.notionUserId.trim():'';
+      if (!userId || !notionUserId) return json({success:false,error:'Portal user ID and Notion user ID are required.'},400);
+      try {
+        const mapping=await linkPortalUserToNotion(env,tenantId,userId,notionUserId);
+        return json({success:true,mapping});
+      } catch(error) {
+        return json({success:false,error:error instanceof Error?error.message:'Could not link Notion user.'},400);
+      }
+    }
+    if (path === '/api/staff/crm/notion-sync/process' && method === 'POST') {
+      if (!['OWNER','ADMIN','EXECUTIVE','OPERATIONS'].includes(role||'')) return json({success:false,error:'Only authorised operations administrators can process task synchronisation.'},403);
+      if (!env.NOTION_API_TOKEN) return json({success:false,error:'NOTION_API_TOKEN is not configured for this Cloudflare environment.'},503);
+      const result=await processNotionTaskSyncQueue(env,Math.max(1,Math.min(25,Number(body.limit)||15)));
+      return json({success:true,...result});
+    }
+    if (path === '/api/staff/crm/notion-sync/import' && method === 'POST') {
+      if (!['OWNER','ADMIN','EXECUTIVE','OPERATIONS'].includes(role||'')) return json({success:false,error:'Only authorised operations administrators can import Notion task updates.'},403);
+      if (!env.NOTION_API_TOKEN) return json({success:false,error:'NOTION_API_TOKEN is not configured for this Cloudflare environment.'},503);
+      const result=await importNotionTaskUpdates(env,Math.max(1,Math.min(50,Number(body.limit)||30)));
+      return json({success:true,...result});
+    }
     if (path === '/api/staff/crm/workflow-events/retry' && method === 'POST') {
       if (!['OWNER','ADMIN','EXECUTIVE'].includes(role||'')) return json({success:false,error:'Only authorised administrators can retry workflow deliveries.'},403);
       const failed=await env.DB.prepare("SELECT event_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at FROM workflow_event_outbox WHERE organization_id=? AND (email_status='failed' OR notion_status='failed') ORDER BY created_at ASC LIMIT 25").bind(tenantId).all<Record<string,unknown>>();
@@ -2030,14 +2066,18 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const description=typeof body.description==='string'?body.description.trim().slice(0,5000):'';
       const priority=['Low','Normal','High','Urgent'].includes(String(body.priority))?String(body.priority):'Normal';
       const dueAt=typeof body.dueAt==='string'&&Number.isFinite(Date.parse(body.dueAt))?new Date(body.dueAt).toISOString():null;
+      const startAt=typeof body.startAt==='string'&&Number.isFinite(Date.parse(body.startAt))?new Date(body.startAt).toISOString():null;
+      const blockers=typeof body.blockers==='string'?body.blockers.trim().slice(0,2000):'';
+      const completionEvidenceUrl=typeof body.completionEvidenceUrl==='string'&&/^https:\/\//i.test(body.completionEvidenceUrl)?body.completionEvidenceUrl:null;
       const assignee=typeof body.assignedToUserId==='string'?body.assignedToUserId:'';
       if (!title) return json({success:false,error:'Task title is required.'},400);
       const relatedCustomerId=typeof body.relatedCustomerId==='string'?body.relatedCustomerId:'';
       if(relatedCustomerId){const customer=await env.DB.prepare("SELECT record_id FROM tenant_records WHERE record_id=? AND collection='customers' AND (tenant_id=? OR organization_id=?)").bind(relatedCustomerId,tenantId,tenantId).first();if(!customer)return json({success:false,error:'Linked customer does not exist in this workspace.'},400);}
       if (assignee) { const member=await env.DB.prepare("SELECT user_id FROM tenant_memberships WHERE user_id=? AND tenant_id=? AND status='active'").bind(assignee,tenantId).first(); if(!member) return json({success:false,error:'Assignee is not an active member of this workspace.'},400); }
       const taskId=id('HYN-TSK');
-      await env.DB.prepare("INSERT INTO crm_tasks (task_id,tenant_id,organization_id,title,description,status,priority,due_at,related_contact_id,related_customer_id,related_lead_ref,assigned_to_user_id,created_by,created_at,updated_at) VALUES (?,?, ?,?,?,'Open',?,?,?,?,?,?,?, ?,?)").bind(taskId,tenantId,tenantId,title,description||null,priority,dueAt,typeof body.relatedContactId==='string'?body.relatedContactId:null,relatedCustomerId||null,typeof body.relatedLeadRef==='string'?body.relatedLeadRef:null,assignee||null,auth.user.user_id,now,now).run();
+      await env.DB.prepare("INSERT INTO crm_tasks (task_id,tenant_id,organization_id,title,description,status,priority,due_at,start_at,notion_blockers,completion_evidence_url,related_contact_id,related_customer_id,related_lead_ref,assigned_to_user_id,created_by,created_at,updated_at) VALUES (?,?, ?,?,?,'Open',?,?,?,?,?,?,?,?,?,?,?,?)").bind(taskId,tenantId,tenantId,title,description||null,priority,dueAt,startAt,blockers||null,completionEvidenceUrl,typeof body.relatedContactId==='string'?body.relatedContactId:null,relatedCustomerId||null,typeof body.relatedLeadRef==='string'?body.relatedLeadRef:null,assignee||null,auth.user.user_id,now,now).run();
       await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'task',?,'TASK_CREATED',?,?,?)").bind(id('HYN-ACT'),tenantId,tenantId,taskId,title,auth.user.user_id,now).run();
+      await enqueueNotionTaskSync(env,{taskId,organizationId:tenantId,title,description:description||null,status:'Open',priority,dueAt,startAt,assignedToUserId:assignee||null,relatedCustomerId:relatedCustomerId||null,relatedLeadRef:typeof body.relatedLeadRef==='string'?body.relatedLeadRef:null,relatedContactId:typeof body.relatedContactId==='string'?body.relatedContactId:null,blockers:blockers||null,completionEvidenceUrl,completedAt:null,updatedAt:now},'create');
       if(assignee) await env.DB.prepare("INSERT INTO crm_notifications (notification_id,tenant_id,organization_id,recipient_user_id,notification_type,title,body,entity_type,entity_id,created_at) VALUES (?,?,?,?,'TASK_ASSIGNED','Task assigned',?,'task',?,?)").bind(id('HYN-NTF'),tenantId,tenantId,assignee,title,taskId,now).run();
       return json({success:true,task:{taskId,title,description,status:'Open',priority,dueAt,assignedToUserId:assignee||null,createdAt:now}},201);
     }
@@ -2048,12 +2088,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if(!task) return json({success:false,error:'Task not found.'},404);
       if(task.created_by!==auth.user.user_id && task.assigned_to_user_id!==auth.user.user_id && !['OWNER','ADMIN','OPERATIONS','DISPATCH'].includes(role)) return json({success:false,error:'You cannot update this task.'},403);
       const status=['Open','In Progress','Waiting','Completed','Cancelled'].includes(String(body.status))?String(body.status):String(task.status);
+      const dueAt=typeof body.dueAt==='string'&&Number.isFinite(Date.parse(body.dueAt))?new Date(body.dueAt).toISOString():String(task.due_at||'')||null;
+      const startAt=typeof body.startAt==='string'&&Number.isFinite(Date.parse(body.startAt))?new Date(body.startAt).toISOString():String(task.start_at||'')||null;
+      const blockers=typeof body.blockers==='string'?body.blockers.trim().slice(0,2000):String(task.notion_blockers||'');
+      const completionEvidenceUrl=typeof body.completionEvidenceUrl==='string'&&/^https:\/\//i.test(body.completionEvidenceUrl)?body.completionEvidenceUrl:String(task.completion_evidence_url||'');
       const priority=['Low','Normal','High','Urgent'].includes(String(body.priority))?String(body.priority):String(task.priority);
       const title=typeof body.title==='string'?body.title.trim().slice(0,200):String(task.title);
       const assigned=typeof body.assignedToUserId==='string'?body.assignedToUserId:String(task.assigned_to_user_id||'');
       if(assigned && assigned!==String(task.assigned_to_user_id||'')){const member=await env.DB.prepare("SELECT user_id FROM tenant_memberships WHERE user_id=? AND tenant_id=? AND status='active'").bind(assigned,tenantId).first();if(!member)return json({success:false,error:'Assignee is not an active workspace member.'},400);}
-      await env.DB.prepare("UPDATE crm_tasks SET title=?,status=?,priority=?,assigned_to_user_id=?,completed_at=?,updated_at=? WHERE task_id=? AND organization_id=?").bind(title,status,priority,assigned||null,status==='Completed'?now:null,now,taskId,tenantId).run();
+      await env.DB.prepare("UPDATE crm_tasks SET title=?,status=?,priority=?,assigned_to_user_id=?,due_at=?,start_at=?,notion_blockers=?,completion_evidence_url=?,completed_at=?,updated_at=? WHERE task_id=? AND organization_id=?").bind(title,status,priority,assigned||null,dueAt,startAt,blockers||null,completionEvidenceUrl||null,status==='Completed'?now:null,now,taskId,tenantId).run();
       await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'task','TASK_UPDATED',?,?,?,?)").bind(id('HYN-ACT'),tenantId,tenantId,taskId,'Task '+status,auth.user.user_id,now).run();
+      await enqueueNotionTaskSync(env,{taskId,organizationId:tenantId,title,description:typeof task.description==='string'?task.description:null,status,priority,dueAt,startAt,assignedToUserId:assigned||null,relatedCustomerId:typeof task.related_customer_id==='string'?task.related_customer_id:null,relatedLeadRef:typeof task.related_lead_ref==='string'?task.related_lead_ref:null,relatedContactId:typeof task.related_contact_id==='string'?task.related_contact_id:null,blockers:blockers||null,completionEvidenceUrl:completionEvidenceUrl||null,completedAt:status==='Completed'?now:null,updatedAt:now},'update');
       return json({success:true,taskId,status,priority,updatedAt:now});
     }
     if(path==='/api/staff/crm/notifications' && method==='GET') {
