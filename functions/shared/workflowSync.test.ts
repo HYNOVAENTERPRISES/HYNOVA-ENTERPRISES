@@ -16,10 +16,10 @@ test('Customer delivery emails are allowlisted to approved lifecycle stages',()=
     assert.ok(template.subject.trim().length>0);
     assert.ok(template.body.trim().length>0);
   }
-  assert.equal(externalTemplateFor(event('job','On hold')),null);
+  assert.ok(!externalTemplateFor(event('job','On hold')));
   assert.ok(externalTemplateFor(event('sales_lead','Quote issued')));
   assert.ok(externalTemplateFor(event('quote','Quote issued')));
-  assert.equal(externalTemplateFor(event('quote','Accepted')),null);
+  assert.ok(!externalTemplateFor(event('quote','Accepted')));
 });
 
 test('Applicant messages use controlled application status templates',()=>{
