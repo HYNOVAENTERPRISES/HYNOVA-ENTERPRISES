@@ -117,7 +117,7 @@ export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit =
     UPDATE notion_task_sync_outbox
     SET status='failed',processing_started_at=NULL,
         next_attempt_at=?,last_error='Recovered stale processing claim.'
-    WHERE status='processing' AND processing_started_at<=?
+    WHERE status='processing' AND (processing_started_at IS NULL OR processing_started_at<=?)
   `).bind(now,staleBefore).run();
   const due = await env.DB.prepare(`
     SELECT sync_event_id,organization_id,portal_task_id,notion_page_id,operation,payload_json,attempts
