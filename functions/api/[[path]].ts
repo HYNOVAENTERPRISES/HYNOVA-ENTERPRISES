@@ -382,6 +382,31 @@ const recordVerifiedPaystackSuccess = async (
         AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = ? AND status = 'success') >= amount_kes`)
       .bind(invoiceId, invoiceId)
   ]);
+
+  const invoice = await env.DB.prepare(`
+    SELECT i.quote_ref,i.deposit_amount_kes,i.amount_kes,o.order_id,o.organization_id
+    FROM invoices i JOIN orders o ON o.quote_ref=i.quote_ref
+    WHERE i.invoice_id=?
+  `).bind(invoiceId).first<{quote_ref:string;deposit_amount_kes:number;amount_kes:number;order_id:string;organization_id:string|null}>();
+  if (!invoice) return;
+  const paid = await env.DB.prepare("SELECT COALESCE(SUM(amount_kes),0) AS total FROM payment_attempts WHERE invoice_id=? AND status='success'")
+    .bind(invoiceId).first<{total:number}>();
+  if (Number(paid?.total||0) < Number(invoice.deposit_amount_kes||0)) return;
+
+  const organizationId = invoice.organization_id || 'hynova-platform';
+  const job = await env.DB.prepare("SELECT job_id,status FROM jobs WHERE order_id=? AND (organization_id=? OR tenant_id=?)")
+    .bind(invoice.order_id,organizationId,organizationId).first<{job_id:string;status:string}>();
+  if (!job) return;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE orders SET payment_status='Deposit Paid',escrow_status='Funded',deposit_confirmed_at=COALESCE(deposit_confirmed_at,?) WHERE order_id=? AND organization_id=?")
+      .bind(now,invoice.order_id,organizationId),
+    env.DB.prepare("UPDATE jobs SET status='Procurement' WHERE job_id=? AND organization_id=? AND status IN ('Queued for Dispatch','Awaiting deposit')")
+      .bind(job.job_id,organizationId),
+    env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'DEPOSIT_CONFIRMED',?,?,?)")
+      .bind('HYN-LCE-'+crypto.randomUUID(),organizationId,job.job_id,invoiceId,JSON.stringify({invoiceId,quoteRef:invoice.quote_ref,depositPaidKes:Number(paid?.total||0),depositRequiredKes:invoice.deposit_amount_kes}),now),
+    env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'PROCUREMENT_STARTED',?,?,?)")
+      .bind('HYN-LCE-'+crypto.randomUUID(),organizationId,job.job_id,invoiceId,JSON.stringify({invoiceId,quoteRef:invoice.quote_ref}),now)
+  ]);
 };
 
 const shapeQuoteForRole = (role: string | null, quote: Record<string, unknown>): Record<string, unknown> => {
@@ -1648,12 +1673,63 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS'].includes(auth.role || '')) {
         return json({ success: false, error: 'Your role cannot update quote status.' }, 403);
       }
-      const result = auth.role === 'CUSTOMER'
-        ? await env.DB.prepare("UPDATE quotes SET status = ? WHERE tenant_id = ? AND quote_ref = ? AND status = 'Active Quote'")
-          .bind(status, tenantId, quoteRef).run()
-        : await env.DB.prepare('UPDATE quotes SET status = ? WHERE (tenant_id = ? OR organization_id = ?) AND quote_ref = ?')
-          .bind(status, tenantId, tenantId, quoteRef).run();
-      return result.meta.changes ? json({ success: true, quoteRef, status }) : json({ success: false, error: 'Quote not found.' }, 404);
+      const quote = auth.role === 'CUSTOMER'
+        ? await env.DB.prepare("SELECT quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,grand_total_kes,status FROM quotes WHERE tenant_id=? AND user_id=? AND quote_ref=?")
+          .bind(tenantId,auth.user.user_id,quoteRef).first<{quote_ref:string;tenant_id:string;organization_id:string|null;user_id:string;purchaser_name:string;project_scope:string;grand_total_kes:number;status:string}>()
+        : await env.DB.prepare("SELECT quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,grand_total_kes,status FROM quotes WHERE (tenant_id=? OR organization_id=?) AND quote_ref=?")
+          .bind(tenantId,tenantId,quoteRef).first<{quote_ref:string;tenant_id:string;organization_id:string|null;user_id:string;purchaser_name:string;project_scope:string;grand_total_kes:number;status:string}>();
+      if (!quote) return json({success:false,error:'Quote not found.'},404);
+      if (auth.role === 'CUSTOMER' && quote.status !== 'Active Quote') {
+        if (status === 'Accepted' && quote.status === 'Accepted') {
+          const existing=await env.DB.prepare("SELECT o.order_id,j.job_id FROM orders o LEFT JOIN jobs j ON j.order_id=o.order_id WHERE o.quote_ref=?").bind(quoteRef).first<{order_id:string;job_id:string|null}>();
+          return json({success:true,quoteRef,status,orderId:existing?.order_id||null,jobId:existing?.job_id||null,alreadyProcessed:true});
+        }
+        return json({success:false,error:'This quotation is no longer awaiting your response.'},409);
+      }
+      const updated = await env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND status=? AND (tenant_id=? OR organization_id=?)")
+        .bind(status,quoteRef,quote.status,tenantId,tenantId).run();
+      if (!updated.meta.changes) return json({success:false,error:'Quotation changed while this action was being processed. Refresh and try again.'},409);
+      const raw = await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+        .bind(quoteRef,tenantId,tenantId).first<{data_json:string}>();
+      if (raw) {
+        try { const record=JSON.parse(raw.data_json) as Record<string,unknown>;record.status=status;
+          await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+            .bind(JSON.stringify(record),new Date().toISOString(),quoteRef,tenantId,tenantId).run();
+        } catch { /* The normalized quotes row remains authoritative if a legacy projection is malformed. */ }
+      }
+      if (status !== 'Accepted') return json({success:true,quoteRef,status});
+      const now = new Date().toISOString();
+      const organizationId = quote.organization_id || quote.tenant_id;
+      const orderId = createRecordId('HYN-ORD');
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO orders
+          (order_id,tenant_id,organization_id,user_id,quote_ref,amount_kes,payment_status,escrow_status,deposit_required_kes,created_at)
+        VALUES (?,?,?,?,?,?,'Deposit Pending','Unfunded',?,?)
+      `).bind(orderId,quote.tenant_id,organizationId,quote.user_id,quoteRef,quote.grand_total_kes,Math.round(Number(quote.grand_total_kes)*0.70),now).run();
+      const order = await env.DB.prepare("SELECT order_id FROM orders WHERE quote_ref=? AND organization_id=?")
+        .bind(quoteRef,organizationId).first<{order_id:string}>();
+      if (!order) return json({success:false,error:'The quote was accepted but its order could not be activated. An administrator can safely retry.'},503);
+      const jobId=createRecordId('HYN-JOB');
+      await env.DB.prepare(`
+        INSERT OR IGNORE INTO jobs (job_id,tenant_id,organization_id,user_id,order_id,site_location,status,created_at)
+        VALUES (?,?,?,?,?,?,'Queued for Dispatch',?)
+      `).bind(jobId,quote.tenant_id,organizationId,quote.user_id,order.order_id,quote.project_scope,now).run();
+      const job=await env.DB.prepare("SELECT job_id FROM jobs WHERE order_id=? AND organization_id=?")
+        .bind(order.order_id,organizationId).first<{job_id:string}>();
+      if (!job) return json({success:false,error:'The order was created but its delivery job could not be activated. An administrator can safely retry.'},503);
+      await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO portal_order_project_links (organization_id,order_id,job_id,created_at) VALUES (?,?,?,?)").bind(organizationId,order.order_id,job.job_id,now),
+        env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'PROJECT_ACTIVATED',?,?,?)")
+          .bind(createRecordId('HYN-LCE'),organizationId,job.job_id,quoteRef,JSON.stringify({quoteRef,orderId:order.order_id}),now),
+        env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'quote',?,'Quote issued','Accepted',?,?)")
+          .bind(createRecordId('HYN-STG'),organizationId,organizationId,quoteRef,auth.user.user_id,now)
+      ]);
+      const eventId=createRecordId('HYN-EVT');
+      const portalUrl=new URL('/',request.url).toString();
+      await env.DB.prepare("INSERT INTO workflow_event_outbox (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at) VALUES (?,?,?,'quote',?,'Quote issued','Accepted',?,?,?)")
+        .bind(eventId,organizationId,organizationId,quoteRef,auth.user.user_id,JSON.stringify({title:'Quotation '+quoteRef,portalUrl}),now).run();
+      await dispatchWorkflowStageEvent(env,{eventId,tenantId:organizationId,organizationId,entityType:'quote',entityId:quoteRef,previousStage:'Quote issued',newStage:'Accepted',actorUserId:auth.user.user_id,portalUrl,title:'Quotation '+quoteRef,createdAt:now});
+      return json({success:true,quoteRef,status,orderId:order.order_id,jobId:job.job_id,depositRequiredKes:Math.round(Number(quote.grand_total_kes)*0.70)},200);
     }
     if (method === 'GET' && path === '/api/customer/orders') {
       if (isFounderIdentity(auth) || !['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Order and payment details are restricted to the customer, Finance and Owner.' }, 403);
