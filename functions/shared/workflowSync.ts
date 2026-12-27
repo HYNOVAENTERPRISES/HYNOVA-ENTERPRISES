@@ -123,30 +123,40 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
     ).run();
   }
 
-  if (env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
-    for (const recipient of recipients.results.filter(row => row.email)) {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: env.RESEND_FROM_EMAIL,
-          to: [recipient.email],
-          subject: '[HYNOVA] ' + event.entityType.replace('_',' ') + ' moved to ' + event.newStage,
-          html: '<div style="font-family:Arial,sans-serif;color:#2d2d2d;max-width:600px"><div style="background:#2d2d2d;color:#fff;padding:20px"><strong style="color:#e6a4a7">HYNOVA ENTERPRISES</strong><h2>Workflow update</h2></div><div style="padding:20px"><p><strong>' + event.title.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]||c)) + '</strong></p><p>' + event.previousStage + ' → <strong>' + event.newStage + '</strong></p><p>Updated by ' + (recipient.display_name || 'an authorised team member') + '.</p><p><a href="' + event.portalUrl + '">Open HYNOVA Staff Portal</a></p><p style="color:#777;font-size:12px">LIMITLESS ACCESS</p></div></div>'
-        })
-      });
-      if (!response.ok) throw new Error('Resend delivery failed for ' + recipient.user_id + ': ' + (await response.text()).slice(0,300));
+  let emailStatus: 'sent' | 'skipped' | 'failed' = 'skipped';
+  let emailError = '';
+  if (env.RESEND_API_KEY && env.RESEND_FROM_EMAIL && recipients.results.some(row => row.email)) {
+    try {
+      for (const recipient of recipients.results.filter(row => row.email)) {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from: env.RESEND_FROM_EMAIL,
+            to: [recipient.email],
+            subject: '[HYNOVA] ' + event.entityType.replace('_',' ') + ' moved to ' + event.newStage,
+            html: '<div style="font-family:Arial,sans-serif;color:#2d2d2d;max-width:600px"><div style="background:#2d2d2d;color:#fff;padding:20px"><strong style="color:#e6a4a7">HYNOVA ENTERPRISES</strong><h2>Workflow update</h2></div><div style="padding:20px"><p><strong>' + event.title.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]||c)) + '</strong></p><p>' + event.previousStage + ' → <strong>' + event.newStage + '</strong></p><p>A HYNOVA team member updated this record.</p><p><a href="' + event.portalUrl + '">Open HYNOVA Staff Portal</a></p><p style="color:#777;font-size:12px">LIMITLESS ACCESS</p></div></div>'
+          })
+        });
+        if (!response.ok) throw new Error('Resend delivery failed: ' + (await response.text()).slice(0,300));
+      }
+      emailStatus = 'sent';
+    } catch (error) {
+      emailStatus = 'failed';
+      emailError = error instanceof Error ? error.message : 'Email delivery failed.';
     }
   }
 
+  let notionStatus: 'synced' | 'skipped' | 'failed' = 'skipped';
+  let notionError = '';
   try {
-    const notionStatus = await syncProjectStageToNotion(env,event);
-    await env.DB.prepare("UPDATE workflow_event_outbox SET email_status=?,notion_status=?,attempts=attempts+1,processed_at=?,last_error=NULL WHERE event_id=?")
-      .bind(env.RESEND_API_KEY && recipients.results.some(r=>r.email) ? 'sent' : 'skipped',notionStatus,new Date().toISOString(),event.eventId).run();
+    notionStatus = await syncProjectStageToNotion(env,event);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Workflow notification or Notion sync failed.';
-    await env.DB.prepare("UPDATE workflow_event_outbox SET email_status='failed',notion_status=CASE WHEN ? LIKE 'Notion API%' OR ? LIKE 'NOTION_API_TOKEN%' THEN 'failed' ELSE notion_status END,attempts=attempts+1,last_error=?,processed_at=? WHERE event_id=?")
-      .bind(message,message,message.slice(0,1000),new Date().toISOString(),event.eventId).run();
-    console.error('HYNOVA workflow event delivery failed:', event.eventId, message);
+    notionStatus = 'failed';
+    notionError = error instanceof Error ? error.message : 'Notion sync failed.';
+    console.error('HYNOVA Notion project sync failed:', event.eventId, notionError);
   }
+  const errors = [emailError,notionError].filter(Boolean).join(' | ');
+  await env.DB.prepare("UPDATE workflow_event_outbox SET email_status=?,notion_status=?,attempts=attempts+1,processed_at=?,last_error=? WHERE event_id=?")
+    .bind(emailStatus,notionStatus,new Date().toISOString(),errors ? errors.slice(0,1000) : null,event.eventId).run();
 };
