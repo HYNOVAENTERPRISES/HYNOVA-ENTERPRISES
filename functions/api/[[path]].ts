@@ -1709,6 +1709,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }
       if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS'].includes(auth.role || '')) {
         return json({ success: false, error: 'Your role cannot update quote status.' }, 403);
+       if(status==='Active Quote'&&!hasHynovaPermission(getEffectiveWorkspaceRole(auth),'quotes.approve'))return json({success:false,error:'Management approval permission is required before a quotation can be issued.'},403);
       }
       const quote = auth.role === 'CUSTOMER'
         ? await env.DB.prepare("SELECT quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,grand_total_kes,status FROM quotes WHERE tenant_id=? AND user_id=? AND quote_ref=?")
@@ -1719,6 +1720,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const workflow=await env.DB.prepare("SELECT workflow_id,status,management_approval_required,management_approved_at,management_approved_by FROM project_workflows WHERE quote_ref=? AND organization_id=?")
         .bind(quoteRef,quote.organization_id||quote.tenant_id).first<{workflow_id:string;status:string;management_approval_required:number;management_approved_at:string|null;management_approved_by:string|null}>();
       if(status==='Accepted'&&(!workflow||!canAcceptQuoteWorkflow(workflow.status,workflow.management_approval_required,workflow.management_approved_at,workflow.management_approved_by)))return json({success:false,error:'This quotation has not passed the required management approval workflow.'},409);
+       if(status==='Active Quote'&&(!workflow||!['QUOTE_DRAFT','QUOTE_APPROVED'].includes(workflow.status)))return json({success:false,error:'This quotation must be linked to a draft project workflow before it can be issued.'},409);
       const alreadyAccepted=auth.role==='CUSTOMER'&&quote.status==='Accepted'&&status==='Accepted';
       if(auth.role==='CUSTOMER'&&quote.status!=='Active Quote'&&!alreadyAccepted)return json({success:false,error:'This quotation is no longer awaiting your response.'},409);
       if(!alreadyAccepted){
@@ -1734,6 +1736,15 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           } catch { /* The normalized quotes row remains authoritative if a legacy projection is malformed. */ }
         }
       }
+       if(status==='Active Quote'&&workflow){
+         const approvalAt=new Date().toISOString();
+         await env.DB.batch([
+           env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',management_approved_by=COALESCE(management_approved_by,?),management_approved_at=COALESCE(management_approved_at,?),updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_DRAFT','QUOTE_APPROVED')")
+             .bind(auth.user.user_id,approvalAt,approvalAt,workflow.workflow_id,quote.organization_id||quote.tenant_id),
+           env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,?,'MANAGEMENT_APPROVED',?,?,? WHERE NOT EXISTS (SELECT 1 FROM project_workflow_events WHERE workflow_id=? AND event_type='MANAGEMENT_APPROVED')")
+             .bind(createRecordId('HYN-WFE'),workflow.workflow_id,auth.user.user_id,JSON.stringify({quoteRef,source:'quote_status'}),approvalAt,workflow.workflow_id)
+         ]);
+       }
       if (status !== 'Accepted') return json({success:true,quoteRef,status});
       const now = new Date().toISOString();
       const organizationId = quote.organization_id || quote.tenant_id;
