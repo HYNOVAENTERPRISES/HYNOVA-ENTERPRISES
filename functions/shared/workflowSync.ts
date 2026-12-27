@@ -51,7 +51,7 @@ const rolesForEvent = (event: WorkflowStageEvent): string[] => {
 
 const escapeHtml = (value: string): string => value.replace(/[&<>"]/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[character] || character));
 
-const externalTemplateFor = (event: WorkflowStageEvent): {subject:string;heading:string;body:string}|null => {
+export const externalTemplateFor = (event: WorkflowStageEvent): {subject:string;heading:string;body:string}|null => {
   const stage = event.newStage;
   if (event.entityType === 'lead') {
     const templates: Record<string,{subject:string;heading:string;body:string}> = {
