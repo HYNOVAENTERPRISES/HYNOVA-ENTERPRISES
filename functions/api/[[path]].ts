@@ -1783,6 +1783,25 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const pending=await env.DB.prepare("SELECT COUNT(*) AS count FROM notion_task_sync_outbox WHERE organization_id=? AND status IN ('pending','processing')").bind(tenantId).first<{count:number}>();
       return json({success:true,configured:Boolean(env.NOTION_API_TOKEN),queue:queue.results,links:links.results,failed:failed.results,pending:Number(pending?.count||0)});
     }
+    if (path === '/api/staff/crm/notion-sync/user-mappings' && method === 'GET') {
+      if (!['OWNER','ADMIN'].includes(role||'')) return json({success:false,error:'Only workspace owners and administrators can view staff identity mappings.'},403);
+      const members=await env.DB.prepare(`
+        SELECT u.user_id,u.display_name,u.email,tm.role,l.notion_user_id,l.notion_user_url,l.updated_at AS mapped_at
+        FROM tenant_memberships tm JOIN users u ON u.user_id=tm.user_id
+        LEFT JOIN portal_notion_user_links l ON l.organization_id=tm.tenant_id AND l.user_id=u.user_id
+        WHERE tm.tenant_id=? AND tm.status='active'
+          AND tm.role IN ('OWNER','ADMIN','SALES','OPERATIONS','DISPATCH','FINANCE','EXECUTIVE')
+        ORDER BY CASE WHEN l.notion_user_id IS NULL THEN 1 ELSE 0 END,u.display_name,u.email
+      `).bind(tenantId).all<Record<string,unknown>>();
+      return json({success:true,members:members.results});
+    }
+    if (path === '/api/staff/crm/notion-sync/user-mappings' && method === 'DELETE') {
+      if (!['OWNER','ADMIN'].includes(role||'')) return json({success:false,error:'Only workspace owners and administrators can remove staff identity mappings.'},403);
+      const userId=typeof body.userId==='string'?body.userId.trim():'';
+      if (!userId) return json({success:false,error:'Portal user ID is required.'},400);
+      const removed=await env.DB.prepare("DELETE FROM portal_notion_user_links WHERE organization_id=? AND user_id=?").bind(tenantId,userId).run();
+      return json({success:true,removed:removed.meta.changes>0});
+    }
     if (path === '/api/staff/crm/notion-sync/user-mappings' && method === 'POST') {
       if (!['OWNER','ADMIN'].includes(role||'')) return json({success:false,error:'Only workspace owners and administrators can manage staff identity mappings.'},403);
       if (!env.NOTION_API_TOKEN) return json({success:false,error:'NOTION_API_TOKEN is not configured for this Cloudflare environment.'},503);
