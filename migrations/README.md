@@ -13,3 +13,13 @@ Migration `0024_project_task_lifecycle_sync.sql` is additive and non-destructive
 - `project_lifecycle_events` records unique, source-keyed lifecycle milestones for handover, completion, warranty and retention automation.
 
 Apply this migration to the production D1 database only as part of the approved complete workflow release after CI, SQL validation and end-to-end acceptance checks pass. Do not apply it independently while the release is incomplete.
+
+
+## 0025 — Notion task schedule, evidence and identity mapping
+
+Migration `0025_notion_task_fields_and_identity_links.sql` is additive.
+
+- Adds task start date, blocker notes and completion evidence URL to the authoritative CRM task row.
+- Adds an organization-scoped mapping between a portal staff user and their Notion user identity. Unmapped people are not assigned by guessing IDs.
+- Notion-originated task updates are accepted only for pages already linked to an existing portal task. Customer, quote, payment and procurement authority remains in the portal.
+- Apply `0024` and `0025` together only during the complete approved release after clean-database migration tests and CI pass. Do not apply either migration independently to production.
