@@ -53,7 +53,7 @@ const escapeHtml = (value: string): string => value.replace(/[&<>"]/g, character
 
 export const externalTemplateFor = (event: WorkflowStageEvent): {subject:string;heading:string;body:string}|null => {
   const stage = event.newStage;
-  if (event.entityType === 'lead') {
+  if (event.entityType === 'lead' || event.entityType === 'sales_lead') {
     const templates: Record<string,{subject:string;heading:string;body:string}> = {
       'Assigned': {subject:'Your HYNOVA enquiry has been assigned',heading:'Your enquiry is in progress',body:'A member of our team has been assigned to coordinate your enquiry. We will contact you with the next steps.'},
       'Survey booked': {subject:'Your HYNOVA site survey is booked',heading:'Site survey scheduled',body:'Your enquiry has progressed to a site survey. Our team will coordinate the appointment details with you.'},
