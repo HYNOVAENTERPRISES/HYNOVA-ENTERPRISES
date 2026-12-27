@@ -77,6 +77,22 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [notionMappingUserId,setNotionMappingUserId] = useState('');
   const [notionMappingId,setNotionMappingId] = useState('');
   const [notionMappingBusy,setNotionMappingBusy] = useState(false);
+  const [lifecycleJobs,setLifecycleJobs] = useState<Array<Record<string,any>>>([]);
+  const [lifecycleJobId,setLifecycleJobId] = useState('');
+  const [lifecycleData,setLifecycleData] = useState<Record<string,any>|null>(null);
+  const [lifecycleLoading,setLifecycleLoading] = useState(false);
+  const [lifecycleBusy,setLifecycleBusy] = useState(false);
+  const [lifecycleError,setLifecycleError] = useState('');
+  const [handoverEvidence,setHandoverEvidence] = useState('');
+  const [handoverNotes,setHandoverNotes] = useState('');
+  const [warrantyProvider,setWarrantyProvider] = useState('');
+  const [warrantyReference,setWarrantyReference] = useState('');
+  const [warrantyCoverage,setWarrantyCoverage] = useState('');
+  const [warrantyMonths,setWarrantyMonths] = useState('12');
+  const [nextMaintenanceDate,setNextMaintenanceDate] = useState('');
+  const [maintenanceNotes,setMaintenanceNotes] = useState('');
+  const [maintenanceServiceType,setMaintenanceServiceType] = useState('Preventive maintenance');
+
 
   const [crmConversations,setCrmConversations] = useState<Array<Record<string,any>>>([]);
   const [crmTaskTitle,setCrmTaskTitle] = useState('');
@@ -185,6 +201,34 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     } catch(error) { setNotionSyncError(error instanceof Error?error.message:'Could not remove staff identity mapping.'); }
     finally { setNotionMappingBusy(false); }
   };
+  const refreshProjectLifecycleJobs = async () => {
+    const response=await fetch(getApiUrl('/api/staff/crm/projects'),{credentials:'include',headers:await getAuthHeaders()});
+    const data=await response.json() as {success?:boolean;jobs?:Array<Record<string,any>>;error?:string};
+    if(!response.ok||!data.success)throw new Error(String(data.error||'Project delivery records could not be loaded.'));
+    const jobs=data.jobs||[];setLifecycleJobs(jobs);if(!lifecycleJobId&&jobs.length)setLifecycleJobId(String(jobs[0].job_id));return jobs;
+  };
+  const refreshProjectLifecycle = async (jobId:string) => {
+    if(!jobId){setLifecycleData(null);return;}setLifecycleLoading(true);setLifecycleError('');
+    try{const response=await fetch(getApiUrl('/api/staff/crm/projects/'+encodeURIComponent(jobId)+'/lifecycle'),{credentials:'include',headers:await getAuthHeaders()});const data=await response.json() as Record<string,any>;if(!response.ok||!data.success)throw new Error(String(data.error||'Project lifecycle could not be loaded.'));setLifecycleData(data);}
+    catch(error){setLifecycleError(error instanceof Error?error.message:'Project lifecycle could not be loaded.');}finally{setLifecycleLoading(false);}
+  };
+  const runProjectLifecycleAction = async (action:'ready'|'sign'|'complete'|'maintenance') => {
+    if(!lifecycleJobId)return;setLifecycleBusy(true);setLifecycleError('');
+    try{
+      const endpoint=action==='maintenance'?'/api/staff/crm/projects/'+encodeURIComponent(lifecycleJobId)+'/maintenance':action==='complete'?'/api/staff/crm/projects/'+encodeURIComponent(lifecycleJobId)+'/complete':'/api/staff/crm/projects/'+encodeURIComponent(lifecycleJobId)+'/handover';
+      const payload=action==='ready'?{status:'Ready',notes:handoverNotes,evidenceUrl:handoverEvidence}:action==='sign'?{status:'Signed',notes:handoverNotes,evidenceUrl:handoverEvidence,customerAcknowledged:true}:action==='complete'?{warrantyProvider,warrantyReference,coverageSummary:warrantyCoverage,warrantyMonths:Number(warrantyMonths),nextMaintenanceDate:nextMaintenanceDate?new Date(nextMaintenanceDate+'T09:00:00').toISOString():undefined,maintenanceNotes}:{scheduledFor:nextMaintenanceDate?new Date(nextMaintenanceDate+'T09:00:00').toISOString():'',serviceType:maintenanceServiceType,notes:maintenanceNotes};
+      const response=await fetch(getApiUrl(endpoint),{method:'POST',credentials:'include',headers:{...(await getAuthHeaders()),'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(String(data.error||'Project lifecycle action could not be saved.'));
+      await refreshProjectLifecycle(lifecycleJobId);await refreshProjectLifecycleJobs();
+    }catch(error){setLifecycleError(error instanceof Error?error.message:'Project lifecycle action could not be saved.');}finally{setLifecycleBusy(false);}
+  };
+  const updateProjectMaintenance = async (maintenanceId:string) => {
+    setLifecycleBusy(true);setLifecycleError('');
+    try{const response=await fetch(getApiUrl('/api/staff/crm/maintenance/'+encodeURIComponent(maintenanceId)),{method:'PATCH',credentials:'include',headers:{...(await getAuthHeaders()),'Content-Type':'application/json'},body:JSON.stringify({status:'Completed'})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(String(data.error||'Maintenance record could not be updated.'));await refreshProjectLifecycle(lifecycleJobId);}
+    catch(error){setLifecycleError(error instanceof Error?error.message:'Maintenance record could not be updated.');}finally{setLifecycleBusy(false);}
+  };
+  useEffect(()=>{if(activeArea==='Project delivery'&&identity)void refreshProjectLifecycleJobs().catch(error=>setLifecycleError(error instanceof Error?error.message:'Project delivery records are unavailable.'));},[activeArea,identity]);
+  useEffect(()=>{if(activeArea==='Project delivery'&&lifecycleJobId)void refreshProjectLifecycle(lifecycleJobId);},[activeArea,lifecycleJobId]);
   const runNotionSyncAction = async (action:'process'|'import') => {
     setNotionSyncAction(action); setNotionSyncError('');
     try {
@@ -835,7 +879,18 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
            {(notionSyncHealth?.failed||[]).length>0&&<div className="mt-4"><h4 className="text-sm font-extrabold">Recent failed synchronisations</h4><div className="mt-2 space-y-2">{(notionSyncHealth?.failed||[]).slice(0,8).map((item:any)=><div key={item.sync_event_id} className="rounded-lg border border-red-100 bg-red-50/60 p-3"><p className="text-xs font-bold">{item.operation} · {item.portal_task_id}</p><p className="mt-1 break-words text-xs text-red-800">{item.last_error||'No error details recorded'}</p><p className="mt-1 text-[10px] text-[#777]">Attempts: {item.attempts} · Retry: {item.next_attempt_at?new Date(item.next_attempt_at).toLocaleString():'Pending'}</p></div>)}</div></div>}
          </section>}
          {activeArea==='Project delivery' && permissions.includes('projects.view') && <section className="min-w-0 space-y-4 rounded-2xl border border-[#E7E1E1] bg-white p-3 sm:p-5">
-          <div><h3 className="font-extrabold">Project delivery</h3><p className="text-sm text-[#777]">Jobs, surveys, maintenance, warranties and sign-offs linked to live delivery records.</p></div>
+          <div className="mb-5 rounded-xl border border-[#E7E1E1] bg-[#FCFBFB] p-4">
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">Commercial to delivery</p><h3 className="mt-1 font-extrabold">Project lifecycle controls</h3><p className="text-xs text-[#777]">Verified deposit → procurement → signed handover → completion.</p></div><button type="button" onClick={()=>void refreshProjectLifecycleJobs()} className="rounded-lg border px-3 py-2 text-xs font-bold">Refresh projects</button></div>
+  {lifecycleError&&<p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-xs text-red-700">{lifecycleError}</p>}
+  <div className="mt-3 grid gap-2 md:grid-cols-[1fr_auto]"><select value={lifecycleJobId} onChange={e=>setLifecycleJobId(e.target.value)} className="min-w-0 rounded-lg border bg-white px-3 py-2 text-sm"><option value="">Select a project</option>{lifecycleJobs.map(job=><option key={job.job_id} value={job.job_id}>{job.site_location||job.purchaser_name||job.job_id} · {job.job_id} · {job.status}</option>)}</select><button type="button" onClick={()=>void refreshProjectLifecycle(lifecycleJobId)} disabled={!lifecycleJobId||lifecycleLoading} className="rounded-lg bg-[#2D2D2D] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">{lifecycleLoading?'Loading…':'Load lifecycle'}</button></div>
+  {lifecycleData&&<div className="mt-3 space-y-3">
+    <div className="grid gap-2 sm:grid-cols-4"><div className="rounded-lg bg-white p-3"><p className="text-[10px] text-[#777]">Stage</p><p className="text-sm font-bold">{lifecycleData.job?.status}</p></div><div className="rounded-lg bg-white p-3"><p className="text-[10px] text-[#777]">Verified paid</p><p className="text-sm font-bold">KES {Number(lifecycleData.job?.paid_kes||0).toLocaleString('en-KE')}</p></div><div className="rounded-lg bg-white p-3"><p className="text-[10px] text-[#777]">Deposit required</p><p className="text-sm font-bold">KES {Number(lifecycleData.job?.deposit_amount_kes||lifecycleData.job?.deposit_required_kes||0).toLocaleString('en-KE')}</p></div><div className="rounded-lg bg-white p-3"><p className="text-[10px] text-[#777]">Sign-off</p><p className="text-sm font-bold">{lifecycleData.signoff?.status||'Not started'}</p></div></div>
+    <div className="rounded-lg border bg-white p-3"><p className="text-sm font-bold">Handover evidence and sign-off</p><div className="mt-2 grid gap-2 md:grid-cols-2"><input value={handoverEvidence} onChange={e=>setHandoverEvidence(e.target.value)} placeholder="Evidence URL (optional)" className="min-w-0 rounded-lg border px-3 py-2 text-xs"/><input value={handoverNotes} onChange={e=>setHandoverNotes(e.target.value)} placeholder="Handover notes" className="min-w-0 rounded-lg border px-3 py-2 text-xs"/></div><div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={lifecycleBusy||lifecycleData.job?.status!=='Handover'||lifecycleData.signoff?.status==='Signed'} onClick={()=>void runProjectLifecycleAction('ready')} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40">Mark ready</button><button type="button" disabled={lifecycleBusy||lifecycleData.signoff?.status!=='Ready'} onClick={()=>void runProjectLifecycleAction('sign')} className="rounded-lg bg-[#2D2D2D] px-3 py-2 text-xs font-bold text-white disabled:opacity-40">Record signed handover</button></div></div>
+    <div className="rounded-lg border bg-white p-3"><p className="text-sm font-bold">Complete project and record third-party warranty</p><p className="mt-1 text-[11px] text-[#777]">Warranty details are recorded only when a contractor or supplier has actually provided them.</p><div className="mt-2 grid gap-2 md:grid-cols-2"><input value={warrantyProvider} onChange={e=>setWarrantyProvider(e.target.value)} placeholder="Warranty provider" className="rounded-lg border px-3 py-2 text-xs"/><input value={warrantyReference} onChange={e=>setWarrantyReference(e.target.value)} placeholder="Warranty reference" className="rounded-lg border px-3 py-2 text-xs"/><input value={warrantyCoverage} onChange={e=>setWarrantyCoverage(e.target.value)} placeholder="Coverage summary (required with provider)" className="rounded-lg border px-3 py-2 text-xs"/><input type="number" min="1" max="60" value={warrantyMonths} onChange={e=>setWarrantyMonths(e.target.value)} className="rounded-lg border px-3 py-2 text-xs"/></div><button type="button" disabled={lifecycleBusy||lifecycleData.signoff?.status!=='Signed'||lifecycleData.job?.status==='Completed'} onClick={()=>void runProjectLifecycleAction('complete')} className="mt-2 rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Complete signed-off project</button>{lifecycleData.warranty&&<p className="mt-2 text-xs text-[#47734B]">Warranty provider: {lifecycleData.warranty.warranty_provider} · expires {new Date(lifecycleData.warranty.ends_at).toLocaleDateString()}</p>}</div>
+    <div className="rounded-lg border bg-white p-3"><p className="text-sm font-bold">Maintenance schedule</p><div className="mt-2 grid gap-2 md:grid-cols-[1fr_1fr_auto]"><input type="date" value={nextMaintenanceDate} onChange={e=>setNextMaintenanceDate(e.target.value)} className="rounded-lg border px-3 py-2 text-xs"/><input value={maintenanceServiceType} onChange={e=>setMaintenanceServiceType(e.target.value)} className="rounded-lg border px-3 py-2 text-xs"/><button type="button" disabled={lifecycleBusy||!nextMaintenanceDate||!['Handover','Completed'].includes(String(lifecycleData.job?.status))} onClick={()=>void runProjectLifecycleAction('maintenance')} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40">Schedule visit</button></div><div className="mt-2 space-y-2">{(lifecycleData.maintenance||[]).map((item:any)=><div key={item.maintenance_id} className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F5F5] p-2"><div><p className="text-xs font-bold">{item.service_type}</p><p className="text-[10px] text-[#777]">{new Date(item.scheduled_for).toLocaleDateString()} · {item.status}</p></div>{item.status==='Scheduled'&&<button type="button" disabled={lifecycleBusy} onClick={()=>void updateProjectMaintenance(item.maintenance_id)} className="rounded-md border px-2 py-1 text-[10px] font-bold">Mark complete</button>}</div>)}</div></div>
+  </div>}
+</div>
+<div><h3 className="font-extrabold">Project delivery</h3><p className="text-sm text-[#777]">Jobs, surveys, maintenance, warranties and sign-offs linked to live delivery records.</p></div>
 
           {workspaceDataLoading&&<p className="text-sm text-[#777]">Loading project records…</p>}
           <nav className="flex gap-2 overflow-x-auto border-b pb-3">{['Jobs','Site Surveys','Maintenance','Warranties','Sign-offs'].map(tab=><button key={tab} type="button" onClick={()=>setActiveDeliveryTab(tab)} className={activeDeliveryTab===tab?'shrink-0 rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white':'shrink-0 rounded-lg border px-4 py-2 text-xs font-bold text-[#5D5555]'}>{tab}</button>)}</nav>{(()=>{const key=({'Jobs':'jobs','Site Surveys':'siteSurveys','Maintenance':'maintenance','Warranties':'warranties','Sign-offs':'signoffs'} as Record<string,string>)[activeDeliveryTab];return <div className="pt-2">{renderStatusBoard('delivery-'+key,activeDeliveryTab,workspaceData?.[key]||[],['status','surveyStatus','lifecycleStatus','stage'],['title','projectName','customerName','jobTitle','jobId','surveyId','id'],['siteLocation','address','county','assignedTo'])}</div>})()}
