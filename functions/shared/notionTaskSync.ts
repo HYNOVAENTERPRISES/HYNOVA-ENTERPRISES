@@ -111,6 +111,14 @@ const toNotionProperties = async (env: NotionTaskSyncEnv, task: PortalTask): Pro
 
 export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit = 20): Promise<{processed:number;failed:number;remaining:number}> => {
   const now = new Date().toISOString();
+  // Release claims left behind by a terminated worker execution.
+  const staleBefore = new Date(Date.now()-15*60_000).toISOString();
+  await env.DB.prepare(`
+    UPDATE notion_task_sync_outbox
+    SET status='failed',processing_started_at=NULL,
+        next_attempt_at=?,last_error='Recovered stale processing claim.'
+    WHERE status='processing' AND processing_started_at<=?
+  `).bind(now,staleBefore).run();
   const due = await env.DB.prepare(`
     SELECT sync_event_id,organization_id,portal_task_id,notion_page_id,operation,payload_json,attempts
     FROM notion_task_sync_outbox
@@ -121,9 +129,9 @@ export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit =
   let failed = 0;
   for (const row of due.results) {
     const claimed = await env.DB.prepare(`
-      UPDATE notion_task_sync_outbox SET status='processing'
+      UPDATE notion_task_sync_outbox SET status='processing',processing_started_at=?
       WHERE sync_event_id=? AND status IN ('pending','failed') AND next_attempt_at<=?
-    `).bind(row.sync_event_id,now).run();
+    `).bind(now,row.sync_event_id,now).run();
     if (!claimed.meta.changes) continue;
     try {
       const task = JSON.parse(row.payload_json) as PortalTask;
@@ -165,7 +173,7 @@ export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit =
             last_synced_at=excluded.last_synced_at,last_sync_status='synced',last_sync_error=NULL,updated_at=excluded.updated_at
         `).bind(task.organizationId,task.taskId,pageId,String(page.url||''),timestamp,timestamp,timestamp).run();
       }
-      await env.DB.prepare("UPDATE notion_task_sync_outbox SET status='synced',notion_page_id=?,processed_at=?,last_error=NULL WHERE sync_event_id=?")
+      await env.DB.prepare("UPDATE notion_task_sync_outbox SET status='synced',notion_page_id=?,processed_at=?,processing_started_at=NULL,last_error=NULL WHERE sync_event_id=?")
         .bind(pageId,timestamp,row.sync_event_id).run();
       processed++;
     } catch(error) {
@@ -173,7 +181,7 @@ export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit =
       const delayMinutes = Math.min(24*60,Math.pow(2,Math.min(attempts,10)));
       const next = new Date(Date.now()+delayMinutes*60_000).toISOString();
       const message = error instanceof Error ? error.message : 'Notion task sync failed.';
-      await env.DB.prepare("UPDATE notion_task_sync_outbox SET status='failed',attempts=?,next_attempt_at=?,last_error=? WHERE sync_event_id=?")
+      await env.DB.prepare("UPDATE notion_task_sync_outbox SET status='failed',attempts=?,next_attempt_at=?,processing_started_at=NULL,last_error=? WHERE sync_event_id=?")
         .bind(attempts,next,message.slice(0,800),row.sync_event_id).run();
       await env.DB.prepare("UPDATE notion_task_links SET last_sync_status='failed',last_sync_error=?,updated_at=? WHERE organization_id=? AND portal_task_id=?")
         .bind(message.slice(0,800),now,row.organization_id,row.portal_task_id).run();
