@@ -497,7 +497,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, received: true });
   }
 
-  const body = method === 'POST' || method === 'PATCH' ? await parseBody(request) : {};
+  const body = method === 'POST' || method === 'PATCH' || method === 'DELETE' ? await parseBody(request) : {};
 
   if (method === 'GET' && path === '/api/health') {
     return json({ success: true, service: 'HYNOVA Cloudflare API', timestamp: new Date().toISOString() });
@@ -2145,7 +2145,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const job=await env.DB.prepare("SELECT job_id,status FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string}>();
       if(!job)return json({success:false,error:'Project delivery job not found.'},404);
       if(job.status!=='Handover'&&job.status!=='Completed')return json({success:false,error:'Move the verified project to Handover before recording sign-off.'},409);
-      const existing=await env.DB.prepare("SELECT signoff_id,status FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string}>();
+      const existing=await env.DB.prepare("SELECT signoff_id,status,signoff_notes FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string;signoff_notes:string|null}>();
       if(requestedStatus==='Signed'&&existing?.status!=='Ready'&&existing?.status!=='Signed')return json({success:false,error:'Mark handover Ready and capture its evidence before signing it off.'},409);
       const signoffId=existing?.signoff_id||createRecordId('HYN-SIGN');
       const evidenceUrl=typeof body.evidenceUrl==='string'?body.evidenceUrl.trim().slice(0,1000):'';
@@ -2188,7 +2188,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if(job.status!=='Completed'){
         await env.DB.batch([
           env.DB.prepare("UPDATE jobs SET status='Completed',completed_at=COALESCE(completed_at,?) WHERE job_id=? AND organization_id=?").bind(now,jobId,tenantId),
-          env.DB.prepare("UPDATE project_workflows SET status='COMPLETED',completion_notes=COALESCE(?,completion_notes),updated_at=? WHERE quote_ref=(SELECT o.quote_ref FROM orders o JOIN jobs j ON j.order_id=o.order_id WHERE j.job_id=?) AND organization_id=? AND status IN ('CUSTOMER_ACCEPTED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION')").bind(String((signoff as Record<string,unknown>).signoff_notes||'')||null,now,jobId,tenantId),
+          env.DB.prepare("UPDATE project_workflows SET status='COMPLETED',completion_notes=COALESCE(?,completion_notes),updated_at=? WHERE quote_ref=(SELECT o.quote_ref FROM orders o JOIN jobs j ON j.order_id=o.order_id WHERE j.job_id=?) AND organization_id=? AND status IN ('CUSTOMER_ACCEPTED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION')").bind(signoff.signoff_notes||null,now,jobId,tenantId),
           env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'job',?,'Handover','Completed',?,?)").bind(createRecordId('HYN-STG'),tenantId,tenantId,jobId,auth.user.user_id,now),
           env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'PROJECT_COMPLETED',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,jobId,JSON.stringify({signoffId:signoff.signoff_id,actorUserId:auth.user.user_id}),now)
         ]);
