@@ -1772,6 +1772,30 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const canManageCustomers = hasHynovaPermission(role,'customers.manage');
     const canManageProjects = hasHynovaPermission(role,'projects.manage');
 
+    if (path === '/api/staff/crm/workflow-events/retry' && method === 'POST') {
+      if (!['OWNER','ADMIN','EXECUTIVE'].includes(role||'')) return json({success:false,error:'Only authorised administrators can retry workflow deliveries.'},403);
+      const failed=await env.DB.prepare("SELECT event_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at FROM workflow_event_outbox WHERE organization_id=? AND (email_status='failed' OR notion_status='failed') ORDER BY created_at ASC LIMIT 25").bind(tenantId).all<Record<string,unknown>>();
+      let retried=0;
+      for (const row of failed.results) {
+        let payload:Record<string,unknown>={};try{payload=JSON.parse(String(row.event_payload_json||'{}')) as Record<string,unknown>;}catch{}
+        const eventType=String(row.entity_type)==='sales_lead'?'lead':String(row.entity_type);
+        if (!['lead','technician_application','quote','job'].includes(eventType)) continue;
+        await dispatchWorkflowStageEvent(env,{
+          eventId:String(row.event_id),tenantId,organizationId:tenantId,
+          entityType:eventType as 'lead'|'technician_application'|'quote'|'job',
+          entityId:String(row.entity_id),previousStage:String(row.previous_stage||''),
+          newStage:String(row.new_stage),actorUserId:String(row.actor_user_id),
+          portalUrl:String(payload.portalUrl||new URL('/',request.url).toString()),
+          title:String(payload.title||row.entity_id),createdAt:String(row.created_at),
+          externalRecipientEmail:payload.externalRecipientEmail?String(payload.externalRecipientEmail):null,
+          externalRecipientName:payload.externalRecipientName?String(payload.externalRecipientName):null,
+          externalAudience:payload.externalAudience==='customer'||payload.externalAudience==='applicant'?payload.externalAudience:null
+        });
+        retried++;
+      }
+      return json({success:true,retried,checked:failed.results.length});
+    }
+
     if (path === '/api/staff/crm/pipelines' && method === 'GET') {
       const canViewLeads=hasHynovaPermission(role,'enquiries.view');
       const canViewTechnicians=hasHynovaPermission(role,'technicians.view') && tenantId==='hynova-platform';
@@ -1879,7 +1903,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         INSERT INTO workflow_event_outbox
           (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at)
         VALUES (?,?,?,?,?,?,?,?,?,?)
-      `).bind(eventId,tenantId,tenantId,entityType==='sales_lead'?'lead':entityType,entityId,previousStage,stage,auth.user.user_id,JSON.stringify({title:eventTitle,portalUrl}),now).run();
+      `).bind(eventId,tenantId,tenantId,entityType==='sales_lead'?'lead':entityType,entityId,previousStage,stage,auth.user.user_id,JSON.stringify({title:eventTitle,portalUrl,externalRecipientEmail,externalRecipientName,externalAudience}),now).run();
       await dispatchWorkflowStageEvent(env,{
         eventId,tenantId,organizationId:tenantId,
         entityType:(entityType==='sales_lead'?'lead':entityType) as 'lead'|'technician_application'|'quote'|'job',
