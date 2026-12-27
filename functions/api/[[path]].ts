@@ -1082,11 +1082,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       originalEnquiryRef: lead.lead_ref, customerRequest: lead.customer_request,
       createdDate: now.slice(0,10), lifecycleStatus: 'Prospect converted'
     };
-    const matchedContact = await env.DB.prepare(`SELECT contact_id FROM crm_contacts
-      WHERE organization_id = ? AND ((? <> '' AND lower(email) = lower(?)) OR (? <> '' AND phone = ?))
-      ORDER BY CASE WHEN ? <> '' AND lower(email) = lower(?) THEN 0 ELSE 1 END, created_at ASC LIMIT 1`)
-      .bind(auth.tenantId, lead.customer_email || '', lead.customer_email || '', lead.customer_phone || '', lead.customer_phone || '',
-        lead.customer_email || '', lead.customer_email || '').first<{contact_id:string}>();
+    const matchedContact = lead.customer_email
+      ? await env.DB.prepare(`SELECT contact_id FROM crm_contacts
+          WHERE organization_id = ? AND lower(trim(email)) = lower(trim(?))
+          ORDER BY created_at ASC LIMIT 1`)
+          .bind(auth.tenantId, lead.customer_email).first<{contact_id:string}>()
+      : null;
     const contactId = matchedContact?.contact_id || createRecordId('HYN-CON');
     const websiteTagId = 'HYN-TAG-WEBSITE';
     const statements = [
@@ -1746,10 +1747,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const lastName=typeof body.lastName==='string'?body.lastName.trim().slice(0,100):'';
       const email=typeof body.email==='string'?body.email.trim().toLowerCase().slice(0,200):'';
       const phone=typeof body.phone==='string'?body.phone.trim().slice(0,40):'';
-      if (!firstName || (!email && !phone)) return json({success:false,error:'A contact name and either email or phone are required.'},400);
-      const duplicate=await env.DB.prepare("SELECT contact_id, first_name, last_name, email, phone FROM crm_contacts WHERE organization_id=? AND ((?<>'' AND lower(email)=?) OR (?<>'' AND phone=?)) LIMIT 1").bind(tenantId,email,email,phone,phone).first();
-      if (duplicate) return json({success:false,error:'A contact with this email or phone already exists.',duplicate},409);
-      const legacyDuplicate=await env.DB.prepare("SELECT record_id, json_extract(data_json,'$.purchaserName') AS name, json_extract(data_json,'$.purchaserEmail') AS email, json_extract(data_json,'$.purchaserPhone') AS phone FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) AND ((?<>'' AND lower(COALESCE(json_extract(data_json,'$.purchaserEmail'),''))=?) OR (?<>'' AND COALESCE(json_extract(data_json,'$.purchaserPhone'),'')=?)) LIMIT 1").bind(tenantId,tenantId,email,email,phone,phone).first();
+      if (!firstName || !email || !/^\\S+@\\S+\\.\\S+$/.test(email)) return json({success:false,error:'A contact name and valid primary email address are required.'},400);
+      const duplicate=await env.DB.prepare("SELECT contact_id, first_name, last_name, email, phone FROM crm_contacts WHERE organization_id=? AND lower(trim(email))=? LIMIT 1").bind(tenantId,email).first();
+      if (duplicate) return json({success:false,error:'A contact with this primary email already exists. Open the existing contact profile instead.',duplicate},409);
+      const legacyDuplicate=await env.DB.prepare("SELECT record_id, json_extract(data_json,'$.purchaserName') AS name, json_extract(data_json,'$.purchaserEmail') AS email, json_extract(data_json,'$.purchaserPhone') AS phone FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) AND lower(trim(COALESCE(json_extract(data_json,'$.purchaserEmail'),'')))=? LIMIT 1").bind(tenantId,tenantId,email).first();
       if(legacyDuplicate)return json({success:false,error:'This person already exists in Customer Records. Open the existing customer profile instead of creating a duplicate.',duplicate:legacyDuplicate},409);
       const contactId=id('HYN-CON'),customerRecordId=id('HYN-CUS');
       const customer={customerId:customerRecordId,purchaserName:[firstName,lastName].filter(Boolean).join(' '),purchaserPhone:phone,purchaserEmail:email,installationRecipient:[firstName,lastName].filter(Boolean).join(' '),installationLocation:'',source:typeof body.source==='string'?body.source.slice(0,100):'Staff entry',createdDate:now.slice(0,10),lifecycleStatus:'Prospect'};

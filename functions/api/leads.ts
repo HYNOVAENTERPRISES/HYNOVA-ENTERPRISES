@@ -3,15 +3,16 @@ interface D1Statement { bind(...values:unknown[]):D1Statement; first<T=Record<st
 interface D1Database { prepare(query:string):D1Statement }
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const syncWebsiteEnquiryToContact=async(env:Env,org:string|null,leadRef:string,name:string,phone:string,email:string,now:string)=>{
- if(!org)return;
+ if(!org||!email.trim())return;
  const actor=await env.DB.prepare(`SELECT u.user_id FROM tenant_memberships tm JOIN users u ON u.user_id=tm.user_id WHERE tm.tenant_id=? AND tm.status='active' AND tm.role IN ('OWNER','ADMIN') ORDER BY CASE tm.role WHEN 'OWNER' THEN 0 ELSE 1 END, tm.created_at ASC LIMIT 1`).bind(org).first<{user_id:string}>();
  if(!actor?.user_id)return;
- const existing=(email?await env.DB.prepare(`SELECT contact_id FROM crm_contacts WHERE organization_id=? AND lower(email)=lower(?) ORDER BY created_at ASC LIMIT 1`).bind(org,email).first<{contact_id:string}>():null) || (phone?await env.DB.prepare(`SELECT contact_id FROM crm_contacts WHERE organization_id=? AND phone=? ORDER BY created_at ASC LIMIT 1`).bind(org,phone).first<{contact_id:string}>():null);
+ const normalizedEmail=email.trim().toLowerCase();
+ const existing=await env.DB.prepare(`SELECT contact_id FROM crm_contacts WHERE organization_id=? AND lower(trim(email))=? ORDER BY created_at ASC LIMIT 1`).bind(org,normalizedEmail).first<{contact_id:string}>();
  const contactId=existing?.contact_id||'HYN-CON-'+randomHex(12);
  if(!existing){
   const parts=name.trim().split(/\\s+/);
-  await env.DB.prepare(`INSERT INTO crm_contacts(contact_id,tenant_id,organization_id,first_name,last_name,email,phone,lifecycle_stage,source,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'Lead','Website',?,?,?)`).bind(contactId,org,org,parts[0]||name,parts.slice(1).join(' ')||null,email,phone,actor.user_id,now,now).run();
- }else{await env.DB.prepare(`UPDATE crm_contacts SET email=COALESCE(NULLIF(email,''),?),phone=COALESCE(NULLIF(phone,''),?),updated_at=? WHERE contact_id=? AND organization_id=?`).bind(email,phone,now,contactId,org).run();}
+  await env.DB.prepare(`INSERT INTO crm_contacts(contact_id,tenant_id,organization_id,first_name,last_name,email,phone,lifecycle_stage,source,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'Lead','Website',?,?,?)`).bind(contactId,org,org,parts[0]||name,parts.slice(1).join(' ')||null,normalizedEmail,phone,actor.user_id,now,now).run();
+ }else{await env.DB.prepare(`UPDATE crm_contacts SET email=COALESCE(NULLIF(email,''),?),phone=COALESCE(NULLIF(phone,''),?),updated_at=? WHERE contact_id=? AND organization_id=?`).bind(normalizedEmail,phone,now,contactId,org).run();}
  const tagId='HYN-TAG-WEBSITE';
  await env.DB.prepare(`INSERT OR IGNORE INTO crm_tags(tag_id,tenant_id,organization_id,name,colour,created_by,created_at) VALUES(?,?,?,'Website Enquiry','#BB0D15',?,?)`).bind(tagId,org,org,actor.user_id,now).run();
  await env.DB.prepare(`INSERT OR IGNORE INTO crm_contact_tags(contact_id,tag_id,organization_id,created_by,created_at) VALUES(?,?,?,?,?)`).bind(contactId,tagId,org,actor.user_id,now).run();
