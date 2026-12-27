@@ -794,5 +794,6 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
       </> : null}
     </div>
   </div>
+  </div>
   </main>;
 };
