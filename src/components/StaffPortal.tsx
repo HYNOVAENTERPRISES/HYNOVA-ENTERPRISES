@@ -9,9 +9,8 @@ interface Props { onSignOut: () => void }
 const STAFF_ROLES = new Set(['OWNER','SALES','OPERATIONS','FINANCE','DISPATCH','ADMIN','EXECUTIVE']);
 
 const areas: Array<[string,string,string,string]> = [
-  ['Website enquiries','Review customer requests and manage the follow-up pipeline.','enquiries.view','SALES · OPERATIONS · EXECUTIVE'],
-  ['Customer records','Access customer information required for authorised work.','customers.view','SALES · OPERATIONS'],
-  ['Contacts and companies','Manage the unified contact directory, organisations and segmentation.','customers.view','SALES · OPERATIONS · ADMIN'],
+  ['Contacts','People, companies, enquiries and customer relationships in one place.','customers.view','SALES · OPERATIONS · ADMIN'],
+  ['Technician applications','Review individual technician and company network applications.','technicians.view','OPERATIONS · ADMIN'],
   ['Business reporting','Review sales, delivery, CRM activity and authorised financial summaries.','dashboard.company','OWNER · ADMIN · FINANCE · EXECUTIVE'],
   ['Tasks and activity','Coordinate follow-ups, appointments and assigned team work.','projects.view','SALES · OPERATIONS · DISPATCH'],
   ['Conversations inbox','Keep customer and internal conversations together.','enquiries.view','SALES · OPERATIONS'],
@@ -51,6 +50,11 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [noteSaving,setNoteSaving] = useState(false);
   const [enquiryView,setEnquiryView] = useState<'board'|'list'>('board');
   const [draggingLead,setDraggingLead] = useState('');
+  const [technicianApplications,setTechnicianApplications] = useState<Array<Record<string,any>>>([]);
+  const [technicianApplicationsLoading,setTechnicianApplicationsLoading] = useState(false);
+  const [technicianApplicationsError,setTechnicianApplicationsError] = useState('');
+  const [technicianApplicationType,setTechnicianApplicationType] = useState<'ALL'|'INDIVIDUAL'|'COMPANY'>('ALL');
+  const [selectedTechnicianApplication,setSelectedTechnicianApplication] = useState<Record<string,any>|null>(null);
 
   const [enquiryError,setEnquiryError] = useState('');
   const [enquiryBusy,setEnquiryBusy] = useState(false);
@@ -112,6 +116,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [directoryToolsOpen,setDirectoryToolsOpen] = useState(false);
   const [profileOpen,setProfileOpen] = useState(false);
   const [mobileNavOpen,setMobileNavOpen] = useState(false);
+  useEffect(()=>{if(!identity||activeArea!=='Technician applications')return;let active=true;setTechnicianApplicationsLoading(true);setTechnicianApplicationsError('');(async()=>{try{const response=await fetch(getApiUrl('/api/staff/technician-applications'),{credentials:'include',headers:await getAuthHeaders()});const data=await response.json() as {success?:boolean;applications?:Array<Record<string,any>>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Technician applications could not be loaded.');if(active)setTechnicianApplications(data.applications||[]);}catch(e){if(active)setTechnicianApplicationsError(e instanceof Error?e.message:'Technician applications could not be loaded.');}finally{if(active)setTechnicianApplicationsLoading(false);}})();return()=>{active=false;};},[identity,activeArea]);
   const [mobileExpandedMenu,setMobileExpandedMenu] = useState('CRM');
   const [workspaceTheme,setWorkspaceTheme] = useState<'light'|'dark'|'brand'>(()=>{try{return (localStorage.getItem('hynova-workspace-theme') as 'light'|'dark'|'brand')||'brand';}catch{return 'brand';}});
   useEffect(()=>{try{localStorage.setItem('hynova-workspace-theme',workspaceTheme);}catch{}},[workspaceTheme]);
@@ -478,7 +483,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
       <div className="px-3 py-5">{!sidebarCollapsed&&<p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">Workspace</p>}<button onClick={()=>setActiveArea('')} className={`mb-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}><LayoutDashboard size={18}/>{!sidebarCollapsed&&'My dashboard'}</button>
       {!sidebarCollapsed&&<p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">My work areas</p>}
       {[
-        {name:'CRM',items:['Website enquiries','Customer records','Contacts and companies','Tasks and activity','Conversations inbox']},
+        {name:'CRM',items:['Contacts','Technician applications']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
         {name:'Finance',items:['Finance and payments','Business reporting']},
@@ -493,7 +498,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     {mobileNavOpen&&<nav className="border-b border-[#E9E5E5] bg-white p-3 shadow-sm lg:hidden">
       <button onClick={()=>{setActiveArea('');setMobileNavOpen(false)}} className={`mb-2 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B]'}`}><LayoutDashboard size={17}/>My dashboard</button>
       {[
-        {name:'CRM',items:['Website enquiries','Customer records','Contacts and companies','Tasks and activity','Conversations inbox']},
+        {name:'CRM',items:['Contacts','Technician applications']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
         {name:'Finance',items:['Finance and payments','Business reporting']},
@@ -518,7 +523,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           {crmReport?.finance&&<div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><h3 className="font-extrabold">Finance summary · authorised access</h3><div className="mt-3 grid gap-3 sm:grid-cols-3"><div><p className="text-xs text-[#777]">Invoices</p><p className="text-xl font-black">{crmReport.finance.invoices??0}</p></div><div><p className="text-xs text-[#777]">Paid</p><p className="text-xl font-black text-[#BB0D15]">KES {Number(crmReport.finance.paid_kes||0).toLocaleString('en-KE')}</p></div><div><p className="text-xs text-[#777]">Outstanding</p><p className="text-xl font-black">KES {Number(crmReport.finance.outstanding_kes||0).toLocaleString('en-KE')}</p></div></div></div>}
           <p className="text-xs text-[#888]">Generated {crmReport?.generatedAt?new Date(crmReport.generatedAt).toLocaleString():'—'}. This report does not expose individual customer contact details or restricted cost/margin information.</p>
         </section>}
-        {activeArea==='Contacts and companies' && <section className="space-y-4">
+        {activeArea==='Contacts' && <section className="space-y-4">
           <div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-extrabold">Contacts and companies</h2><p className="text-sm text-[#777]">One searchable directory combining existing HYNOVA customer records with new CRM contacts.</p></div><span className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-bold text-[#A80B12]">{crmContacts.length} contacts · {crmCompanies.length} companies</span></div>
             {contactMessage&&<p role="status" className="mt-3 rounded-lg bg-[#F9EDEE] p-3 text-sm text-[#8E0A10]">{contactMessage}</p>}
             {permissions.includes('customers.manage')&&<div className="mt-4 flex flex-wrap items-center gap-2">
@@ -624,6 +629,17 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
             </div>
           </section>
         </div>}
+        {activeArea==='Technician applications' && permissions.includes('technicians.view') && <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E1E1] bg-white p-5">
+            <div><h3 className="font-extrabold">Technician network applications</h3><p className="text-sm text-[#777]">Individual technicians and registered companies, retrieved from the actual application register.</p></div>
+            <div className="flex items-center gap-2"><span className="rounded-full bg-[#F7E7E8] px-3 py-1.5 text-sm font-bold">{technicianApplications.length} applications</span><select value={technicianApplicationType} onChange={e=>setTechnicianApplicationType(e.target.value as 'ALL'|'INDIVIDUAL'|'COMPANY')} className="rounded-lg border border-[#E7E1E1] bg-white px-3 py-2 text-sm"><option value="ALL">All applicants</option><option value="INDIVIDUAL">Individuals</option><option value="COMPANY">Companies</option></select></div>
+          </div>
+          {technicianApplicationsError&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{technicianApplicationsError}</p>}
+          {technicianApplicationsLoading&&<p className="rounded-xl bg-white p-5 text-sm text-[#777]">Loading applications…</p>}
+          {!technicianApplicationsLoading&&!technicianApplicationsError&&technicianApplications.length===0&&<p className="rounded-xl border border-dashed bg-white p-6 text-sm text-[#777]">No technician applications have been submitted.</p>}
+          {(['PENDING REVIEW','UNDER VERIFICATION','ON HOLD','APPROVED','REJECTED'] as string[]).map(stage=>{const items=technicianApplications.filter(a=>(technicianApplicationType==='ALL'||a.applicantType===technicianApplicationType)&&a.status===stage);return <div key={stage} className="rounded-xl border border-[#E7E1E1] bg-white p-4"><div className="mb-3 flex items-center justify-between"><h4 className="text-sm font-extrabold">{stage}</h4><span className="rounded-full bg-[#F7E7E8] px-2.5 py-1 text-xs font-bold">{items.length}</span></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{items.map(app=><button key={app.applicationRef} onClick={()=>setSelectedTechnicianApplication(app)} className="rounded-xl border border-[#E7E1E1] p-4 text-left transition hover:border-[#BB0D15] hover:shadow-sm"><div className="flex items-start justify-between gap-2"><div><p className="font-bold">{app.applicantType==='COMPANY'?(app.companyName||'Registered company'):app.applicantName}</p><p className="mt-1 text-xs text-[#BB0D15]">{app.applicantType==='COMPANY'?'Company application':'Individual application'}</p></div><span className="rounded-full bg-[#F5F3F3] px-2 py-1 text-[10px] font-bold">{app.applicationRef}</span></div><p className="mt-3 text-xs text-[#777]">{[app.town,app.county].filter(Boolean).join(', ')||'Location not supplied'}</p><p className="mt-2 line-clamp-2 text-xs text-[#555]">{(app.specialties||[]).join(' · ')||'Specialties not listed'}</p><p className="mt-3 text-[10px] text-[#999]">Submitted {app.createdAt?new Date(app.createdAt).toLocaleDateString():'—'} · View application →</p></button>)}</div></div>})}
+        </section>}
+        {selectedTechnicianApplication && activeArea==='Technician applications' && <div className="fixed inset-0 z-[75] flex justify-end bg-[#1D1D1D]/50" onMouseDown={e=>{if(e.target===e.currentTarget)setSelectedTechnicianApplication(null);}}><section className="h-full w-full max-w-2xl overflow-y-auto bg-white p-5 shadow-2xl"><div className="flex items-start justify-between border-b pb-4"><div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">{selectedTechnicianApplication.applicationRef}</p><h3 className="mt-1 text-xl font-extrabold">{selectedTechnicianApplication.applicantType==='COMPANY'?selectedTechnicianApplication.companyName:selectedTechnicianApplication.applicantName}</h3><p className="text-sm text-[#777]">{selectedTechnicianApplication.applicantType==='COMPANY'?'Registered company':'Individual technician'} · {selectedTechnicianApplication.status}</p></div><button onClick={()=>setSelectedTechnicianApplication(null)} className="rounded-lg border p-2" aria-label="Close application"><X size={18}/></button></div><div className="mt-5 grid gap-3 sm:grid-cols-2">{[['Applicant / representative',selectedTechnicianApplication.applicantName],['Email',selectedTechnicianApplication.email],['Phone',selectedTechnicianApplication.phone],['Location',[selectedTechnicianApplication.town,selectedTechnicianApplication.county].filter(Boolean).join(', ')],['Company registration',selectedTechnicianApplication.companyRegistrationNumber],['Experience (years)',selectedTechnicianApplication.experienceYears]].filter(x=>x[1]!=null&&String(x[1])!=='').map(([label,value])=><div key={String(label)} className="rounded-xl border p-3"><p className="text-xs text-[#888]">{label}</p><p className="mt-1 break-words text-sm font-semibold">{String(value)}</p></div>)}</div><div className="mt-4 rounded-xl border p-4"><h4 className="font-extrabold">Trade specialties</h4><div className="mt-2 flex flex-wrap gap-2">{(selectedTechnicianApplication.specialties||[]).map((s:string)=><span key={s} className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-semibold text-[#A80B12]">{s}</span>)}</div></div><div className="mt-4 rounded-xl border p-4"><h4 className="font-extrabold">Project experience</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#555]">{(selectedTechnicianApplication.projectExperience||[]).map((s:string)=><li key={s}>{s}</li>)}</ul><p className="mt-3 whitespace-pre-wrap text-sm text-[#555]">{selectedTechnicianApplication.experienceSummary||'No additional experience summary provided.'}</p></div><p className="mt-4 text-xs text-[#888]">This view is read-only in this release. Review decisions and vetting status changes will be added with the onboarding workflow, with an auditable approval trail.</p></section></div>}
         {activeArea==='Quotations' && permissions.includes('quotes.view') && <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E1E1] bg-white p-5"><div><h3 className="font-extrabold">Quotations</h3><p className="text-sm text-[#777]">Track each quotation through its current sales and delivery stage.</p></div><div className="flex rounded-xl border border-[#E7E1E1] p-1"><button onClick={()=>setQuoteView('board')} className={`rounded-lg px-3 py-2 text-xs font-bold ${quoteView==='board'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>Board</button><button onClick={()=>setQuoteView('list')} className={`rounded-lg px-3 py-2 text-xs font-bold ${quoteView==='list'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>List</button></div></div>
           {workspaceDataLoading && <p className="text-sm text-[#777]">Loading quotations…</p>}
@@ -654,7 +670,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           {(workspaceData?.technicians||[]).length===0&&!workspaceDataLoading&&<p className="rounded-xl bg-[#F7F7F7] p-4 text-sm text-[#777]">No vetted contractor profiles are currently recorded in this workspace.</p>}
           {renderStatusBoard('technicians','Contractor status',workspaceData?.technicians||[],['status','vettingStatus','availabilityStatus'],['name','fullName','companyName','technicianId','id'],['specialty','county','location'])}
         </section>}
-        {activeArea==='Website enquiries' && <section className="space-y-4">
+        {activeArea==='Contacts' && <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E1E1] bg-white p-5">
             <div><h3 className="font-extrabold text-[#2D2D2D]">Website enquiries</h3><p className="text-sm text-[#777]">Move real customer requests through the HYNOVA follow-up pipeline.</p></div>
             <div className="flex items-center gap-2"><span className="rounded-full bg-[#F7E7E8] px-3 py-1.5 text-sm font-bold">{liveEnquiries.length} records</span><div className="flex rounded-xl border border-[#E7E1E1] p-1"><button onClick={()=>setEnquiryView('board')} className={`rounded-lg px-3 py-2 text-xs font-bold ${enquiryView==='board'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>Board</button><button onClick={()=>setEnquiryView('list')} className={`rounded-lg px-3 py-2 text-xs font-bold ${enquiryView==='list'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>List</button></div></div>
