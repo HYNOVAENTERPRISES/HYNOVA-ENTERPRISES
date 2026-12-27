@@ -1,7 +1,7 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
 import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
 import { dispatchWorkflowStageEvent } from '../shared/workflowSync';
-import { calculateDepositAmountKes, canAdvanceDeliveryStage, canCompleteDeliveryProject, warrantyEndDate } from '../shared/commercialLifecycle';
+import { calculateDepositAmountKes, canAdvanceDeliveryStage, canCompleteDeliveryProject, canAcceptQuoteWorkflow, warrantyEndDate } from '../shared/commercialLifecycle';
 import { enqueueNotionTaskSync, processNotionTaskSyncQueue, importNotionTaskUpdates, linkPortalUserToNotion } from '../shared/notionTaskSync';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
@@ -1711,9 +1711,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         : await env.DB.prepare("SELECT quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,grand_total_kes,status FROM quotes WHERE (tenant_id=? OR organization_id=?) AND quote_ref=?")
           .bind(tenantId,tenantId,quoteRef).first<{quote_ref:string;tenant_id:string;organization_id:string|null;user_id:string;purchaser_name:string;project_scope:string;grand_total_kes:number;status:string}>();
       if (!quote) return json({success:false,error:'Quote not found.'},404);
-      const workflow=await env.DB.prepare("SELECT workflow_id,status FROM project_workflows WHERE quote_ref=? AND organization_id=?")
-        .bind(quoteRef,quote.organization_id||quote.tenant_id).first<{workflow_id:string;status:string}>();
-      if(workflow&&!['QUOTE_APPROVED','CUSTOMER_ACCEPTED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION','COMPLETED'].includes(workflow.status))return json({success:false,error:'This quotation has not passed the required management approval workflow.'},409);
+      const workflow=await env.DB.prepare("SELECT workflow_id,status,management_approval_required,management_approved_at,management_approved_by FROM project_workflows WHERE quote_ref=? AND organization_id=?")
+        .bind(quoteRef,quote.organization_id||quote.tenant_id).first<{workflow_id:string;status:string;management_approval_required:number;management_approved_at:string|null;management_approved_by:string|null}>();
+      if(status==='Accepted'&&(!workflow||!canAcceptQuoteWorkflow(workflow.status,workflow.management_approval_required,workflow.management_approved_at,workflow.management_approved_by)))return json({success:false,error:'This quotation has not passed the required management approval workflow.'},409);
       const alreadyAccepted=auth.role==='CUSTOMER'&&quote.status==='Accepted'&&status==='Accepted';
       if(auth.role==='CUSTOMER'&&quote.status!=='Active Quote'&&!alreadyAccepted)return json({success:false,error:'This quotation is no longer awaiting your response.'},409);
       if(!alreadyAccepted){
