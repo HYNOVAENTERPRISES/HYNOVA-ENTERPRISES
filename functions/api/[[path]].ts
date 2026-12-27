@@ -1180,6 +1180,29 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, customer });
   }
 
+  const customerStatusMatch = path.match(/^\/api\/sheets\/customer\/([^/]+)\/status$/);
+  if (method === 'PATCH' && customerStatusMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'customers.manage');
+    if (denied) return denied;
+    if (!auth.tenantId) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
+    const customerId = decodeURIComponent(customerStatusMatch[1]);
+    const status = typeof body.status === 'string' ? body.status.trim() : '';
+    if (!['New','Active','Completed'].includes(status)) return json({ success: false, error: 'Choose New, Active or Completed.' }, 400);
+    const record = await env.DB.prepare(`SELECT tenant_id, organization_id, data_json FROM tenant_records
+      WHERE record_id = ? AND collection = 'customers' AND (tenant_id = ? OR organization_id = ?) LIMIT 1`)
+      .bind(customerId, auth.tenantId, auth.tenantId).first<{tenant_id:string;organization_id:string|null;data_json:string}>();
+    if (!record) return json({ success: false, error: 'Customer record not found.' }, 404);
+    let customer: Record<string, unknown>;
+    try { customer = JSON.parse(record.data_json) as Record<string, unknown>; }
+    catch { return json({ success: false, error: 'Customer record could not be read.' }, 500); }
+    customer.lifecycleStatus = status;
+    customer.statusUpdatedAt = new Date().toISOString();
+    await saveTenantRecord(env, record.tenant_id, record.organization_id, 'customers', customerId, customer);
+    return json({ success: true, customerId, status });
+  }
+
   const customerNoteMatch = path.match(/^\/api\/sheets\/customer\/([^/]+)\/notes$/);
   if (method === 'POST' && customerNoteMatch) {
     const auth = await requireAuth(request, env);
