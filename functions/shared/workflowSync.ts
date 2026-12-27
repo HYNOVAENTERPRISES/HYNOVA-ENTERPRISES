@@ -174,10 +174,18 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
     .bind(event.eventId,event.createdAt,event.createdAt).run();
   }
 
-  let emailStatus: 'sent' | 'skipped' | 'failed' = prior?.email_status==='sent'?'sent':'skipped';
-  let emailError = '';
-  try {
-    if (prior?.email_status !== 'sent' && env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
+  let internalEmailStatus: 'sent' | 'skipped' | 'failed' = 'skipped';
+  let internalEmailError = '';
+  let externalEmailStatus: 'sent' | 'skipped' | 'failed' = 'skipped';
+  let externalEmailError = '';
+
+  // Track internal and external email outcomes separately. A failure in one
+  // channel must not cause a successful recipient group to receive duplicates.
+  const internalReceipt = await env.DB.prepare("SELECT status FROM workflow_delivery_receipts WHERE event_id=? AND channel='internal_email'").bind(event.eventId).first<{status:string}>();
+  if (internalReceipt?.status === 'sent') {
+    internalEmailStatus = 'sent';
+  } else if (env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
+    try {
       for (const recipient of recipients.results.filter(row => row.email)) {
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -191,30 +199,47 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
         });
         if (!response.ok) throw new Error('Internal Resend delivery failed: ' + (await response.text()).slice(0,300));
       }
-      const externalTemplate = externalTemplateFor(event);
-      if (externalTemplate && event.externalRecipientEmail && event.externalAudience) {
-        const greeting = event.externalRecipientName ? 'Hello ' + escapeHtml(event.externalRecipientName) + ',' : 'Hello,';
-        const response = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from: env.RESEND_FROM_EMAIL,
-            to: [event.externalRecipientEmail],
-            subject: externalTemplate.subject,
-            html: '<div style="font-family:Arial,sans-serif;color:#2d2d2d;max-width:600px"><div style="background:#2d2d2d;color:#fff;padding:22px"><strong style="color:#e6a4a7">HYNOVA ENTERPRISES</strong><h2>' + externalTemplate.heading + '</h2></div><div style="padding:22px">' + greeting + '<p>' + externalTemplate.body + '</p><p>Reference: ' + escapeHtml(event.entityId) + '</p><p>For assistance, reply to this email or contact the HYNOVA team.</p><p style="color:#777;font-size:12px">LIMITLESS ACCESS</p></div></div>'
-          })
-        });
-        if (!response.ok) throw new Error('External ' + event.externalAudience + ' email delivery failed: ' + (await response.text()).slice(0,300));
-      }
-      emailStatus = 'sent';
+      internalEmailStatus = 'sent';
+      await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,completed_at,updated_at) VALUES (?,'internal_email','sent',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='sent',attempts=workflow_delivery_receipts.attempts+1,completed_at=excluded.completed_at,updated_at=excluded.updated_at").bind(event.eventId,event.createdAt,event.createdAt).run();
+    } catch (error) {
+      internalEmailStatus = 'failed';
+      internalEmailError = error instanceof Error ? error.message : 'Internal email delivery failed.';
+      await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,last_error,updated_at) VALUES (?,'internal_email','failed',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='failed',attempts=workflow_delivery_receipts.attempts+1,last_error=excluded.last_error,updated_at=excluded.updated_at").bind(event.eventId,internalEmailError,event.createdAt).run();
     }
-  } catch (error) {
-    emailStatus = 'failed';
-    emailError = error instanceof Error ? error.message : 'Email delivery failed.';
   }
 
-  if (emailStatus === 'sent') await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,completed_at,updated_at) VALUES (?,'external_email','sent',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='sent',attempts=workflow_delivery_receipts.attempts+1,completed_at=excluded.completed_at,updated_at=excluded.updated_at").bind(event.eventId,event.createdAt,event.createdAt).run();
-  else if (emailStatus === 'failed') await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,last_error,updated_at) VALUES (?,'external_email','failed',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='failed',attempts=workflow_delivery_receipts.attempts+1,last_error=excluded.last_error,updated_at=excluded.updated_at").bind(event.eventId,emailError,event.createdAt).run();
+  const externalTemplate = externalTemplateFor(event);
+  const externalReceipt = await env.DB.prepare("SELECT status FROM workflow_delivery_receipts WHERE event_id=? AND channel='external_email'").bind(event.eventId).first<{status:string}>();
+  if (externalReceipt?.status === 'sent') {
+    externalEmailStatus = 'sent';
+  } else if (env.RESEND_API_KEY && env.RESEND_FROM_EMAIL && externalTemplate && event.externalRecipientEmail && event.externalAudience) {
+    try {
+      const greeting = event.externalRecipientName ? 'Hello ' + escapeHtml(event.externalRecipientName) + ',' : 'Hello,';
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: env.RESEND_FROM_EMAIL,
+          to: [event.externalRecipientEmail],
+          subject: externalTemplate.subject,
+          html: '<div style="font-family:Arial,sans-serif;color:#2d2d2d;max-width:600px"><div style="background:#2d2d2d;color:#fff;padding:22px"><strong style="color:#e6a4a7">HYNOVA ENTERPRISES</strong><h2>' + externalTemplate.heading + '</h2></div><div style="padding:22px">' + greeting + '<p>' + externalTemplate.body + '</p><p>Reference: ' + escapeHtml(event.entityId) + '</p><p>For assistance, reply to this email or contact the HYNOVA team.</p><p style="color:#777;font-size:12px">LIMITLESS ACCESS</p></div></div>'
+        })
+      });
+      if (!response.ok) throw new Error('External ' + event.externalAudience + ' email delivery failed: ' + (await response.text()).slice(0,300));
+      externalEmailStatus = 'sent';
+      await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,completed_at,updated_at) VALUES (?,'external_email','sent',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='sent',attempts=workflow_delivery_receipts.attempts+1,completed_at=excluded.completed_at,updated_at=excluded.updated_at").bind(event.eventId,event.createdAt,event.createdAt).run();
+    } catch (error) {
+      externalEmailStatus = 'failed';
+      externalEmailError = error instanceof Error ? error.message : 'External email delivery failed.';
+      await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,last_error,updated_at) VALUES (?,'external_email','failed',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='failed',attempts=workflow_delivery_receipts.attempts+1,last_error=excluded.last_error,updated_at=excluded.updated_at").bind(event.eventId,externalEmailError,event.createdAt).run();
+    }
+  }
+
+  const emailStatus: 'sent' | 'skipped' | 'failed' =
+    internalEmailStatus === 'failed' || externalEmailStatus === 'failed' ? 'failed' :
+    internalEmailStatus === 'sent' || externalEmailStatus === 'sent' ? 'sent' : 'skipped';
+  const emailError = [internalEmailError,externalEmailError].filter(Boolean).join(' | ');
+
 
   let notionStatus: 'synced' | 'skipped' | 'failed' = prior?.notion_status==='synced'?'synced':'skipped';
   let notionError = '';
