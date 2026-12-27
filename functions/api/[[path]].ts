@@ -1777,7 +1777,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const canViewSales=canViewLeads&&hasHynovaPermission(role,'quotes.prepare');
       const canViewProjects=hasHynovaPermission(role,'projects.view')||hasHynovaPermission(role,'jobs.view_assigned');
       const pipelines=[
-        {id:'sales-enquiries',name:'Sales & enquiries',entityType:'lead',canMove:canViewLeads,stages:['New','Assigned','Contacted','Survey booked','Survey completed','Qualification','Quote preparation','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost']},
+        {id:'sales-enquiries',name:'Sales & enquiries',entityType:'lead',canMove:hasHynovaPermission(role,'enquiries.manage'),stages:['New','Assigned','Contacted','Survey booked','Survey completed','Qualification','Quote preparation','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost']},
         {id:'technician-onboarding',name:'Technician network',entityType:'technician_application',canMove:true,stages:['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected']},
         {id:'project-delivery',name:'Project delivery',entityType:'job',canMove:canManageProjects||hasHynovaPermission(role,'jobs.manage_dispatch'),stages:['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold']}
       ];
@@ -1816,11 +1816,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const stage=typeof body.stage==='string'?body.stage.trim():'';
       if(entityType==='lead'){
         if(!hasHynovaPermission(role,'enquiries.manage'))return json({success:false,error:'Your role cannot move enquiry stages.'},403);
-        const allowed=['New','Assigned','Contacted','Survey booked','Survey completed','Quote preparation','Quote sent','Won','Lost'];
-        if(!allowed.includes(stage))return json({success:false,error:'Invalid enquiry stage.'},400);
+        const allowed=['New','Assigned','Contacted','Survey booked','Survey completed','Qualification','Quote preparation','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
+        if(!allowed.includes(stage))return json({success:false,error:'Invalid sales or enquiry stage.'},400);
         const row=await env.DB.prepare("SELECT follow_up_status FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{follow_up_status:string}>();
         if(!row)return json({success:false,error:'Enquiry not found.'},404);
-        const sourceStatus=({'New':'New','Assigned':'Contacted','Contacted':'Contacted','Survey booked':'Survey Booked','Survey completed':'Survey Completed','Quote preparation':'Quote Prepared','Quote sent':'Quote Prepared','Won':'Converted','Lost':'Closed'} as Record<string,string>)[stage];
+        const sourceStatus=({'New':'New','Assigned':'Contacted','Contacted':'Contacted','Survey booked':'Survey Booked','Survey completed':'Survey Completed','Qualification':'Contacted','Quote preparation':'Quote Prepared','Site survey':'Survey Requested','Costing':'Quote Prepared','Quote approval':'Quote Prepared','Quote issued':'Quote Prepared','Follow-up':'Quote Prepared','Won':'Converted','Lost':'Closed'} as Record<string,string>)[stage];
         await env.DB.batch([
           env.DB.prepare("UPDATE lead_enquiries SET follow_up_status=?,updated_at=? WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(sourceStatus,now,entityId,tenantId,tenantId),
           env.DB.prepare("INSERT INTO lead_enquiry_activity (activity_id,lead_ref,organization_id,actor_user_id,action,previous_status,new_status,created_at) VALUES (?,?,?,?,'STATUS_CHANGED',?,?,?)").bind(id('HYN-ACT'),entityId,tenantId,auth.user.user_id,row.follow_up_status,sourceStatus,now),
