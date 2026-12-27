@@ -2192,8 +2192,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const jobId=decodeURIComponent(projectCompleteMatch[1]);
       const job=await env.DB.prepare("SELECT j.job_id,j.status,j.site_location,q.purchaser_name,u.email AS customer_email,o.quote_ref FROM jobs j LEFT JOIN orders o ON o.order_id=j.order_id LEFT JOIN quotes q ON q.quote_ref=o.quote_ref LEFT JOIN users u ON u.user_id=q.user_id WHERE j.job_id=? AND (j.tenant_id=? OR j.organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string;site_location:string|null;purchaser_name:string|null;customer_email:string|null;quote_ref:string|null}>();
       if(!job)return json({success:false,error:'Project delivery job not found.'},404);
-      const signoff=await env.DB.prepare("SELECT signoff_id,status FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string}>();
-      if(!canCompleteDeliveryProject(job.status,signoff?.status))return json({success:false,error:'The project must be at Handover with a recorded signed handover before completion.'},409);
+      const signoff=await env.DB.prepare("SELECT signoff_id,status,signoff_notes FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string;signoff_notes:string|null}>();
+      if(!signoff||!canCompleteDeliveryProject(job.status,signoff.status))return json({success:false,error:'The project must be at Handover with a recorded signed handover before completion.'},409);
       if(job.status!=='Completed'){
         await env.DB.batch([
           env.DB.prepare("UPDATE jobs SET status='Completed',completed_at=COALESCE(completed_at,?) WHERE job_id=? AND organization_id=?").bind(now,jobId,tenantId),
