@@ -241,3 +241,31 @@ export const importNotionTaskUpdates = async (env: NotionTaskSyncEnv, limit = 50
   }
   return {updated,ignored};
 };
+
+export const linkPortalUserToNotion = async (
+  env: NotionTaskSyncEnv,
+  organizationId: string,
+  userId: string,
+  notionUserId: string
+): Promise<{userId:string;notionUserId:string;notionUserName:string|null}> => {
+  if (!/^[0-9a-f-]{32,36}$/i.test(notionUserId)) throw new Error('A valid Notion user ID is required.');
+  const member = await env.DB.prepare(
+    "SELECT u.user_id FROM users u JOIN tenant_memberships tm ON tm.user_id=u.user_id WHERE u.user_id=? AND tm.tenant_id=? AND tm.status='active'"
+  ).bind(userId,organizationId).first<{user_id:string}>();
+  if (!member) throw new Error('The selected portal user is not an active member of this workspace.');
+  const notionUser = await requestNotion(env,'/users/'+encodeURIComponent(notionUserId),'GET');
+  if (String(notionUser.id||'') !== notionUserId) throw new Error('Notion returned a different user identity.');
+  const notionName = typeof notionUser.name === 'string' ? notionUser.name : null;
+  const notionUrl = typeof notionUser.url === 'string' ? notionUser.url : null;
+  const now = new Date().toISOString();
+  await env.DB.prepare(`
+    INSERT INTO portal_notion_user_links
+      (organization_id,user_id,notion_user_id,notion_user_url,created_at,updated_at)
+    VALUES (?,?,?,?,?,?)
+    ON CONFLICT(organization_id,user_id) DO UPDATE SET
+      notion_user_id=excluded.notion_user_id,
+      notion_user_url=excluded.notion_user_url,
+      updated_at=excluded.updated_at
+  `).bind(organizationId,userId,notionUserId,notionUrl,now,now).run();
+  return {userId,notionUserId,notionUserName:notionName};
+};
