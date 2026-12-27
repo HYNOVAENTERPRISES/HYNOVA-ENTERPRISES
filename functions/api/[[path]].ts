@@ -2153,9 +2153,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if(!['Ready','Signed'].includes(requestedStatus))return json({success:false,error:'Handover status must be Ready or Signed.'},400);
       const job=await env.DB.prepare("SELECT job_id,status FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string}>();
       if(!job)return json({success:false,error:'Project delivery job not found.'},404);
-      if(job.status!=='Handover'&&job.status!=='Completed')return json({success:false,error:'Move the verified project to Handover before recording sign-off.'},409);
-      const existing=await env.DB.prepare("SELECT signoff_id,status,signoff_notes FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string;signoff_notes:string|null}>();
-      if(requestedStatus==='Signed'&&existing?.status!=='Ready'&&existing?.status!=='Signed')return json({success:false,error:'Mark handover Ready and capture its evidence before signing it off.'},409);
+      if(job.status==='Completed')return json({success:false,error:'A completed project handover cannot be changed.'},409);
+       if(job.status!=='Handover')return json({success:false,error:'Move the verified project to Handover before recording sign-off.'},409);
+      const existing=await env.DB.prepare("SELECT signoff_id,status,signoff_notes,evidence_url FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string;signoff_notes:string|null;evidence_url:string|null}>();
+      if(existing?.status==='Signed'&&requestedStatus==='Ready')return json({success:false,error:'A signed handover cannot be downgraded to Ready.'},409);
+       if(requestedStatus==='Signed'&&existing?.status!=='Ready'&&existing?.status!=='Signed')return json({success:false,error:'Mark handover Ready and capture its evidence before signing it off.'},409);
+       if(requestedStatus==='Signed'&&body.customerAcknowledged!==true)return json({success:false,error:'Confirm that the customer has acknowledged the handover before signing.'},400);
+       if(requestedStatus==='Signed'&&!existing?.evidence_url&&!existing?.signoff_notes&&!String(body.evidenceUrl||'').trim()&&!String(body.notes||'').trim())return json({success:false,error:'Record handover evidence or notes before signing.'},409);
       const signoffId=existing?.signoff_id||createRecordId('HYN-SIGN');
       const evidenceUrl=typeof body.evidenceUrl==='string'?body.evidenceUrl.trim().slice(0,1000):'';
       if(evidenceUrl){try{const parsed=new URL(evidenceUrl);if(!['http:','https:'].includes(parsed.protocol))throw new Error();}catch{return json({success:false,error:'Handover evidence must be a valid HTTPS or HTTP URL.'},400);}}
