@@ -23,3 +23,13 @@ export const warrantyEndDate = (startsAt: string, months: number): string => {
   end.setUTCMonth(end.getUTCMonth() + months);
   return end.toISOString();
 };
+
+export const canAcceptQuoteWorkflow = (
+  status: string,
+  managementApprovalRequired: number,
+  managementApprovedAt: string | null,
+  managementApprovedBy: string | null
+): boolean => {
+  const approvedOrLater = ['QUOTE_APPROVED','CUSTOMER_ACCEPTED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION','COMPLETED'].includes(status);
+  return approvedOrLater && (managementApprovalRequired !== 1 || Boolean(managementApprovedAt && managementApprovedBy));
+};
