@@ -59,3 +59,17 @@ CREATE TABLE IF NOT EXISTS project_lifecycle_events (
 );
 CREATE INDEX IF NOT EXISTS idx_project_lifecycle_job
   ON project_lifecycle_events(organization_id,job_id,created_at);
+
+-- Per-channel receipts make retries idempotent: successful side effects are never repeated.
+CREATE TABLE IF NOT EXISTS workflow_delivery_receipts (
+  event_id TEXT NOT NULL REFERENCES workflow_event_outbox(event_id),
+  channel TEXT NOT NULL CHECK(channel IN ('internal_in_app','internal_email','external_email','notion_project')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','sent','synced','skipped','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  completed_at TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(event_id,channel)
+);
+CREATE INDEX IF NOT EXISTS idx_workflow_delivery_receipts_status
+  ON workflow_delivery_receipts(status,updated_at);
