@@ -168,6 +168,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     } catch(e) { setWorkspaceDataError(e instanceof Error ? e.message : 'Quotation status could not be updated.'); }
   };
   const matchesCustomer = (record:any, customer:any) => {
+    if (!customer || typeof customer !== 'object') return false;
     const email=String(customer.purchaserEmail||'').trim().toLowerCase(), phone=String(customer.purchaserPhone||'').replace(/\\D/g,''), name=String(customer.purchaserName||customer.customerName||'').trim().toLowerCase();
     const recordEmail=String(record.purchaserEmail||record.customer_email||record.customerEmail||'').trim().toLowerCase(), recordPhone=String(record.purchaserPhone||record.customer_phone||record.customerPhone||'').replace(/\\D/g,''), recordName=String(record.purchaserName||record.customer_name||record.customerName||'').trim().toLowerCase();
     return Boolean((email&&recordEmail===email)||(phone&&recordPhone===phone)||(name&&recordName===name));
