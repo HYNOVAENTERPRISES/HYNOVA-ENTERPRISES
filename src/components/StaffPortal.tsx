@@ -10,6 +10,8 @@ const STAFF_ROLES = new Set(['OWNER','SALES','OPERATIONS','FINANCE','DISPATCH','
 const areas: Array<[string,string,string,string]> = [
   ['Website enquiries','Review customer requests and manage the follow-up pipeline.','enquiries.view','SALES · OPERATIONS · EXECUTIVE'],
   ['Customer records','Access customer information required for authorised work.','customers.view','SALES · OPERATIONS'],
+  ['Tasks and activity','Coordinate follow-ups, appointments and assigned team work.','enquiries.view','SALES · OPERATIONS · DISPATCH'],
+  ['Conversations inbox','Keep customer and internal conversations together.','enquiries.view','SALES · OPERATIONS'],
   ['Quotations','Prepare and review quotations within your approval authority.','quotes.view','SALES · OPERATIONS · FINANCE · EXECUTIVE'],
   ['Project delivery','Coordinate surveys, procurement and project execution.','projects.view','OPERATIONS · FINANCE · EXECUTIVE'],
   ['Assigned jobs','View assigned work orders and coordinate technician schedules.','jobs.view_assigned','DISPATCH'],
@@ -64,6 +66,16 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [customerNoteSaving,setCustomerNoteSaving] = useState(false);
   const [customerProfileError,setCustomerProfileError] = useState('');
   const [financeRecords,setFinanceRecords] = useState<{invoices:any[];payments:any[]}>({invoices:[],payments:[]});
+  const [crmTasks,setCrmTasks] = useState<Array<Record<string,any>>>([]);
+  const [crmConversations,setCrmConversations] = useState<Array<Record<string,any>>>([]);
+  const [crmTaskTitle,setCrmTaskTitle] = useState('');
+  const [crmTaskDescription,setCrmTaskDescription] = useState('');
+  const [crmTaskDue,setCrmTaskDue] = useState('');
+  const [crmTaskPriority,setCrmTaskPriority] = useState('Normal');
+  const [crmTaskBusy,setCrmTaskBusy] = useState(false);
+  const [crmTaskError,setCrmTaskError] = useState('');
+  const [crmInboxError,setCrmInboxError] = useState('');
+  const [crmNewConversation,setCrmNewConversation] = useState('');
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
   const [notificationsOpen,setNotificationsOpen] = useState(false);
   const [profileOpen,setProfileOpen] = useState(false);
@@ -114,6 +126,38 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     })();
     return () => { active = false; };
   }, [identity]);
+  useEffect(() => {
+    if (!identity || !['Tasks and activity','Conversations inbox'].includes(activeArea)) return;
+    let active=true;
+    (async()=>{
+      try {
+        const headers=await getAuthHeaders();
+        if(activeArea==='Tasks and activity'){
+          const response=await fetch(getApiUrl('/api/staff/crm/tasks'),{credentials:'include',headers});
+          const data=await response.json() as {success?:boolean;tasks?:Array<Record<string,any>>;error?:string};
+          if(!response.ok||!data.success)throw new Error(data.error||'Tasks could not be loaded.');
+          if(active)setCrmTasks(data.tasks||[]);
+        } else {
+          const response=await fetch(getApiUrl('/api/staff/crm/conversations'),{credentials:'include',headers});
+          const data=await response.json() as {success?:boolean;conversations?:Array<Record<string,any>>;error?:string};
+          if(!response.ok||!data.success)throw new Error(data.error||'Conversations could not be loaded.');
+          if(active)setCrmConversations(data.conversations||[]);
+        }
+      } catch(e){if(active){const message=e instanceof Error?e.message:'CRM data could not be loaded.';if(activeArea==='Tasks and activity')setCrmTaskError(message);else setCrmInboxError(message);}}
+    })();
+    return()=>{active=false;};
+  },[identity,activeArea]);
+  const createCrmTask=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!crmTaskTitle.trim())return;setCrmTaskBusy(true);setCrmTaskError('');
+    try{const response=await fetch(getApiUrl('/api/staff/crm/tasks'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({title:crmTaskTitle,description:crmTaskDescription,dueAt:crmTaskDue?new Date(crmTaskDue).toISOString():null,priority:crmTaskPriority})});const data=await response.json() as {success?:boolean;task?:Record<string,any>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Task could not be saved.');setCrmTasks(items=>[data.task||{},...items]);setCrmTaskTitle('');setCrmTaskDescription('');setCrmTaskDue('');setCrmTaskPriority('Normal');}catch(e){setCrmTaskError(e instanceof Error?e.message:'Task could not be saved.');}finally{setCrmTaskBusy(false);}
+  };
+  const updateCrmTask=async(taskId:string,status:string)=>{
+    try{const response=await fetch(getApiUrl('/api/staff/crm/tasks/'+encodeURIComponent(taskId)),{method:'PATCH',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({status})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Task status could not be updated.');setCrmTasks(items=>items.map(task=>task.task_id===taskId?{...task,status}:task));}catch(e){setCrmTaskError(e instanceof Error?e.message:'Task status could not be updated.');}
+  };
+  const createInternalConversation=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!crmNewConversation.trim())return;
+    try{const response=await fetch(getApiUrl('/api/staff/crm/conversations'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({channel:'internal',subject:crmNewConversation})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Conversation could not be created.');setCrmNewConversation('');const refresh=await fetch(getApiUrl('/api/staff/crm/conversations'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {conversations?:Array<Record<string,any>>};setCrmConversations(result.conversations||[]);}catch(e){setCrmInboxError(e instanceof Error?e.message:'Conversation could not be created.');}
+  };
   useEffect(() => {
     if (!identity || !activeArea) { setWorkspaceData(null); setWorkspaceDataError(''); return; }
     let active = true;
@@ -338,7 +382,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
       <div className="px-3 py-5">{!sidebarCollapsed&&<p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">Workspace</p>}<button onClick={()=>setActiveArea('')} className={`mb-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}><LayoutDashboard size={18}/>{!sidebarCollapsed&&'My dashboard'}</button>
       {!sidebarCollapsed&&<p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">My work areas</p>}
       {[
-        {name:'CRM',items:['Website enquiries','Customer records']},
+        {name:'CRM',items:['Website enquiries','Customer records','Tasks and activity','Conversations inbox']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
         {name:'Finance',items:['Finance and payments']},
