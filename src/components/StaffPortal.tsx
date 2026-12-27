@@ -38,6 +38,15 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [workspaceSearch,setWorkspaceSearch] = useState('');
   const [liveSummary,setLiveSummary] = useState<Record<string, any> | null>(null);
   const [liveEnquiries,setLiveEnquiries] = useState<Array<Record<string, any>>>([]);
+  const [selectedEnquiry,setSelectedEnquiry] = useState<Record<string,any>|null>(null);
+  const [enquiryProfile,setEnquiryProfile] = useState<Record<string,any>|null>(null);
+  const [profileLoading,setProfileLoading] = useState(false);
+  const [profileError,setProfileError] = useState('');
+  const [profileNote,setProfileNote] = useState('');
+  const [noteSaving,setNoteSaving] = useState(false);
+  const [enquiryView,setEnquiryView] = useState<'board'|'list'>('board');
+  const [draggingLead,setDraggingLead] = useState('');
+
   const [enquiryError,setEnquiryError] = useState('');
   const [enquiryBusy,setEnquiryBusy] = useState(false);
   const [workspaceData,setWorkspaceData] = useState<Record<string, any[]> | null>(null);
@@ -51,6 +60,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [notificationsOpen,setNotificationsOpen] = useState(false);
   const [profileOpen,setProfileOpen] = useState(false);
   const [mobileNavOpen,setMobileNavOpen] = useState(false);
+  const [expandedMenu,setExpandedMenu] = useState('CRM');
   const signInMethods = getCurrentSignInMethods();
   useEffect(() => {
     let active = true;
@@ -147,6 +157,35 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     } catch(e) { setEnquiryError(e instanceof Error ? e.message : 'Enquiry update failed.'); }
     finally { setEnquiryBusy(false); }
   };
+  const openEnquiryProfile = async (item:Record<string,any>) => {
+    setSelectedEnquiry(item); setEnquiryProfile(null); setProfileError(''); setProfileNote(''); setProfileLoading(true);
+    try {
+      const response = await fetch(getApiUrl('/api/staff/enquiries/' + encodeURIComponent(String(item.lead_ref)) + '/detail'), {credentials:'include',headers:await getAuthHeaders()});
+      const data = await response.json() as {success?:boolean;enquiry?:Record<string,any>;activity?:any[];customer?:Record<string,any>|null;customerId?:string|null;error?:string};
+      if (!response.ok || !data.success) throw new Error(data.error || 'Customer profile could not be loaded.');
+      setEnquiryProfile({enquiry:data.enquiry || item,activity:data.activity || [],customer:data.customer || null,customerId:data.customerId || null});
+    } catch(e) { setProfileError(e instanceof Error ? e.message : 'Customer profile could not be loaded.'); }
+    finally { setProfileLoading(false); }
+  };
+  const saveEnquiryNote = async (event:React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedEnquiry || !profileNote.trim()) return;
+    setNoteSaving(true); setProfileError('');
+    try {
+      const response = await fetch(getApiUrl('/api/staff/enquiries/' + encodeURIComponent(String(selectedEnquiry.lead_ref)) + '/notes'), {method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({note:profileNote.trim()})});
+      const data = await response.json() as {success?:boolean;error?:string};
+      if (!response.ok || !data.success) throw new Error(data.error || 'Internal note could not be saved.');
+      setProfileNote('');
+      await openEnquiryProfile(selectedEnquiry);
+    } catch(e) { setProfileError(e instanceof Error ? e.message : 'Internal note could not be saved.'); }
+    finally { setNoteSaving(false); }
+  };
+  const enquiryStatuses = ['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed'];
+  const moveEnquiry = async (leadRef:string,status:string) => {
+    const current = liveEnquiries.find(item=>item.lead_ref===leadRef);
+    if (!current || current.follow_up_status===status || current.follow_up_status==='Converted') return;
+    await updateEnquiry(leadRef,status);
+  };
   const convertEnquiry = async (leadRef:string) => {
     setEnquiryBusy(true); setEnquiryError('');
     try {
@@ -209,7 +248,16 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
       <div className="flex h-[76px] items-center gap-3 border-b border-[#F0ECEC] px-5"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#BB0D15] text-lg font-black text-white">H</div>{!sidebarCollapsed&&<div><p className="font-black tracking-wide">HYNOVA</p><p className="text-[10px] font-bold tracking-[.18em] text-[#8C8C8C]">LIMITLESS ACCESS</p></div>}<button onClick={()=>setSidebarCollapsed(v=>!v)} className="ml-auto rounded-lg p-2 text-[#777] hover:bg-[#F7F4F4]" aria-label={sidebarCollapsed?'Expand navigation':'Collapse navigation'}>{sidebarCollapsed?<ChevronRight size={17}/>:<ChevronLeft size={17}/>}</button></div>
       <div className="px-3 py-5">{!sidebarCollapsed&&<p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">Workspace</p>}<button onClick={()=>setActiveArea('')} className={`mb-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}><LayoutDashboard size={18}/>{!sidebarCollapsed&&'My dashboard'}</button>
       {!sidebarCollapsed&&<p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">My work areas</p>}
-      {visibleAreas.map(([title])=><button key={title} title={sidebarCollapsed?title:undefined} onClick={()=>setActiveArea(title)} className={`mb-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold ${activeArea===title?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}>{areaIcon(title)}{!sidebarCollapsed&&<span className="truncate">{title}</span>}</button>)}</div>
+      {[
+        {name:'CRM',items:['Website enquiries','Customer records']},
+        {name:'Sales',items:['Quotations']},
+        {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
+        {name:'Finance',items:['Finance and payments']},
+        {name:'Administration',items:['Team access and audit']}
+      ].map(group=>{const items=visibleAreas.filter(([title])=>group.items.includes(title));if(!items.length)return null;return <div key={group.name} className="mb-1">
+        {!sidebarCollapsed&&<button onClick={()=>setExpandedMenu(v=>v===group.name?'':group.name)} className="flex min-h-9 w-full items-center justify-between rounded-lg px-3 text-[10px] font-extrabold uppercase tracking-[.14em] text-[#9A9292] hover:bg-[#F8F5F5]">{group.name}<span>{expandedMenu===group.name?'−':'+'}</span></button>}
+        {(sidebarCollapsed || expandedMenu===group.name) && items.map(([title])=><button key={title} title={sidebarCollapsed?title:undefined} onClick={()=>setActiveArea(title)} className={`mb-1 flex min-h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold ${activeArea===title?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}>{areaIcon(title)}{!sidebarCollapsed&&<span className="truncate">{title}</span>}</button>)}
+      </div>})}</div>
       <div className="mt-auto border-t border-[#F0ECEC] p-3"><button onClick={()=>setAccountOpen(v=>!v)} className="flex min-h-12 w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-[#F7F5F5]"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#2D2D2D] text-xs font-black text-white">{initials}</span>{!sidebarCollapsed&&<span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold">{identity?.email}</span><span className="block text-[10px] text-[#8C8C8C]">{roleLabel}</span></span>}</button><button onClick={onSignOut} className="mt-1 flex min-h-10 w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-[#776D6D] hover:bg-[#F9EDEE] hover:text-[#BB0D15]"><LogOut size={17}/>{!sidebarCollapsed&&'Sign out'}</button></div>
     </aside>
     <div className="min-w-0 flex-1"><header className="sticky top-0 z-30 flex h-[76px] items-center justify-between gap-3 border-b border-[#E9E5E5] bg-white/95 px-4 backdrop-blur sm:px-7"><div className="flex min-w-0 items-center gap-3"><button onClick={()=>setMobileNavOpen(v=>!v)} aria-label="Toggle navigation" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#BB0D15] font-black text-white lg:hidden">{mobileNavOpen?<X size={18}/>:<Menu size={18}/>}</button><div className="min-w-0"><p className="truncate text-xs font-bold uppercase tracking-[.13em] text-[#A80B12]">HYNOVA · {roleLabel}</p><p className="truncate text-sm font-semibold text-[#5C5555]">{activeArea||'My dashboard'}</p></div></div><div className="flex items-center gap-2"><label className="hidden min-w-[190px] items-center gap-2 rounded-xl border border-[#E9E5E5] bg-[#FAF9F9] px-3 md:flex"><Search size={16} className="text-[#9A9292]"/><input value={workspaceSearch} onChange={e=>setWorkspaceSearch(e.target.value)} placeholder="Search workspaces…" className="h-10 min-w-0 bg-transparent text-sm outline-none"/></label><div className="relative"><button onClick={()=>setNotificationsOpen(v=>!v)} aria-label="Open notifications" className="relative grid h-10 w-10 place-items-center rounded-xl border border-[#E9E5E5] text-[#625B5B] hover:bg-[#F8F5F5]"><Bell size={18}/></button>{notificationsOpen&&<div className="absolute right-0 top-12 z-50 w-[min(340px,calc(100vw-2rem))] rounded-2xl border border-[#E9E5E5] bg-white p-4 shadow-xl"><div className="flex items-center justify-between"><p className="font-extrabold">Notifications</p><button onClick={()=>setNotificationsOpen(false)} aria-label="Close notifications"><X size={16}/></button></div><div className="mt-4 rounded-xl bg-[#F8F6F6] p-4"><p className="text-sm font-semibold">Your team activity will appear here</p><p className="mt-1 text-xs leading-5 text-[#777]">Updates, customer messages, assignments and approvals relevant to your role will be collected here as the activity feed is connected.</p></div></div>}</div><button onClick={()=>setProfileOpen(v=>!v)} className="flex h-10 items-center gap-2 rounded-xl border border-[#E9E5E5] px-2 hover:bg-[#F8F5F5]"><span className="grid h-7 w-7 place-items-center rounded-full bg-[#2D2D2D] text-[10px] font-black text-white">{initials}</span><span className="hidden max-w-[130px] truncate text-xs font-bold sm:block">{identity?.email?.split('@')[0]}</span></button></div></header>
@@ -280,17 +328,50 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           {(workspaceData?.technicians || []).length===0 && <p className="rounded-xl bg-[#F7F7F7] p-4 text-sm text-[#777]">No vetted contractor profiles are currently recorded in this workspace.</p>}
           {(workspaceData?.technicians || []).map((item:any)=><article key={item.technicianId || item.id || JSON.stringify(item)} className="rounded-xl border border-[#E7E1E1] p-4"><p className="font-bold">{item.name || item.fullName || item.companyName || 'Contractor'}</p><p className="text-sm">{item.specialty || item.specialties?.join?.(', ') || ''}</p><p className="text-xs text-[#777]">{item.county || item.location || ''} · {item.status || 'Profile recorded'}</p></article>)}
         </section>}
-        {activeArea==='Website enquiries' && <section className="rounded-2xl border border-[#E7E1E1] bg-white p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-extrabold text-[#2D2D2D]">Live website enquiries</h3><p className="text-sm text-[#777]">Real customer requests from the HYNOVA website.</p></div><span className="rounded-full bg-[#F7E7E8] px-3 py-1 text-sm font-bold">{liveEnquiries.length} records</span></div>
+        {activeArea==='Website enquiries' && <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E1E1] bg-white p-5">
+            <div><h3 className="font-extrabold text-[#2D2D2D]">Website enquiries</h3><p className="text-sm text-[#777]">Move real customer requests through the HYNOVA follow-up pipeline.</p></div>
+            <div className="flex items-center gap-2"><span className="rounded-full bg-[#F7E7E8] px-3 py-1.5 text-sm font-bold">{liveEnquiries.length} records</span><div className="flex rounded-xl border border-[#E7E1E1] p-1"><button onClick={()=>setEnquiryView('board')} className={`rounded-lg px-3 py-2 text-xs font-bold ${enquiryView==='board'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>Board</button><button onClick={()=>setEnquiryView('list')} className={`rounded-lg px-3 py-2 text-xs font-bold ${enquiryView==='list'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>List</button></div></div>
+          </div>
           {enquiryError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{enquiryError}</p>}
-          {liveEnquiries.length===0 && <p className="rounded-xl bg-[#F7F7F7] p-4 text-sm text-[#777]">No enquiries are currently available.</p>}
-          {liveEnquiries.map(item => <article key={item.lead_ref} className="rounded-xl border border-[#E7E1E1] p-4">
-            <div className="flex flex-wrap justify-between gap-3"><div><p className="font-bold">{item.customer_name}</p><p className="text-xs text-[#777]">{item.lead_ref} · {item.requested_service}</p><p className="mt-1 text-sm">{item.customer_phone} · {item.customer_email}</p><p className="text-xs text-[#777]">{item.town}, {item.county}</p></div><span className="h-fit rounded-full bg-[#F7E7E8] px-3 py-1 text-xs font-bold">{item.follow_up_status}</span></div>
-            <p className="mt-3 text-sm text-[#555]">{item.customer_request}</p>
-            <div className="mt-3 flex flex-wrap items-end gap-2"><label className="text-xs font-semibold">Follow-up status<select disabled={enquiryBusy || item.follow_up_status==='Converted'} value={item.follow_up_status} onChange={e=>updateEnquiry(item.lead_ref,e.target.value)} className="mt-1 block min-h-11 rounded-lg border bg-white px-3 text-base">{['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Closed'].map(status=><option key={status}>{status}</option>)}</select></label>
-              {item.follow_up_status!=='Converted' ? <button disabled={enquiryBusy} onClick={()=>convertEnquiry(item.lead_ref)} className="min-h-11 rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Convert to customer</button> : <span className="text-xs font-bold text-[#23633B]">Customer record created: {item.converted_customer_id}</span>}</div>
-          </article>)}
+          {liveEnquiries.length===0 && <p className="rounded-xl bg-white p-5 text-sm text-[#777]">No enquiries are currently available.</p>}
+          {enquiryView==='board' && <div className="overflow-x-auto pb-3"><div className="flex min-w-max items-start gap-3">
+            {enquiryStatuses.map(status=>{
+              const cards=liveEnquiries.filter(item=>item.follow_up_status===status);
+              return <div key={status} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const ref=e.dataTransfer.getData('text/plain');setDraggingLead('');if(ref)moveEnquiry(ref,status);}} className="w-[280px] rounded-2xl border border-[#E7E1E1] bg-[#F3F1F1] p-3">
+                <div className="mb-3 flex items-center justify-between"><h4 className="text-sm font-extrabold text-[#2D2D2D]">{status}</h4><span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-[#777]">{cards.length}</span></div>
+                <div className="space-y-2">
+                  {cards.map(item=><article key={item.lead_ref} draggable={item.follow_up_status!=='Converted' && permissions.includes('enquiries.manage')} onDragStart={e=>{e.dataTransfer.setData('text/plain',String(item.lead_ref));setDraggingLead(String(item.lead_ref));}} onDragEnd={()=>setDraggingLead('')} className={`rounded-xl border border-[#E5DEDE] bg-white p-3 shadow-sm ${draggingLead===item.lead_ref?'opacity-40':''} ${permissions.includes('enquiries.manage') && item.follow_up_status!=='Converted'?'cursor-grab active:cursor-grabbing':''}`}>
+                    <button onClick={()=>openEnquiryProfile(item)} className="w-full text-left"><p className="font-bold text-[#2D2D2D]">{item.customer_name || 'Website customer'}</p><p className="mt-1 text-xs text-[#BB0D15]">{item.requested_service || 'Service enquiry'}</p><p className="mt-2 line-clamp-2 text-xs text-[#666]">{item.customer_request || 'No request description'}</p><p className="mt-2 text-[11px] text-[#8C8C8C]">{[item.town,item.county].filter(Boolean).join(', ')}</p><span className="mt-3 inline-flex text-xs font-bold text-[#BB0D15]">Open customer profile →</span></button>
+                    {permissions.includes('customers.manage') && item.follow_up_status!=='Converted' && <button onClick={()=>convertEnquiry(item.lead_ref)} disabled={enquiryBusy} className="mt-2 w-full rounded-lg bg-[#BB0D15] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Convert to customer</button>}
+                  </article>)}
+                  {cards.length===0 && <div className="rounded-xl border border-dashed border-[#D5D5D5] px-3 py-6 text-center text-xs text-[#9A9292]">Drop enquiries here</div>}
+                </div>
+              </div>;
+            })}
+          </div></div>}
+          {enquiryView==='list' && <div className="overflow-x-auto rounded-2xl border border-[#E7E1E1] bg-white"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-[#F8F5F5] text-xs uppercase text-[#777]"><tr><th className="p-3">Customer</th><th className="p-3">Service</th><th className="p-3">Location</th><th className="p-3">Status</th><th className="p-3">Profile</th></tr></thead><tbody>{liveEnquiries.map(item=><tr key={item.lead_ref} className="border-t border-[#EEE]"><td className="p-3 font-bold">{item.customer_name}</td><td className="p-3">{item.requested_service}</td><td className="p-3">{[item.town,item.county].filter(Boolean).join(', ')}</td><td className="p-3">{permissions.includes('enquiries.manage')?<select disabled={enquiryBusy || item.follow_up_status==='Converted'} value={item.follow_up_status} onChange={e=>updateEnquiry(item.lead_ref,e.target.value)} className="rounded-lg border bg-white p-2">{enquiryStatuses.filter(x=>x!=='Converted').map(x=><option key={x}>{x}</option>)}</select>:item.follow_up_status}</td><td className="p-3"><button onClick={()=>openEnquiryProfile(item)} className="font-bold text-[#BB0D15]">Open profile →</button></td></tr>)}</tbody></table></div>}
         </section>}
+        {selectedEnquiry && activeArea==='Website enquiries' && <div className="fixed inset-0 z-[70] flex justify-end bg-[#1D1D1D]/50" onMouseDown={e=>{if(e.target===e.currentTarget){setSelectedEnquiry(null);setEnquiryProfile(null);}}}>
+          <section className="h-full w-full max-w-2xl overflow-y-auto bg-white shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E9E5E5] bg-white px-5 py-4"><div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#BB0D15]">HYNOVA customer workspace</p><h3 className="text-lg font-extrabold">{enquiryProfile?.enquiry?.customer_name || selectedEnquiry.customer_name || 'Customer profile'}</h3></div><button onClick={()=>{setSelectedEnquiry(null);setEnquiryProfile(null);}} className="rounded-lg border p-2 text-[#555]" aria-label="Close customer profile"><X size={18}/></button></div>
+            <div className="space-y-5 p-5">
+              {profileLoading && <p className="text-sm text-[#777]">Loading customer profile…</p>}
+              {profileError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{profileError}</p>}
+              {enquiryProfile && <>
+                <div className="rounded-2xl bg-[#2D2D2D] p-5 text-white"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs text-white/60">Customer / enquiry reference</p><p className="mt-1 font-bold">{enquiryProfile.enquiry.lead_ref}</p></div><span className="rounded-full bg-[#BB0D15] px-3 py-1 text-xs font-bold">{enquiryProfile.enquiry.follow_up_status}</span></div><p className="mt-3 text-sm text-white/75">{enquiryProfile.enquiry.requested_service || 'Service enquiry'}</p></div>
+                <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl border p-3"><p className="text-xs text-[#888]">Phone</p><p className="mt-1 font-semibold">{enquiryProfile.enquiry.customer_phone || 'Restricted / not supplied'}</p></div><div className="rounded-xl border p-3"><p className="text-xs text-[#888]">Email</p><p className="mt-1 break-all font-semibold">{enquiryProfile.enquiry.customer_email || 'Restricted / not supplied'}</p></div><div className="rounded-xl border p-3"><p className="text-xs text-[#888]">Location</p><p className="mt-1 font-semibold">{[enquiryProfile.enquiry.town,enquiryProfile.enquiry.county].filter(Boolean).join(', ') || 'Not supplied'}</p></div><div className="rounded-xl border p-3"><p className="text-xs text-[#888]">Source / created</p><p className="mt-1 font-semibold">{enquiryProfile.enquiry.source || 'Website'} · {enquiryProfile.enquiry.created_at ? new Date(enquiryProfile.enquiry.created_at).toLocaleDateString() : '—'}</p></div></div>
+                <div className="rounded-xl border border-[#E7E1E1] p-4"><h4 className="font-extrabold">Customer request</h4><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#555]">{enquiryProfile.enquiry.customer_request || 'No additional request details.'}</p></div>
+                {enquiryProfile.customer && <div className="rounded-xl border border-[#E7E1E1] p-4"><h4 className="font-extrabold">Linked customer record</h4><p className="mt-1 text-sm text-[#555]">{enquiryProfile.customer.customerId || enquiryProfile.customerId} · {enquiryProfile.customer.lifecycleStatus || 'Customer'}</p><p className="text-sm text-[#555]">{enquiryProfile.customer.installationLocation || ''}</p></div>}
+                <div className="rounded-xl border border-[#E7E1E1] p-4"><div className="flex items-center justify-between"><h4 className="font-extrabold">Internal notes</h4><span className="rounded-full bg-[#F9EDEE] px-2 py-1 text-[10px] font-bold text-[#A80B12]">Staff only</span></div>
+                  {permissions.includes('enquiries.manage') ? <form onSubmit={saveEnquiryNote} className="mt-3 space-y-2"><textarea value={profileNote} onChange={e=>setProfileNote(e.target.value)} maxLength={3000} rows={3} placeholder="Add a follow-up note or customer context…" className="w-full rounded-xl border border-[#D5D5D5] p-3 text-sm outline-none focus:border-[#BB0D15]"/><div className="flex justify-end"><button disabled={noteSaving || !profileNote.trim()} className="rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{noteSaving?'Saving…':'Add internal note'}</button></div></form> : <p className="mt-2 text-xs text-[#777]">Your role has view-only access to internal notes.</p>}
+                  <div className="mt-4 space-y-3">{(enquiryProfile.activity || []).filter((a:any)=>a.action==='NOTE_ADDED').map((a:any)=><article key={a.activity_id} className="rounded-lg bg-[#F8F6F6] p-3"><p className="whitespace-pre-wrap text-sm text-[#444]">{a.note}</p><p className="mt-2 text-[10px] text-[#888]">{a.actor_user_id} · {new Date(a.created_at).toLocaleString()}</p></article>)}{!(enquiryProfile.activity || []).some((a:any)=>a.action==='NOTE_ADDED') && <p className="mt-3 text-xs text-[#888]">No internal notes yet.</p>}</div>
+                </div>
+                <div className="rounded-xl border border-[#E7E1E1] p-4"><h4 className="font-extrabold">Activity history</h4><div className="mt-3 space-y-3">{(enquiryProfile.activity || []).map((a:any)=><div key={a.activity_id} className="border-l-2 border-[#BB0D15] pl-3"><p className="text-sm font-semibold">{a.action==='STATUS_CHANGED'?'Status changed':a.action==='CUSTOMER_CREATED'?'Customer created':'Internal note added'}{a.new_status?' · '+a.new_status:''}</p><p className="text-xs text-[#777]">{a.actor_user_id} · {new Date(a.created_at).toLocaleString()}</p>{a.action==='STATUS_CHANGED' && <p className="text-xs text-[#555]">{a.previous_status} → {a.new_status}</p>}</div>)}</div></div>
+              </>}
+            </div>
+          </section>
+        </div>}
         <div className="grid gap-3 sm:grid-cols-3">{['enquiries','customers','quotes'].map(key=><div key={key} className="rounded-xl border bg-white p-4"><p className="text-xs uppercase text-[#777]">{key}</p><p className="mt-1 text-2xl font-black">{liveSummary?.[key]?.total ?? '—'}</p><p className="text-xs text-[#777]">Live database records</p></div>)}</div>
         <p className="text-xs text-[#777]">Counts and enquiry actions are loaded from shared HYNOVA records. Other modules will be connected to the same customer and project lifecycle in subsequent workflow releases.</p>
       </> : null}

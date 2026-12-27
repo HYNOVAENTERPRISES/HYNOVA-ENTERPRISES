@@ -1000,6 +1000,59 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, leadRef, previousStatus: current.follow_up_status, status, updatedAt: now });
   }
 
+  const enquiryDetailMatch = path.match(/^\/api\/staff\/enquiries\/([^/]+)\/detail$/);
+  if (method === 'GET' && enquiryDetailMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const role = getEffectiveWorkspaceRole(auth);
+    if (!auth.tenantId || !hasHynovaPermission(role, 'enquiries.view')) {
+      return json({ success: false, error: 'Your role cannot view enquiry details.' }, 403);
+    }
+    const leadRef = decodeURIComponent(enquiryDetailMatch[1]);
+    const lead = await env.DB.prepare(`SELECT lead_ref, customer_name, customer_phone, customer_email,
+      requested_service, customer_request, county, town, source, follow_up_status, created_at, updated_at
+      FROM lead_enquiries WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`)
+      .bind(leadRef, auth.tenantId, auth.tenantId).first<Record<string, unknown>>();
+    if (!lead) return json({ success: false, error: 'Enquiry not found.' }, 404);
+    const [activity, link] = await Promise.all([
+      env.DB.prepare(`SELECT activity_id, actor_user_id, action, previous_status, new_status, note, created_at
+        FROM lead_enquiry_activity WHERE lead_ref = ? AND organization_id = ? ORDER BY created_at DESC LIMIT 100`)
+        .bind(leadRef, auth.tenantId).all(),
+      env.DB.prepare(`SELECT l.customer_id, r.data_json FROM lead_enquiry_customer_links l
+        LEFT JOIN tenant_records r ON r.record_id = l.customer_id AND r.organization_id = l.organization_id AND r.collection = 'customers'
+        WHERE l.lead_ref = ? AND l.organization_id = ?`).bind(leadRef, auth.tenantId).first<{customer_id:string;data_json:string|null}>()
+    ]);
+    if (role === 'EXECUTIVE' || role === 'FOUNDER') {
+      delete (lead as Record<string, unknown>).customer_phone;
+      delete (lead as Record<string, unknown>).customer_email;
+    }
+    return json({ success: true, enquiry: lead, activity: activity.results, customer: link?.data_json ? JSON.parse(link.data_json) : null, customerId: link?.customer_id || null });
+  }
+
+  const enquiryNoteMatch = path.match(/^\/api\/staff\/enquiries\/([^/]+)\/notes$/);
+  if (method === 'POST' && enquiryNoteMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const role = getEffectiveWorkspaceRole(auth);
+    if (!auth.tenantId || !hasHynovaPermission(role, 'enquiries.manage')) {
+      return json({ success: false, error: 'Your role cannot add internal customer notes.' }, 403);
+    }
+    const leadRef = decodeURIComponent(enquiryNoteMatch[1]);
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    if (!note || note.length > 3000) return json({ success: false, error: 'Enter a note of 1 to 3,000 characters.' }, 400);
+    const exists = await env.DB.prepare(`SELECT lead_ref FROM lead_enquiries
+      WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`)
+      .bind(leadRef, auth.tenantId, auth.tenantId).first();
+    if (!exists) return json({ success: false, error: 'Enquiry not found.' }, 404);
+    const now = new Date().toISOString();
+    const activityId = createRecordId('HYN-ACT');
+    await env.DB.prepare(`INSERT INTO lead_enquiry_activity
+      (activity_id, lead_ref, organization_id, actor_user_id, action, note, created_at)
+      VALUES (?, ?, ?, ?, 'NOTE_ADDED', ?, ?)`)
+      .bind(activityId, leadRef, auth.tenantId, auth.user.user_id, note, now).run();
+    return json({ success: true, activityId, createdAt: now }, 201);
+  }
+
   const convertEnquiryMatch = path.match(/^\/api\/staff\/enquiries\/([^/]+)\/convert$/);
   if (method === 'POST' && convertEnquiryMatch) {
     const auth = await requireAuth(request, env);
