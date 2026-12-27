@@ -384,10 +384,12 @@ const recordVerifiedPaystackSuccess = async (
   ]);
 
   const invoice = await env.DB.prepare(`
-    SELECT i.quote_ref,i.deposit_amount_kes,i.amount_kes,o.order_id,o.organization_id
+    SELECT i.quote_ref,i.deposit_amount_kes,i.amount_kes,o.order_id,o.organization_id,
+      q.purchaser_name,u.email AS customer_email
     FROM invoices i JOIN orders o ON o.quote_ref=i.quote_ref
+    JOIN quotes q ON q.quote_ref=i.quote_ref JOIN users u ON u.user_id=q.user_id
     WHERE i.invoice_id=?
-  `).bind(invoiceId).first<{quote_ref:string;deposit_amount_kes:number;amount_kes:number;order_id:string;organization_id:string|null}>();
+  `).bind(invoiceId).first<{quote_ref:string;deposit_amount_kes:number;amount_kes:number;order_id:string;organization_id:string|null;purchaser_name:string;customer_email:string|null}>();
   if (!invoice) return;
   const paid = await env.DB.prepare("SELECT COALESCE(SUM(amount_kes),0) AS total FROM payment_attempts WHERE invoice_id=? AND status='success'")
     .bind(invoiceId).first<{total:number}>();
@@ -397,7 +399,7 @@ const recordVerifiedPaystackSuccess = async (
   const job = await env.DB.prepare("SELECT job_id,status FROM jobs WHERE order_id=? AND (organization_id=? OR tenant_id=?)")
     .bind(invoice.order_id,organizationId,organizationId).first<{job_id:string;status:string}>();
   if (!job) return;
-  await env.DB.batch([
+  const lifecycleWrites=await env.DB.batch([
     env.DB.prepare("UPDATE orders SET payment_status='Deposit Paid',escrow_status='Funded',deposit_confirmed_at=COALESCE(deposit_confirmed_at,?) WHERE order_id=? AND organization_id=?")
       .bind(now,invoice.order_id,organizationId),
     env.DB.prepare("UPDATE jobs SET status='Procurement' WHERE job_id=? AND organization_id=? AND status IN ('Queued for Dispatch','Awaiting deposit')")
@@ -407,6 +409,24 @@ const recordVerifiedPaystackSuccess = async (
     env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'PROCUREMENT_STARTED',?,?,?)")
       .bind('HYN-LCE-'+crypto.randomUUID(),organizationId,job.job_id,invoiceId,JSON.stringify({invoiceId,quoteRef:invoice.quote_ref}),now)
   ]);
+  if (Number(lifecycleWrites[1]?.meta?.changes||0)>0) {
+    const previousStage=job.status==='Queued for Dispatch'?'Awaiting deposit':job.status;
+    const eventId=createRecordId('HYN-EVT');
+    const portalUrl='https://hynovaenterprises.com/';
+    const eventPayload={title:invoice.purchaser_name||('HYNOVA project '+job.job_id),portalUrl,externalRecipientEmail:invoice.customer_email,externalRecipientName:invoice.purchaser_name,externalAudience:'customer'};
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'job',?,?,?,'system',?)")
+        .bind(createRecordId('HYN-STG'),organizationId,organizationId,job.job_id,previousStage,'Procurement',now),
+      env.DB.prepare("INSERT INTO workflow_event_outbox (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at) VALUES (?,?,?,'job',?,?,'Procurement','system',?,?)")
+        .bind(eventId,organizationId,organizationId,job.job_id,previousStage,JSON.stringify(eventPayload),now)
+    ]);
+    await dispatchWorkflowStageEvent(env,{
+      eventId,tenantId:organizationId,organizationId,entityType:'job',entityId:job.job_id,
+      previousStage,newStage:'Procurement',actorUserId:'system',portalUrl,
+      title:String(eventPayload.title),createdAt:now,
+      externalRecipientEmail:invoice.customer_email,externalRecipientName:invoice.purchaser_name,externalAudience:'customer'
+    });
+  }
 };
 
 const shapeQuoteForRole = (role: string | null, quote: Record<string, unknown>): Record<string, unknown> => {
