@@ -1779,7 +1779,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const pipelines=[
         {id:'website-enquiries',name:'Enquiries',entityType:'lead',canMove:true,stages:['New','Assigned','Contacted','Survey booked','Survey completed','Quote preparation','Quote sent','Won','Lost']},
         {id:'technician-onboarding',name:'Technician onboarding',entityType:'technician_application',canMove:true,stages:['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected']},
-        {id:'sales-quotes',name:'Sales',entityType:'quote',canMove:hasHynovaPermission(role,'quotes.manage'),stages:['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost']},
+        {id:'sales-quotes',name:'Sales',entityType:'quote',canMove:hasHynovaPermission(role,'quotes.prepare'),stages:['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost']},
         {id:'project-delivery',name:'Project delivery',entityType:'job',canMove:canManageProjects||hasHynovaPermission(role,'jobs.manage_dispatch'),stages:['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold']}
       ];
       const [leadRows,technicianRows,quoteRows,jobRows]=await Promise.all([
@@ -1835,7 +1835,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         if(!row)return json({success:false,error:'Technician application not found.'},404);
         await env.DB.batch([env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId),env.DB.prepare("INSERT INTO technician_application_audit (audit_id,application_ref,actor_type,actor_ref,action,change_summary_json,created_at) VALUES (?,?, 'ADMIN',?,'STATUS_CHANGED',?,?)").bind(id('HYN-TAU'),entityId,auth.user.user_id,JSON.stringify({from:row.status,to:stage}),now),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'technician_application',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
       }else if(entityType==='quote'){
-        if(!hasHynovaPermission(role,'quotes.manage'))return json({success:false,error:'Your role cannot move sales quotation stages.'},403);
+        if(!hasHynovaPermission(role,'quotes.prepare'))return json({success:false,error:'Your role cannot move sales quotation stages.'},403);
+        if(stage==='Quote issued'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval is required before a quotation can be issued.'},403);
         const allowed=['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid sales stage.'},400);
         const row=await env.DB.prepare("SELECT status FROM quotes WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string}>();
