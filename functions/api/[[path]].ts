@@ -2222,10 +2222,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         report.contacts=await env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN lifecycle_stage='Lead' THEN 1 ELSE 0 END) AS leads, SUM(CASE WHEN lifecycle_stage='Customer' THEN 1 ELSE 0 END) AS customers FROM crm_contacts WHERE organization_id=?").bind(tenantId).first();
       }
       if(hasHynovaPermission(role,'projects.view')){
-        const taskSql=role==='DISPATCH'
+        const tasksAreAssignedOnly=['DISPATCH','SALES','FINANCE','EXECUTIVE'].includes(role);
+        const taskSql=tasksAreAssignedOnly
           ? "SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN status='Completed' THEN 1 ELSE 0 END) AS completed, SUM(CASE WHEN due_at IS NOT NULL AND due_at<? AND status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END) AS overdue FROM crm_tasks WHERE organization_id=? AND assigned_to_user_id=?"
           : "SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN status='Completed' THEN 1 ELSE 0 END) AS completed, SUM(CASE WHEN due_at IS NOT NULL AND due_at<? AND status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END) AS overdue FROM crm_tasks WHERE organization_id=?";
-        report.tasks=role==='DISPATCH'
+        report.tasks=tasksAreAssignedOnly
           ? await env.DB.prepare(taskSql).bind(now,tenantId,auth.user.user_id).first()
           : await env.DB.prepare(taskSql).bind(now,tenantId).first();
       }
