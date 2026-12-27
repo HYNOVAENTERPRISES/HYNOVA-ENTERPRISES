@@ -2043,6 +2043,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
          const depositConfirmed=depositRequired>0&&depositPaid>=depositRequired;
          const postDepositStages=['Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed'];
          if(postDepositStages.includes(stage)&&!depositConfirmed)return json({success:false,error:'A verified 70% mobilisation deposit is required before this project can proceed to procurement or delivery.',depositRequiredKes:depositRequired,depositPaidKes:depositPaid},409);
+         if(stage==='Completed')return json({success:false,error:'Use the project completion action after recording a signed handover.'},409);
          previousStage=String(row.status||'Awaiting deposit'); eventTitle=String(row.site_location||entityId); externalRecipientEmail=String(row.customer_email||'').trim()||null; externalRecipientName=String(row.customer_first_name||'').trim()||null; externalAudience='customer';
          await env.DB.batch([env.DB.prepare("UPDATE jobs SET status=? WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,'job',entityId,row.status,stage,auth.user.user_id,now)]);
       }
@@ -2060,6 +2061,144 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         portalUrl,title:eventTitle,createdAt:now,externalRecipientEmail,externalRecipientName,externalAudience
       });
       return json({success:true,entityType,entityId,stage,updatedAt:now,eventId});
+    }
+
+    const projectLifecycleMatch=path.match(/^\/api\/staff\/crm\/projects\/([^/]+)\/lifecycle$/);
+    if(projectLifecycleMatch&&method==='GET'){
+      if(!hasHynovaPermission(role,'projects.view')&&!hasHynovaPermission(role,'jobs.view_assigned'))return json({success:false,error:'Project lifecycle access is restricted.'},403);
+      const jobId=decodeURIComponent(projectLifecycleMatch[1]);
+      const job=await env.DB.prepare(`
+        SELECT j.*,o.quote_ref,o.payment_status,o.escrow_status,o.deposit_required_kes,o.deposit_confirmed_at,
+          i.invoice_id,i.deposit_amount_kes,i.amount_kes,
+          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0) AS paid_kes
+        FROM jobs j LEFT JOIN orders o ON o.order_id=j.order_id
+        LEFT JOIN invoices i ON i.quote_ref=o.quote_ref
+        WHERE j.job_id=? AND (j.tenant_id=? OR j.organization_id=?)
+      `).bind(jobId,tenantId,tenantId).first<Record<string,unknown>>();
+      if(!job)return json({success:false,error:'Project delivery job not found.'},404);
+      const [signoff,warranty,maintenance,events]=await Promise.all([
+        env.DB.prepare("SELECT * FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first(),
+        env.DB.prepare("SELECT * FROM project_warranties WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first(),
+        env.DB.prepare("SELECT * FROM project_maintenance_schedules WHERE organization_id=? AND job_id=? ORDER BY scheduled_for").bind(tenantId,jobId).all(),
+        env.DB.prepare("SELECT event_type,source_ref,payload_json,created_at FROM project_lifecycle_events WHERE organization_id=? AND job_id=? ORDER BY created_at DESC").bind(tenantId,jobId).all()
+      ]);
+      return json({success:true,job,signoff,warranty,maintenance:maintenance.results,events:events.results});
+    }
+
+    const projectHandoverMatch=path.match(/^\/api\/staff\/crm\/projects\/([^/]+)\/handover$/);
+    if(projectHandoverMatch&&method==='POST'){
+      if(!canManageProjects)return json({success:false,error:'Only authorised project operations staff can record handover sign-off.'},403);
+      const jobId=decodeURIComponent(projectHandoverMatch[1]);
+      const requestedStatus=String(body.status||'Ready');
+      if(!['Ready','Signed'].includes(requestedStatus))return json({success:false,error:'Handover status must be Ready or Signed.'},400);
+      const job=await env.DB.prepare("SELECT job_id,status FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string}>();
+      if(!job)return json({success:false,error:'Project delivery job not found.'},404);
+      if(job.status!=='Handover'&&job.status!=='Completed')return json({success:false,error:'Move the verified project to Handover before recording sign-off.'},409);
+      const existing=await env.DB.prepare("SELECT signoff_id,status FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string}>();
+      if(requestedStatus==='Signed'&&existing?.status!=='Ready'&&existing?.status!=='Signed')return json({success:false,error:'Mark handover Ready and capture its evidence before signing it off.'},409);
+      const signoffId=existing?.signoff_id||createRecordId('HYN-SIGN');
+      const evidenceUrl=typeof body.evidenceUrl==='string'?body.evidenceUrl.trim().slice(0,1000):'';
+      if(evidenceUrl){try{const parsed=new URL(evidenceUrl);if(!['http:','https:'].includes(parsed.protocol))throw new Error();}catch{return json({success:false,error:'Handover evidence must be a valid HTTPS or HTTP URL.'},400);}}
+      const notes=typeof body.notes==='string'?body.notes.trim().slice(0,2000):'';
+      const acknowledged=body.customerAcknowledged===true?1:0;
+      const signedAt=requestedStatus==='Signed'?now:null;
+      await env.DB.prepare(`
+        INSERT INTO project_handover_signoffs
+          (signoff_id,organization_id,job_id,status,signoff_notes,evidence_url,customer_acknowledged,signed_by,signed_at,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(organization_id,job_id) DO UPDATE SET
+          status=excluded.status,signoff_notes=excluded.signoff_notes,evidence_url=excluded.evidence_url,
+          customer_acknowledged=excluded.customer_acknowledged,
+          signed_by=CASE WHEN excluded.status='Signed' THEN excluded.signed_by ELSE project_handover_signoffs.signed_by END,
+          signed_at=CASE WHEN excluded.status='Signed' THEN COALESCE(project_handover_signoffs.signed_at,excluded.signed_at) ELSE project_handover_signoffs.signed_at END,
+          updated_at=excluded.updated_at
+      `).bind(signoffId,tenantId,jobId,requestedStatus,notes||null,evidenceUrl||null,acknowledged,requestedStatus==='Signed'?auth.user.user_id:null,signedAt,now,now).run();
+      if(requestedStatus==='Signed'){
+        await env.DB.batch([
+          env.DB.prepare("UPDATE jobs SET handover_signed_at=COALESCE(handover_signed_at,?) WHERE job_id=? AND organization_id=?").bind(now,jobId,tenantId),
+          env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'HANDOVER_SIGNED',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,jobId,JSON.stringify({signoffId,actorUserId:auth.user.user_id,evidenceUrl:evidenceUrl||null,customerAcknowledged:Boolean(acknowledged)}),now)
+        ]);
+      }else{
+        await env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'HANDOVER_READY',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,jobId,JSON.stringify({signoffId,actorUserId:auth.user.user_id,evidenceUrl:evidenceUrl||null}),now).run();
+      }
+      const signoff=await env.DB.prepare("SELECT * FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first();
+      return json({success:true,signoff});
+    }
+
+    const projectCompleteMatch=path.match(/^\/api\/staff\/crm\/projects\/([^/]+)\/complete$/);
+    if(projectCompleteMatch&&method==='POST'){
+      if(!canManageProjects)return json({success:false,error:'Only authorised project operations staff can complete a project.'},403);
+      const jobId=decodeURIComponent(projectCompleteMatch[1]);
+      const job=await env.DB.prepare("SELECT job_id,status,site_location FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string;site_location:string|null}>();
+      if(!job)return json({success:false,error:'Project delivery job not found.'},404);
+      const signoff=await env.DB.prepare("SELECT signoff_id,status FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string}>();
+      if(signoff?.status!=='Signed')return json({success:false,error:'A recorded handover sign-off is required before project completion.'},409);
+      if(job.status!=='Completed'){
+        await env.DB.batch([
+          env.DB.prepare("UPDATE jobs SET status='Completed',completed_at=COALESCE(completed_at,?) WHERE job_id=? AND organization_id=?").bind(now,jobId,tenantId),
+          env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'job',?,'Handover','Completed',?,?)").bind(createRecordId('HYN-STG'),tenantId,tenantId,jobId,auth.user.user_id,now),
+          env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'PROJECT_COMPLETED',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,jobId,JSON.stringify({signoffId:signoff.signoff_id,actorUserId:auth.user.user_id}),now)
+        ]);
+      }
+      const warrantyProvider=typeof body.warrantyProvider==='string'?body.warrantyProvider.trim().slice(0,180):'';
+      const coverageSummary=typeof body.coverageSummary==='string'?body.coverageSummary.trim().slice(0,1000):'';
+      const warrantyMonths=Number.isInteger(Number(body.warrantyMonths))?Math.max(1,Math.min(60,Number(body.warrantyMonths))):12;
+      let warranty=null;
+      if(warrantyProvider&&coverageSummary){
+        const warrantyId=createRecordId('HYN-WAR');
+        const startsAt=now,endDate=new Date(now);endDate.setUTCMonth(endDate.getUTCMonth()+warrantyMonths);
+        const endsAt=endDate.toISOString();
+        await env.DB.prepare(`
+          INSERT OR IGNORE INTO project_warranties
+            (warranty_id,organization_id,job_id,warranty_provider,warranty_reference,coverage_summary,terms,status,starts_at,ends_at,created_by,created_at,updated_at)
+          VALUES (?,?,?,?,?,?,?,'Active',?,?,?, ?,?)
+        `).bind(warrantyId,tenantId,jobId,warrantyProvider,typeof body.warrantyReference==='string'?body.warrantyReference.trim().slice(0,120)||null:null,coverageSummary,typeof body.warrantyTerms==='string'?body.warrantyTerms.trim().slice(0,2000)||null:null,startsAt,endsAt,auth.user.user_id,now,now).run();
+        warranty=await env.DB.prepare("SELECT * FROM project_warranties WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first();
+        await env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'WARRANTY_STARTED',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,String((warranty as Record<string,unknown>|null)?.warranty_id||warrantyId),JSON.stringify({provider:warrantyProvider,coverageSummary,startsAt,endsAt}),now).run();
+      }
+      let maintenance=null;
+      const nextMaintenance=typeof body.nextMaintenanceDate==='string'?new Date(body.nextMaintenanceDate):null;
+      if(nextMaintenance&&!Number.isNaN(nextMaintenance.getTime())&&nextMaintenance.getTime()>Date.now()){
+        const scheduledFor=nextMaintenance.toISOString(),maintenanceId=createRecordId('HYN-MNT');
+        await env.DB.prepare("INSERT OR IGNORE INTO project_maintenance_schedules (maintenance_id,organization_id,job_id,scheduled_for,service_type,status,notes,created_by,created_at,updated_at) VALUES (?,?,?,?,?,'Scheduled',?,?,?,?)")
+          .bind(maintenanceId,tenantId,jobId,scheduledFor,typeof body.maintenanceServiceType==='string'?body.maintenanceServiceType.trim().slice(0,160)||'Preventive maintenance':'Preventive maintenance',typeof body.maintenanceNotes==='string'?body.maintenanceNotes.trim().slice(0,1000)||null:null,auth.user.user_id,now,now).run();
+        maintenance=await env.DB.prepare("SELECT * FROM project_maintenance_schedules WHERE organization_id=? AND job_id=? AND scheduled_for=?").bind(tenantId,jobId,scheduledFor).first();
+        if(maintenance)await env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'MAINTENANCE_DUE',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,String((maintenance as Record<string,unknown>).maintenance_id),JSON.stringify({scheduledFor,serviceType:(maintenance as Record<string,unknown>).service_type}),now).run();
+      }
+      const completedJob=await env.DB.prepare("SELECT * FROM jobs WHERE job_id=? AND organization_id=?").bind(jobId,tenantId).first();
+      return json({success:true,job:completedJob,warranty,maintenance,warrantyNotice:warranty?'Warranty details recorded against the named provider.':'No warranty was issued or assumed; record the contractor/supplier warranty separately if one applies.'});
+    }
+
+    const projectMaintenanceMatch=path.match(/^\/api\/staff\/crm\/projects\/([^/]+)\/maintenance$/);
+    if(projectMaintenanceMatch&&method==='POST'){
+      if(!canManageProjects)return json({success:false,error:'Only authorised project operations staff can schedule maintenance.'},403);
+      const jobId=decodeURIComponent(projectMaintenanceMatch[1]);
+      const job=await env.DB.prepare("SELECT job_id,status FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string}>();
+      if(!job)return json({success:false,error:'Project delivery job not found.'},404);
+      if(!['Handover','Completed'].includes(job.status))return json({success:false,error:'Maintenance can be scheduled after the project reaches handover.'},409);
+      const dateValue=typeof body.scheduledFor==='string'?new Date(body.scheduledFor):null;
+      if(!dateValue||Number.isNaN(dateValue.getTime())||dateValue.getTime()<Date.now())return json({success:false,error:'A valid future maintenance date is required.'},400);
+      const scheduledFor=dateValue.toISOString(),maintenanceId=createRecordId('HYN-MNT');
+      await env.DB.prepare("INSERT OR IGNORE INTO project_maintenance_schedules (maintenance_id,organization_id,job_id,scheduled_for,service_type,status,notes,created_by,created_at,updated_at) VALUES (?,?,?,?,?,'Scheduled',?,?,?,?)")
+        .bind(maintenanceId,tenantId,jobId,scheduledFor,typeof body.serviceType==='string'?body.serviceType.trim().slice(0,160)||'Preventive maintenance':'Preventive maintenance',typeof body.notes==='string'?body.notes.trim().slice(0,1000)||null:null,auth.user.user_id,now,now).run();
+      const record=await env.DB.prepare("SELECT * FROM project_maintenance_schedules WHERE organization_id=? AND job_id=? AND scheduled_for=?").bind(tenantId,jobId,scheduledFor).first();
+      if(!record)return json({success:false,error:'A maintenance visit already exists for that date.'},409);
+      await env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'MAINTENANCE_DUE',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,String((record as Record<string,unknown>).maintenance_id),JSON.stringify({scheduledFor,serviceType:(record as Record<string,unknown>).service_type}),now).run();
+      return json({success:true,maintenance:record},201);
+    }
+
+    const maintenanceUpdateMatch=path.match(/^\/api\/staff\/crm\/maintenance\/([^/]+)$/);
+    if(maintenanceUpdateMatch&&method==='PATCH'){
+      if(!canManageProjects)return json({success:false,error:'Only authorised project operations staff can update maintenance records.'},403);
+      const maintenanceId=decodeURIComponent(maintenanceUpdateMatch[1]);
+      const current=await env.DB.prepare("SELECT * FROM project_maintenance_schedules WHERE maintenance_id=? AND organization_id=?").bind(maintenanceId,tenantId).first<Record<string,unknown>>();
+      if(!current)return json({success:false,error:'Maintenance schedule not found.'},404);
+      const status=['Completed','Cancelled','Overdue','Scheduled'].includes(String(body.status))?String(body.status):String(current.status);
+      const notes=typeof body.notes==='string'?body.notes.trim().slice(0,1000):String(current.notes||'');
+      await env.DB.prepare("UPDATE project_maintenance_schedules SET status=?,notes=?,completed_at=CASE WHEN ?='Completed' THEN COALESCE(completed_at,?) ELSE completed_at END,updated_at=? WHERE maintenance_id=? AND organization_id=?")
+        .bind(status,notes||null,status,now,now,maintenanceId,tenantId).run();
+      const record=await env.DB.prepare("SELECT * FROM project_maintenance_schedules WHERE maintenance_id=? AND organization_id=?").bind(maintenanceId,tenantId).first();
+      return json({success:true,maintenance:record});
     }
 
     const genericRecordStageMatch=path.match(/^\/api\/staff\/crm\/records\/(jobs|siteSurveys|maintenance|warranties|signoffs)\/([^/]+)\/stage$/);
