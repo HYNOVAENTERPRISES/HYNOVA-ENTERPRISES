@@ -2126,7 +2126,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const job=await env.DB.prepare(`
         SELECT j.*,o.quote_ref,o.payment_status,o.escrow_status,o.deposit_required_kes,o.deposit_confirmed_at,
           i.invoice_id,i.deposit_amount_kes,i.amount_kes,
-          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0) AS paid_kes
+          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0) AS paid_kes,
+          CASE WHEN COALESCE(i.deposit_amount_kes,o.deposit_required_kes,0)>0 AND COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0)>=COALESCE(i.deposit_amount_kes,o.deposit_required_kes,0) THEN 1 ELSE 0 END AS deposit_verified
         FROM jobs j LEFT JOIN orders o ON o.order_id=j.order_id
         LEFT JOIN invoices i ON i.quote_ref=o.quote_ref
         WHERE j.job_id=? AND (j.tenant_id=? OR j.organization_id=?)
