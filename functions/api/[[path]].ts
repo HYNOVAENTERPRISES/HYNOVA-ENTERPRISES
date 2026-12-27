@@ -2181,6 +2181,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }else{
         await env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'HANDOVER_READY',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,jobId,JSON.stringify({signoffId,actorUserId:auth.user.user_id,evidenceUrl:evidenceUrl||null}),now).run();
       }
+       const workflow=await env.DB.prepare("SELECT w.workflow_id FROM project_workflows w JOIN orders o ON o.quote_ref=w.quote_ref JOIN jobs j ON j.order_id=o.order_id WHERE j.job_id=? AND w.organization_id=?").bind(jobId,tenantId).first<{workflow_id:string}>();
+       if(workflow){
+         if(requestedStatus==='Ready')await env.DB.prepare("UPDATE project_workflows SET status='AWAITING_CUSTOMER_CONFIRMATION',updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION')").bind(now,workflow.workflow_id,tenantId).run();
+         const eventType=requestedStatus==='Signed'?'HANDOVER_SIGNED':'HANDOVER_READY';
+         const priorEvent=await env.DB.prepare("SELECT event_id FROM project_workflow_events WHERE workflow_id=? AND event_type=? LIMIT 1").bind(workflow.workflow_id,eventType).first<{event_id:string}>();
+         if(!priorEvent)await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,?,?,?,?)")
+           .bind(createRecordId('HYN-WFE'),workflow.workflow_id,eventType,auth.user.user_id,JSON.stringify({jobId,signoffId,evidenceUrl:evidenceUrl||null,customerAcknowledged:Boolean(acknowledged)}),now).run();
+       }
       const signoff=await env.DB.prepare("SELECT * FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first();
       return json({success:true,signoff});
     }
@@ -2205,6 +2213,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         await env.DB.prepare("INSERT INTO workflow_event_outbox (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at) VALUES (?,?,?,'job',?,'Handover','Completed',?,?,?)")
           .bind(eventId,tenantId,tenantId,jobId,auth.user.user_id,JSON.stringify(eventPayload),now).run();
         await dispatchWorkflowStageEvent(env,{eventId,tenantId,organizationId:tenantId,entityType:'job',entityId:jobId,previousStage:'Handover',newStage:'Completed',actorUserId:auth.user.user_id,portalUrl,title:String(eventPayload.title),createdAt:now,externalRecipientEmail:job.customer_email,externalRecipientName:job.purchaser_name,externalAudience:'customer'});
+         if(job.quote_ref){
+           const workflow=await env.DB.prepare("SELECT workflow_id FROM project_workflows WHERE quote_ref=? AND organization_id=?").bind(job.quote_ref,tenantId).first<{workflow_id:string}>();
+           if(workflow){
+             const priorEvent=await env.DB.prepare("SELECT event_id FROM project_workflow_events WHERE workflow_id=? AND event_type='PROJECT_COMPLETED' LIMIT 1").bind(workflow.workflow_id).first<{event_id:string}>();
+             if(!priorEvent)await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'PROJECT_COMPLETED',?,?,?)")
+               .bind(createRecordId('HYN-WFE'),workflow.workflow_id,auth.user.user_id,JSON.stringify({jobId,signoffId:signoff.signoff_id}),now).run();
+           }
+         }
       }
       const warrantyProvider=typeof body.warrantyProvider==='string'?body.warrantyProvider.trim().slice(0,180):'';
       const coverageSummary=typeof body.coverageSummary==='string'?body.coverageSummary.trim().slice(0,1000):'';
