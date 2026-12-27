@@ -1082,11 +1082,12 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       originalEnquiryRef: lead.lead_ref, customerRequest: lead.customer_request,
       createdDate: now.slice(0,10), lifecycleStatus: 'Prospect converted'
     };
-    const matchedContact = await env.DB.prepare(`SELECT contact_id FROM crm_contacts
-      WHERE organization_id = ? AND ((? <> '' AND lower(email) = lower(?)) OR (? <> '' AND phone = ?))
-      ORDER BY CASE WHEN ? <> '' AND lower(email) = lower(?) THEN 0 ELSE 1 END, created_at ASC LIMIT 1`)
-      .bind(auth.tenantId, lead.customer_email || '', lead.customer_email || '', lead.customer_phone || '', lead.customer_phone || '',
-        lead.customer_email || '', lead.customer_email || '').first<{contact_id:string}>();
+    const matchedContact = lead.customer_email
+      ? await env.DB.prepare(`SELECT contact_id FROM crm_contacts
+          WHERE organization_id = ? AND lower(trim(email)) = lower(trim(?))
+          ORDER BY created_at ASC LIMIT 1`)
+          .bind(auth.tenantId, lead.customer_email).first<{contact_id:string}>()
+      : null;
     const contactId = matchedContact?.contact_id || createRecordId('HYN-CON');
     const websiteTagId = 'HYN-TAG-WEBSITE';
     const statements = [
