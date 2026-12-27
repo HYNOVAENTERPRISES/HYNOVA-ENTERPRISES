@@ -295,6 +295,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         <p className="text-xs text-[#777]">Counts and enquiry actions are loaded from shared HYNOVA records. Other modules will be connected to the same customer and project lifecycle in subsequent workflow releases.</p>
       </> : null}
       </div>
+      </div>
     </div>
   </main>;
 };
