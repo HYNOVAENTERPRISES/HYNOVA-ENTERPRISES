@@ -385,11 +385,11 @@ const recordVerifiedPaystackSuccess = async (
 
   const invoice = await env.DB.prepare(`
     SELECT i.quote_ref,i.deposit_amount_kes,i.amount_kes,o.order_id,o.organization_id,
-      q.purchaser_name,u.email AS customer_email
+      q.purchaser_name,q.user_id AS customer_user_id,u.email AS customer_email
     FROM invoices i JOIN orders o ON o.quote_ref=i.quote_ref
     JOIN quotes q ON q.quote_ref=i.quote_ref JOIN users u ON u.user_id=q.user_id
     WHERE i.invoice_id=?
-  `).bind(invoiceId).first<{quote_ref:string;deposit_amount_kes:number;amount_kes:number;order_id:string;organization_id:string|null;purchaser_name:string;customer_email:string|null}>();
+  `).bind(invoiceId).first<{quote_ref:string;deposit_amount_kes:number;amount_kes:number;order_id:string;organization_id:string|null;purchaser_name:string;customer_user_id:string;customer_email:string|null}>();
   if (!invoice) return;
   const paid = await env.DB.prepare("SELECT COALESCE(SUM(amount_kes),0) AS total FROM payment_attempts WHERE invoice_id=? AND status='success'")
     .bind(invoiceId).first<{total:number}>();
@@ -415,14 +415,14 @@ const recordVerifiedPaystackSuccess = async (
     const portalUrl='https://hynovaenterprises.com/';
     const eventPayload={title:invoice.purchaser_name||('HYNOVA project '+job.job_id),portalUrl,externalRecipientEmail:invoice.customer_email,externalRecipientName:invoice.purchaser_name,externalAudience:'customer'};
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'job',?,?,?,'system',?)")
-        .bind(createRecordId('HYN-STG'),organizationId,organizationId,job.job_id,previousStage,'Procurement',now),
-      env.DB.prepare("INSERT INTO workflow_event_outbox (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at) VALUES (?,?,?,'job',?,?,'Procurement','system',?,?)")
-        .bind(eventId,organizationId,organizationId,job.job_id,previousStage,JSON.stringify(eventPayload),now)
+      env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'job',?,?,?,?,?)")
+        .bind(createRecordId('HYN-STG'),organizationId,organizationId,job.job_id,previousStage,'Procurement',invoice.customer_user_id,now),
+      env.DB.prepare("INSERT INTO workflow_event_outbox (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at) VALUES (?,?,?,'job',?,?,'Procurement',?,?,?)")
+        .bind(eventId,organizationId,organizationId,job.job_id,previousStage,invoice.customer_user_id,JSON.stringify(eventPayload),now)
     ]);
     await dispatchWorkflowStageEvent(env,{
       eventId,tenantId:organizationId,organizationId,entityType:'job',entityId:job.job_id,
-      previousStage,newStage:'Procurement',actorUserId:'system',portalUrl,
+      previousStage,newStage:'Procurement',actorUserId:invoice.customer_user_id,portalUrl,
       title:String(eventPayload.title),createdAt:now,
       externalRecipientEmail:invoice.customer_email,externalRecipientName:invoice.purchaser_name,externalAudience:'customer'
     });
