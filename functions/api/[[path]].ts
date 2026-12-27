@@ -1961,7 +1961,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (path === '/api/staff/crm/tasks' && method === 'GET') {
       if (!hasHynovaPermission(role,'projects.view') && !hasHynovaPermission(role,'enquiries.view') && !hasHynovaPermission(role,'jobs.view_assigned')) return json({success:false,error:'Task access is restricted.'},403);
       const status=url.searchParams.get('status');
-      const rows=await env.DB.prepare("SELECT t.*,u.display_name AS assignee_name,u.email AS assignee_email,json_extract(r.data_json,'$.purchaserName') AS customer_name FROM crm_tasks t LEFT JOIN users u ON u.user_id=t.assigned_to_user_id LEFT JOIN tenant_records r ON r.record_id=t.related_customer_id AND r.collection='customers' AND (r.tenant_id=t.tenant_id OR r.organization_id=t.organization_id) WHERE t.organization_id=? AND (? IS NULL OR t.status=?) AND (?=1 OR t.assigned_to_user_id=?) ORDER BY CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END, t.due_at IS NULL, t.due_at LIMIT 300").bind(tenantId,status,status,(['OWNER','ADMIN','EXECUTIVE','FINANCE'].includes(role)?1:0),auth.user.user_id).all();
+      const rows=await env.DB.prepare("SELECT t.*,u.display_name AS assignee_name,u.email AS assignee_email,json_extract(r.data_json,'$.purchaserName') AS customer_name FROM crm_tasks t LEFT JOIN users u ON u.user_id=t.assigned_to_user_id LEFT JOIN tenant_records r ON r.record_id=t.related_customer_id AND r.collection='customers' AND (r.tenant_id=t.tenant_id OR r.organization_id=t.organization_id) WHERE t.organization_id=? AND (? IS NULL OR t.status=?) AND (?=1 OR t.assigned_to_user_id=?) ORDER BY CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END, t.due_at IS NULL, t.due_at LIMIT 300").bind(tenantId,status,status,(['OWNER','ADMIN','OPERATIONS'].includes(role)?1:0),auth.user.user_id).all();
       return json({success:true,tasks:rows.results,count:rows.results.length});
     }
     if (path === '/api/staff/crm/tasks' && method === 'POST') {
@@ -2215,18 +2215,42 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
 
     if(path==='/api/staff/crm/reports' && method==='GET') {
-      if(!hasHynovaPermission(role,'dashboard.company') && !['OWNER','ADMIN','FINANCE','EXECUTIVE'].includes(role))return json({success:false,error:'Management reporting is restricted.'},403);
-      const [contacts,tasks,conversations,enquiries,quotes,jobs]=await Promise.all([
-        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN lifecycle_stage='Lead' THEN 1 ELSE 0 END) AS leads, SUM(CASE WHEN lifecycle_stage='Customer' THEN 1 ELSE 0 END) AS customers FROM crm_contacts WHERE organization_id=?").bind(tenantId).first(),
-        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN status='Completed' THEN 1 ELSE 0 END) AS completed, SUM(CASE WHEN due_at IS NOT NULL AND due_at<? AND status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END) AS overdue FROM crm_tasks WHERE organization_id=?").bind(now,tenantId).first(),
-        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open FROM crm_conversations WHERE organization_id=?").bind(tenantId).first(),
-        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN follow_up_status='New' THEN 1 ELSE 0 END) AS new_count, SUM(CASE WHEN follow_up_status='Converted' THEN 1 ELSE 0 END) AS converted FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform')").bind(tenantId,tenantId).first(),
-        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Accepted' THEN 1 ELSE 0 END) AS accepted FROM quotes WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first(),
-        env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status NOT IN ('Completed','Cancelled','Closed') THEN 1 ELSE 0 END) AS active FROM jobs WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first()
-      ]);
-      const report:Record<string,unknown>={contacts,tasks,conversations,enquiries,quotes,jobs};
-      if(hasHynovaPermission(role,'invoices.view')&&hasHynovaPermission(role,'payments.view')){
-        const finance=await env.DB.prepare("SELECT COUNT(*) AS invoices, SUM(CASE WHEN status='paid' THEN amount_kes ELSE 0 END) AS paid_kes, SUM(CASE WHEN status='issued' THEN amount_kes ELSE 0 END) AS outstanding_kes FROM invoices WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first();
+      const dashboardRoles=['OWNER','ADMIN','FOUNDER','EXECUTIVE','SALES','OPERATIONS','DISPATCH','FINANCE'];
+      if(!dashboardRoles.includes(role))return json({success:false,error:'This dashboard is not available to your account role.'},403);
+      const report:Record<string,unknown>={};
+      if(hasHynovaPermission(role,'customers.view')){
+        report.contacts=await env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN lifecycle_stage='Lead' THEN 1 ELSE 0 END) AS leads, SUM(CASE WHEN lifecycle_stage='Customer' THEN 1 ELSE 0 END) AS customers FROM crm_contacts WHERE organization_id=?").bind(tenantId).first();
+      }
+      if(hasHynovaPermission(role,'projects.view')){
+        const tasksAreAssignedOnly=['DISPATCH','SALES','FINANCE','EXECUTIVE'].includes(role);
+        const taskSql=tasksAreAssignedOnly
+          ? "SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN status='Completed' THEN 1 ELSE 0 END) AS completed, SUM(CASE WHEN due_at IS NOT NULL AND due_at<? AND status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END) AS overdue FROM crm_tasks WHERE organization_id=? AND assigned_to_user_id=?"
+          : "SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN status='Completed' THEN 1 ELSE 0 END) AS completed, SUM(CASE WHEN due_at IS NOT NULL AND due_at<? AND status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END) AS overdue FROM crm_tasks WHERE organization_id=?";
+        report.tasks=tasksAreAssignedOnly
+          ? await env.DB.prepare(taskSql).bind(now,tenantId,auth.user.user_id).first()
+          : await env.DB.prepare(taskSql).bind(now,tenantId).first();
+      }
+      if(hasHynovaPermission(role,'enquiries.view')){
+        const [conversations,enquiries]=await Promise.all([
+          env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Open' THEN 1 ELSE 0 END) AS open FROM crm_conversations WHERE organization_id=?").bind(tenantId).first(),
+          env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN follow_up_status='New' THEN 1 ELSE 0 END) AS new_count, SUM(CASE WHEN follow_up_status='Converted' THEN 1 ELSE 0 END) AS converted FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform')").bind(tenantId,tenantId).first()
+        ]);
+        report.conversations=conversations;
+        report.enquiries=enquiries;
+      }
+      if(hasHynovaPermission(role,'quotes.view')){
+        report.quotes=await env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status='Accepted' THEN 1 ELSE 0 END) AS accepted FROM quotes WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first();
+      }
+      if(hasHynovaPermission(role,'projects.view')&&role!=='DISPATCH'){
+        report.jobs=await env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status NOT IN ('Completed','Cancelled','Closed') THEN 1 ELSE 0 END) AS active FROM jobs WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first();
+      }
+      if(hasHynovaPermission(role,'invoices.view')){
+        const invoices=await env.DB.prepare("SELECT COUNT(*) AS invoices FROM invoices WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first();
+        const finance:Record<string,unknown>={invoices:invoices?.invoices??0};
+        if(hasHynovaPermission(role,'payments.view')){
+          const amounts=await env.DB.prepare("SELECT SUM(CASE WHEN status='paid' THEN amount_kes ELSE 0 END) AS paid_kes, SUM(CASE WHEN status='issued' THEN amount_kes ELSE 0 END) AS outstanding_kes FROM invoices WHERE tenant_id=? OR organization_id=?").bind(tenantId,tenantId).first();
+          Object.assign(finance,amounts||{});
+        }
         report.finance=finance;
       }
       return json({success:true,report,generatedAt:now});
