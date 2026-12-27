@@ -1199,9 +1199,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     catch { return json({ success: false, error: 'Customer record could not be read.' }, 500); }
     customer.lifecycleStatus = status;
     customer.statusUpdatedAt = new Date().toISOString();
+    const previousStatus=String(customer.lifecycleStatus||customer.status||'New');
     const updated = await env.DB.prepare(`UPDATE tenant_records SET data_json = ?, updated_at = ?
       WHERE record_id = ? AND collection = 'customers' AND tenant_id = ?`).bind(JSON.stringify(customer), customer.statusUpdatedAt, customerId, record.tenant_id).run();
     if (!updated.meta.changes) return json({ success: false, error: 'Customer record could not be updated.' }, 409);
+    await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,details,visibility,actor_user_id,created_at) VALUES (?,?,?,'contact',?,'LIFECYCLE_CHANGED',?,?, 'internal',?,?)").bind(createRecordId('HYN-ACT'),auth.tenantId,auth.tenantId,customerId,'Customer lifecycle changed',previousStatus+' → '+status,auth.user.user_id,customer.statusUpdatedAt).run();
     return json({ success: true, customerId, status });
   }
 
@@ -1229,6 +1231,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const updated = await env.DB.prepare(`UPDATE tenant_records SET data_json = ?, updated_at = ?
       WHERE record_id = ? AND collection = 'customers' AND tenant_id = ?`).bind(JSON.stringify(customer), createdAt, customerId, record.tenant_id).run();
     if (!updated.meta.changes) return json({ success: false, error: 'Customer record could not be updated.' }, 409);
+    await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,details,visibility,actor_user_id,created_at) VALUES (?,?,?,'contact',?,'NOTE','Internal customer note added',?,'internal',?,?)").bind(createRecordId('HYN-ACT'),auth.tenantId,auth.tenantId,customerId,note,auth.user.user_id,createdAt).run();
     return json({ success: true, customerId, createdAt }, 201);
   }
 
