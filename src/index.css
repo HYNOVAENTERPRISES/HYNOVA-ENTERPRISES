@@ -65,3 +65,56 @@
 @media (max-width:1023px) {
   .crm-content-shell { padding:12px!important; }
 }
+
+
+/* HYNOVA workspace appearance modes */
+.staff-workspace-root.hynova-theme-light {
+  --workspace-bg:#F5F6F8; --workspace-surface:#FFFFFF; --workspace-surface-muted:#F8F8FA;
+  --workspace-text:#2D2D2D; --workspace-muted:#77727A; --workspace-border:#E7E5E9;
+  background:var(--workspace-bg); color:var(--workspace-text);
+}
+.staff-workspace-root.hynova-theme-brand {
+  --workspace-bg:#F4F4F5; --workspace-surface:#FFFFFF; --workspace-surface-muted:#FBF8F8;
+  --workspace-text:#2D2D2D; --workspace-muted:#77727A; --workspace-border:#E7E1E1;
+  background:var(--workspace-bg); color:var(--workspace-text);
+}
+.staff-workspace-root.hynova-theme-dark {
+  --workspace-bg:#171719; --workspace-surface:#222225; --workspace-surface-muted:#2B292D;
+  --workspace-text:#F4F1F2; --workspace-muted:#B4ADB2; --workspace-border:#3B373C;
+  background:var(--workspace-bg); color:var(--workspace-text);
+}
+.staff-workspace-root.hynova-theme-dark .staff-sidebar,
+.staff-workspace-root.hynova-theme-dark .crm-topbar,
+.staff-workspace-root.hynova-theme-dark .crm-content-shell > section,
+.staff-workspace-root.hynova-theme-dark article,
+.staff-workspace-root.hynova-theme-dark [class*="bg-white"],
+.staff-workspace-root.hynova-theme-dark [class*="bg-[#FBF8F8]"],
+.staff-workspace-root.hynova-theme-dark [class*="bg-[#FAF9F9]"] {
+  background-color:var(--workspace-surface)!important;
+  border-color:var(--workspace-border)!important;
+  color:var(--workspace-text)!important;
+}
+.staff-workspace-root.hynova-theme-dark [class*="text-[#2D2D2D]"],
+.staff-workspace-root.hynova-theme-dark [class*="text-[#5C5555]"],
+.staff-workspace-root.hynova-theme-dark [class*="text-[#625B5B]"],
+.staff-workspace-root.hynova-theme-dark [class*="text-[#5C4D50]"],
+.staff-workspace-root.hynova-theme-dark h1,
+.staff-workspace-root.hynova-theme-dark h2,
+.staff-workspace-root.hynova-theme-dark h3,
+.staff-workspace-root.hynova-theme-dark h4,
+.staff-workspace-root.hynova-theme-dark h5 { color:var(--workspace-text)!important; }
+.staff-workspace-root.hynova-theme-dark p,
+.staff-workspace-root.hynova-theme-dark label,
+.staff-workspace-root.hynova-theme-dark span { }
+.staff-workspace-root.hynova-theme-dark input,
+.staff-workspace-root.hynova-theme-dark textarea,
+.staff-workspace-root.hynova-theme-dark select {
+  background-color:#29272B!important;color:#F4F1F2!important;border-color:#4B454C!important;
+}
+.staff-workspace-root.hynova-theme-dark .staff-sidebar button:hover,
+.staff-workspace-root.hynova-theme-dark .crm-topbar button:hover { background-color:#373238!important; }
+.staff-workspace-root.hynova-theme-dark [class*="border-[#"] { border-color:var(--workspace-border)!important; }
+.staff-workspace-root.hynova-theme-dark [class*="bg-[#F9EDEE]"],
+.staff-workspace-root.hynova-theme-dark [class*="bg-[#F7E7E8]"] { background-color:#4A2026!important;color:#FFDADD!important; }
+.staff-workspace-root.hynova-theme-dark [class*="text-[#BB0D15]"],
+.staff-workspace-root.hynova-theme-dark [class*="text-[#A80B12]"] { color:#F07880!important; }
