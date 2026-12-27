@@ -1710,6 +1710,53 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   }
 
 
+  if (path === '/api/staff/technician-applications' && method === 'GET') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const role = getEffectiveWorkspaceRole(auth);
+    if (!auth.tenantId || !hasHynovaPermission(role, 'technicians.view') ||
+        (auth.tenantId !== 'hynova-platform' && !auth.platformAdmin)) {
+      return json({ success:false, error:'Technician applications are restricted to authorised HYNOVA platform staff.' },403);
+    }
+    const status = url.searchParams.get('status');
+    const allowed = ['PENDING REVIEW','UNDER VERIFICATION','APPROVED','REJECTED','ON HOLD'];
+    if (status && !allowed.includes(status)) return json({success:false,error:'Invalid application status filter.'},400);
+    const rows = await env.DB.prepare(`
+      SELECT application_ref, full_name, phone, email, county, town, specialties_json,
+        application_json, status, created_at, updated_at, identity_review_status,
+        duplicate_of_application_ref
+      FROM technician_applications
+      WHERE (? IS NULL OR status = ?)
+      ORDER BY CASE status WHEN 'PENDING REVIEW' THEN 0 WHEN 'UNDER VERIFICATION' THEN 1 WHEN 'ON HOLD' THEN 2 WHEN 'APPROVED' THEN 3 ELSE 4 END,
+        created_at DESC LIMIT 500
+    `).bind(status,status).all<Record<string,unknown>>();
+    const applications = rows.results.map(row => {
+      let application:Record<string,unknown> = {};
+      try { application = JSON.parse(String(row.application_json||'{}')) as Record<string,unknown>; } catch {}
+      let specialties:unknown[] = [];
+      try { specialties = JSON.parse(String(row.specialties_json||'[]')) as unknown[]; } catch {}
+      const applicantType = application.applicantType === 'COMPANY' ? 'COMPANY' : 'INDIVIDUAL';
+      return {
+        applicationRef:String(row.application_ref), applicantType,
+        applicantName:String(row.full_name||''),
+        companyName:applicantType==='COMPANY'?String(application.companyName||''):'',
+        companyRegistrationNumber:applicantType==='COMPANY'?String(application.companyRegistrationNumber||''):'',
+        phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(row.phone||''),
+        email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(row.email||''),
+        county:String(row.county||''),town:String(row.town||''),
+        specialties, experienceYears:application.experienceYears??null,
+        experienceSummary:role==='EXECUTIVE'||role==='FOUNDER'?'':String(application.experienceSummary||''),
+        projectExperience:application.projectExperience||[],
+        status:String(row.status||'PENDING REVIEW'),
+        identityReviewStatus:String(row.identity_review_status||''),
+        duplicateOfApplicationRef:String(row.duplicate_of_application_ref||''),
+        createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')
+      };
+    });
+    return json({success:true,count:applications.length,applications});
+  }
+
+
   // HYNOVA CRM core APIs. Every query is scoped to the authenticated tenant.
   if (path.startsWith('/api/staff/crm/')) {
     const auth = await requireAuth(request, env);
@@ -1747,10 +1794,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const lastName=typeof body.lastName==='string'?body.lastName.trim().slice(0,100):'';
       const email=typeof body.email==='string'?body.email.trim().toLowerCase().slice(0,200):'';
       const phone=typeof body.phone==='string'?body.phone.trim().slice(0,40):'';
-      if (!firstName || !email || !/^\\S+@\\S+\\.\\S+$/.test(email)) return json({success:false,error:'A contact name and valid primary email address are required.'},400);
-      const duplicate=await env.DB.prepare("SELECT contact_id, first_name, last_name, email, phone FROM crm_contacts WHERE organization_id=? AND lower(trim(email))=? LIMIT 1").bind(tenantId,email).first();
-      if (duplicate) return json({success:false,error:'A contact with this primary email already exists. Open the existing contact profile instead.',duplicate},409);
-      const legacyDuplicate=await env.DB.prepare("SELECT record_id, json_extract(data_json,'$.purchaserName') AS name, json_extract(data_json,'$.purchaserEmail') AS email, json_extract(data_json,'$.purchaserPhone') AS phone FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) AND lower(trim(COALESCE(json_extract(data_json,'$.purchaserEmail'),'')))=? LIMIT 1").bind(tenantId,tenantId,email).first();
+      if (!firstName || (!email && !phone)) return json({success:false,error:'A contact name and either email or phone are required.'},400);
+      const duplicate=await env.DB.prepare("SELECT contact_id, first_name, last_name, email, phone FROM crm_contacts WHERE organization_id=? AND ((?<>'' AND lower(email)=?) OR (?<>'' AND phone=?)) LIMIT 1").bind(tenantId,email,email,phone,phone).first();
+      if (duplicate) return json({success:false,error:'A contact with this email or phone already exists.',duplicate},409);
+      const legacyDuplicate=await env.DB.prepare("SELECT record_id, json_extract(data_json,'$.purchaserName') AS name, json_extract(data_json,'$.purchaserEmail') AS email, json_extract(data_json,'$.purchaserPhone') AS phone FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) AND ((?<>'' AND lower(COALESCE(json_extract(data_json,'$.purchaserEmail'),''))=?) OR (?<>'' AND COALESCE(json_extract(data_json,'$.purchaserPhone'),'')=?)) LIMIT 1").bind(tenantId,tenantId,email,email,phone,phone).first();
       if(legacyDuplicate)return json({success:false,error:'This person already exists in Customer Records. Open the existing customer profile instead of creating a duplicate.',duplicate:legacyDuplicate},409);
       const contactId=id('HYN-CON'),customerRecordId=id('HYN-CUS');
       const customer={customerId:customerRecordId,purchaserName:[firstName,lastName].filter(Boolean).join(' '),purchaserPhone:phone,purchaserEmail:email,installationRecipient:[firstName,lastName].filter(Boolean).join(' '),installationLocation:'',source:typeof body.source==='string'?body.source.slice(0,100):'Staff entry',createdDate:now.slice(0,10),lifecycleStatus:'Prospect'};
