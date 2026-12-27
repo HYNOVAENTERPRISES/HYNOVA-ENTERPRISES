@@ -1782,7 +1782,27 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         canViewLeads?env.DB.prepare("SELECT lead_ref AS id,customer_name AS title,customer_email AS email,customer_phone AS phone,requested_service AS subtitle,county,town,follow_up_status AS stage,created_at FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform') ORDER BY created_at DESC LIMIT 500").bind(tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
         canViewTechnicians?env.DB.prepare("SELECT application_ref AS id,full_name AS title,email,phone,county,town,status AS stage,specialties_json,application_json,created_at FROM technician_applications ORDER BY created_at DESC LIMIT 500").all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]})
       ]);
-      const technicianItems=technicianRows.results.map(row=>{let app:Record<string,unknown>={};let specialties:unknown[]=[];try{app=JSON.parse(String(row.application_json||'{}')) as Record<string,unknown>;}catch{}try{specialties=JSON.parse(String(row.specialties_json||'[]')) as unknown[];}catch{}const type=app.applicantType==='COMPANY'?'COMPANY':'INDIVIDUAL';return {...row,applicantType:type,title:type==='COMPANY'?String(app.companyName||row.title||'Registered company'):String(row.title||''),subtitle:(specialties as string[]).join(' · '),email:role==='EXECUTIVE'||role==='FOUNDER'?'':row.email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':row.phone};});
+      const technicianItems:Record<string,unknown>[]=[];
+      for(const row of technicianRows.results){
+        let app:Record<string,unknown>={};let specialties:unknown[]=[];
+        try{app=JSON.parse(String(row.application_json||'{}')) as Record<string,unknown>;}catch{}
+        try{specialties=JSON.parse(String(row.specialties_json||'[]')) as unknown[];}catch{}
+        const type=app.applicantType==='COMPANY'?'COMPANY':'INDIVIDUAL';
+        const email=String(row.email||'').trim().toLowerCase(),phone=String(row.phone||'').trim(),applicantName=String(row.full_name||'');
+        let contact=await env.DB.prepare("SELECT contact_id FROM crm_contacts WHERE organization_id=? AND ((?<>'' AND lower(trim(email))=?) OR (?<>'' AND phone=?)) LIMIT 1").bind(tenantId,email,email,phone,phone).first<{contact_id:string}>();
+        let companyId:string|null=null;
+        if(type==='COMPANY'){
+          const companyName=String(app.companyName||'').trim();
+          if(companyName){let company=await env.DB.prepare("SELECT company_id FROM crm_companies WHERE organization_id=? AND lower(trim(name))=lower(trim(?)) LIMIT 1").bind(tenantId,companyName).first<{company_id:string}>();if(!company){companyId=id('HYN-COM');await env.DB.prepare("INSERT INTO crm_companies (company_id,tenant_id,organization_id,name,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?)").bind(companyId,tenantId,tenantId,companyName,auth.user.user_id,String(row.created_at||now),now).run();}else companyId=company.company_id;}
+        }
+        if(!contact){
+          const parts=applicantName.split(/\s+/),contactId=id('HYN-CON');
+          await env.DB.prepare("INSERT INTO crm_contacts (contact_id,tenant_id,organization_id,company_id,first_name,last_name,email,phone,lifecycle_stage,source,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?, 'Partner',?,?,?,?)").bind(contactId,tenantId,tenantId,companyId,parts.shift()||'Applicant',parts.join(' '),email||null,phone||null,'Technician application',auth.user.user_id,String(row.created_at||now),now).run();
+          contact={contact_id:contactId};
+        }else if(companyId){await env.DB.prepare("UPDATE crm_contacts SET company_id=COALESCE(company_id,?),updated_at=? WHERE contact_id=? AND organization_id=?").bind(companyId,now,contact.contact_id,tenantId).run();}
+        await env.DB.prepare("INSERT OR IGNORE INTO crm_contact_technician_applications (organization_id,contact_id,application_ref,applicant_type,company_id,created_at) VALUES (?,?,?,?,?,?)").bind(tenantId,contact.contact_id,String(row.application_ref),type,companyId,String(row.created_at||now)).run();
+        technicianItems.push({...row,applicantType:type,contactId:contact.contact_id,title:type==='COMPANY'?String(app.companyName||row.title||'Registered company'):applicantName,subtitle:(specialties as string[]).join(' · '),email:role==='EXECUTIVE'||role==='FOUNDER'?'':row.email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':row.phone});
+      }
       return json({success:true,pipelines:pipelines.filter(p=>p.entityType==='lead'?canViewLeads:canViewTechnicians),items:{lead:leadRows.results,technician_application:technicianItems}});
     }
     const pipelineMoveMatch=path.match(/^\/api\/staff\/crm\/pipeline-items\/(lead|technician_application)\/([^/]+)\/stage$/);
@@ -1817,6 +1837,20 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         env.DB.prepare("SELECT r.record_id, r.data_json, r.created_at, r.updated_at, c.contact_id AS crm_contact_id FROM tenant_records r LEFT JOIN crm_contacts c ON c.customer_record_id=r.record_id AND c.organization_id=? WHERE r.collection='customers' AND (r.tenant_id=? OR r.organization_id=?) ORDER BY r.updated_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId).all<{record_id:string;data_json:string;created_at:string;updated_at:string;crm_contact_id:string|null}>(),
         env.DB.prepare("SELECT contact_id,customer_record_id,first_name,last_name,email,phone,lifecycle_stage,source,custom_fields_json,created_at,updated_at FROM crm_contacts WHERE organization_id=? ORDER BY updated_at DESC LIMIT 500").bind(tenantId).all<Record<string,unknown>>()
       ]);
+      if(hasHynovaPermission(role,'enquiries.view')){
+        const leads=await env.DB.prepare("SELECT lead_ref,customer_name,customer_email,customer_phone,follow_up_status,source,created_at FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform') ORDER BY created_at DESC LIMIT 500").bind(tenantId,tenantId).all<Record<string,unknown>>();
+        for(const lead of leads.results){
+          const email=String(lead.customer_email||'').trim().toLowerCase(),phone=String(lead.customer_phone||'').trim(),name=String(lead.customer_name||'Customer').trim();
+          let contact=await env.DB.prepare("SELECT contact_id FROM crm_contacts WHERE organization_id=? AND ((?<>'' AND lower(trim(email))=?) OR (?<>'' AND phone=?)) LIMIT 1").bind(tenantId,email,email,phone,phone).first<{contact_id:string}>();
+          if(!contact){
+            const legacy=await env.DB.prepare("SELECT record_id FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) AND ((?<>'' AND lower(trim(COALESCE(json_extract(data_json,'$.purchaserEmail'),'')))=?) OR (?<>'' AND COALESCE(json_extract(data_json,'$.purchaserPhone'),'')=?)) LIMIT 1").bind(tenantId,tenantId,email,email,phone,phone).first<{record_id:string}>();
+            const parts=name.split(/\s+/),contactId=id('HYN-CON');
+            await env.DB.prepare("INSERT INTO crm_contacts (contact_id,tenant_id,organization_id,customer_record_id,first_name,last_name,email,phone,lifecycle_stage,source,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?, 'Lead',?,?,?,?)").bind(contactId,tenantId,tenantId,legacy?.record_id||null,parts.shift()||'Customer',parts.join(' '),email||null,phone||null,String(lead.source||'Website enquiry'),auth.user.user_id,String(lead.created_at||now),now).run();
+            contact={contact_id:contactId};
+          }
+          await env.DB.prepare("INSERT OR IGNORE INTO crm_contact_enquiries (organization_id,contact_id,lead_ref,created_at) VALUES (?,?,?,?)").bind(tenantId,contact.contact_id,String(lead.lead_ref),now).run();
+        }
+      }
       const contacts = records.results.map((row) => {
         let data:Record<string,unknown> = {}; try { data = JSON.parse(row.data_json) as Record<string,unknown>; } catch {}
         return {contactId:row.crm_contact_id||row.record_id,crmContactId:row.crm_contact_id||'',customerRecordId:row.record_id,firstName:String(data.purchaserName||data.customerName||data.name||'Customer'),lastName:'',email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserEmail||data.email||''),phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserPhone||data.phone||''),lifecycleStage:String(data.lifecycleStatus||'Customer'),source:String(data.source||'HYNOVA'),location:String(data.installationLocation||''),createdAt:row.created_at,updatedAt:row.updated_at};
