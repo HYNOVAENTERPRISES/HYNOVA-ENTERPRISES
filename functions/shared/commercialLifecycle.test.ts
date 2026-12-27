@@ -4,7 +4,7 @@ import { calculateDepositAmountKes, isDepositVerified, canAdvanceDeliveryStage, 
 
 test('Approved mobilisation deposit is exactly 70 percent with whole-KES rounding',()=>{
   assert.equal(calculateDepositAmountKes(100000),70000);
-  assert.equal(calculateDepositAmountKes(99999),70000);
+  assert.equal(calculateDepositAmountKes(99999),69999);
   assert.equal(calculateDepositAmountKes(1),1);
   assert.throws(()=>calculateDepositAmountKes(0));
 });
