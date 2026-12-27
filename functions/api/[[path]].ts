@@ -1,7 +1,7 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
 import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
 import { dispatchWorkflowStageEvent } from '../shared/workflowSync';
-import { calculateDepositAmountKes, isDepositVerified, canAdvanceDeliveryStage, canCompleteDeliveryProject, warrantyEndDate } from '../shared/commercialLifecycle';
+import { calculateDepositAmountKes, canAdvanceDeliveryStage, canCompleteDeliveryProject, warrantyEndDate } from '../shared/commercialLifecycle';
 import { enqueueNotionTaskSync, processNotionTaskSyncQueue, importNotionTaskUpdates, linkPortalUserToNotion } from '../shared/notionTaskSync';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
@@ -2077,7 +2077,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
          if(!row)return json({success:false,error:'Delivery job not found.'},404);
          const depositRequired=Number(row.deposit_required_kes||0),depositPaid=Number(row.deposit_paid_kes||0);
          const depositConfirmed=isDepositVerified(depositPaid,depositRequired);
-         if(!canAdvanceDeliveryStage(stage,depositPaid,depositRequired))return json({success:false,error:'A verified 70% mobilisation deposit is required before this project can proceed to procurement or delivery.',depositRequiredKes:depositRequired,depositPaidKes:depositPaid},409);
+         if(!canAdvanceDeliveryStage(stage,depositPaid,depositRequired))return json({success:false,error:'A verified 70% mobilisation deposit is required before this project can proceed to procurement or delivery.'},409);
          if(stage==='Completed')return json({success:false,error:'Use the project completion action after recording a signed handover.'},409);
          previousStage=String(row.status||'Awaiting deposit'); eventTitle=String(row.site_location||entityId); externalRecipientEmail=String(row.customer_email||'').trim()||null; externalRecipientName=String(row.customer_first_name||'').trim()||null; externalAudience='customer';
          await env.DB.batch([env.DB.prepare("UPDATE jobs SET status=? WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,'job',entityId,row.status,stage,auth.user.user_id,now)]);
