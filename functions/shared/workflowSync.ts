@@ -58,7 +58,7 @@ const externalTemplateFor = (event: WorkflowStageEvent): {subject:string;heading
       'Assigned': {subject:'Your HYNOVA enquiry has been assigned',heading:'Your enquiry is in progress',body:'A member of our team has been assigned to coordinate your enquiry. We will contact you with the next steps.'},
       'Survey booked': {subject:'Your HYNOVA site survey is booked',heading:'Site survey scheduled',body:'Your enquiry has progressed to a site survey. Our team will coordinate the appointment details with you.'},
       'Survey completed': {subject:'Your HYNOVA site survey is complete',heading:'Site survey completed',body:'Thank you for meeting with our team. We are reviewing the findings and preparing the next steps.'},
-      'Quote sent': {subject:'Your HYNOVA quotation is ready',heading:'Quotation issued',body:'Your quotation is ready for review. Please use the secure communication channel provided by your HYNOVA representative if you have questions.'},
+      'Quote issued': {subject:'Your HYNOVA quotation is ready',heading:'Quotation issued',body:'Your quotation is ready for review. Please use the secure communication channel provided by your HYNOVA representative if you have questions.'},
       'Won': {subject:'Thank you for choosing HYNOVA',heading:'Your project is moving forward',body:'Thank you for approving the proposed solution. Our team will coordinate the next steps, including the agreed deposit and project mobilisation.'},
       'Lost': {subject:'Update on your HYNOVA enquiry',heading:'Enquiry update',body:'Your enquiry has been closed at this time. If you would like to revisit the proposed solution, please contact our team.'}
     };
