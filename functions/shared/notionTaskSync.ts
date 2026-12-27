@@ -66,11 +66,19 @@ const richTextValue = (property: Record<string, unknown> | undefined): string =>
   return Array.isArray(value) ? value.map(item => String((item as Record<string, unknown>).plain_text || '')).join('') : '';
 };
 
-const mappedNotionAssignee = async (env: NotionTaskSyncEnv, organizationId: string, userId: string | null): Promise<string | null> => {
+export const mappedNotionAssignee = async (env: NotionTaskSyncEnv, organizationId: string, userId: string | null): Promise<string | null> => {
   if (!userId) return null;
   const row = await env.DB.prepare('SELECT notion_user_id FROM portal_notion_user_links WHERE organization_id=? AND user_id=?')
     .bind(organizationId,userId).first<{notion_user_id:string}>();
   return row?.notion_user_id || null;
+};
+
+export const mappedPortalAssignee = async (
+  env: NotionTaskSyncEnv, organizationId: string, notionUserId: string, currentPortalUserId: string | null
+): Promise<string | null> => {
+  const row=await env.DB.prepare('SELECT user_id FROM portal_notion_user_links WHERE organization_id=? AND notion_user_id=?')
+    .bind(organizationId,notionUserId).first<{user_id:string}>();
+  return row?.user_id || currentPortalUserId;
 };
 
 export const enqueueNotionTaskSync = async (
@@ -223,9 +231,7 @@ export const importNotionTaskUpdates = async (env: NotionTaskSyncEnv, limit = 50
     const notionAssigneeId = assigneePeople?.[0]?.id || null;
     let assigned = current.assigned_to_user_id;
     if (notionAssigneeId) {
-      const user = await env.DB.prepare('SELECT user_id FROM portal_notion_user_links WHERE organization_id=? AND notion_user_id=?')
-        .bind(link.organization_id,notionAssigneeId).first<{user_id:string}>();
-      if (user) assigned = user.user_id;
+      assigned = await mappedPortalAssignee(env,link.organization_id,notionAssigneeId,assigned);
     } else if (Array.isArray(assigneePeople) && assigneePeople.length===0) {
       assigned = null;
     }
