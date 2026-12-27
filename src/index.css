@@ -19,3 +19,11 @@
 }
 .staff-entry-card { box-shadow:0 28px 90px rgba(0,0,0,.38); }
 @media(prefers-reduced-motion:reduce){.staff-workspace-root *,.staff-entry-shell *{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;}}
+
+/* HYNOVA CRM workspace shell */
+.staff-sidebar { box-shadow: 8px 0 28px rgba(45,45,45,.025); }
+.staff-workspace-root button { transition: background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease; }
+.staff-workspace-root button:focus-visible,.staff-workspace-root input:focus-visible,.staff-workspace-root select:focus-visible { outline: 3px solid rgba(187,13,21,.35); outline-offset: 2px; }
+@media (max-width:1023px) {
+  .staff-workspace-root { padding-bottom: env(safe-area-inset-bottom); }
+}
