@@ -400,13 +400,11 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     ...(permissions.includes('projects.view') ? ['Project delivery'] : []),
     ...(permissions.includes('technicians.manage') ? ['Supplier & partners'] : [])
   ];
-  const contactProfileTabs = [
-    ...(['Overview','Tags','Activity','Documents'].filter(tab=>permissions.includes('customers.view'))),
-    ...(permissions.includes('enquiries.view') ? ['Enquiries','Conversations'] : []),
-    ...(permissions.includes('technicians.view') ? ['Applications'] : []),
-    ...(permissions.includes('projects.view') ? ['Tasks','Projects'] : []),
-    ...(permissions.includes('quotes.view') ? ['Quotations'] : [])
-  ];
+  const contactProfileTabs = ([
+    ['Overview','customers.view'],['Enquiries','enquiries.view'],['Applications','technicians.view'],
+    ['Conversations','enquiries.view'],['Tasks','projects.view'],['Projects','projects.view'],
+    ['Quotations','quotes.view'],['Tags','customers.view'],['Activity','customers.view'],['Documents','customers.view']
+  ] as Array<[string,string]>).filter(([,permission])=>permissions.includes(permission)).map(([tab])=>tab);
   const dashboardMetrics: Array<[string, any, string]> = [
     ['Contacts',crmReport?.contacts?.total,'customers.view'],
     ['Website enquiries',crmReport?.enquiries?.total,'enquiries.view'],
