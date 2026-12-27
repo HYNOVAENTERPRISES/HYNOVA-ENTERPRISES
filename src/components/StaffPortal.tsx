@@ -565,7 +565,10 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         if (active) setWorkspaceDataError(e instanceof Error ? e.message : 'Workspace records could not be loaded.');
       } finally { if (active) setWorkspaceDataLoading(false); }
     })();
-    return <main data-theme={workspaceTheme} className={`staff-workspace-root min-h-screen ${workspaceTheme==="dark"?"hynova-theme-dark":workspaceTheme==="brand"?"hynova-theme-brand":"hynova-theme-light"}`}><div className="flex min-h-screen">
+    return () => { active = false; };
+  }, [identity, activeArea]);
+  return (
+    <main data-theme={workspaceTheme} className={`staff-workspace-root min-h-screen ${workspaceTheme==="dark"?"hynova-theme-dark":workspaceTheme==="brand"?"hynova-theme-brand":"hynova-theme-light"}`}><div className="flex min-h-screen">
     <aside className={`staff-sidebar sticky top-0 hidden h-screen shrink-0 flex-col border-r border-[#E9E5E5] bg-white transition-all duration-200 lg:flex ${sidebarCollapsed?'w-[84px]':'w-[270px]'}`}>
       <div className="flex h-[76px] items-center gap-3 border-b border-[#F0ECEC] px-5"><div className="grid h-10 w-10 shrink-0 place-items-center"><HynovaLogo variant="mark" size="md" markClassName="h-9 w-10"/></div>{!sidebarCollapsed&&<div><p className="font-black tracking-wide">HYNOVA</p><p className="text-[10px] font-bold tracking-[.18em] text-[#8C8C8C]">LIMITLESS ACCESS</p></div>}<button onClick={()=>setSidebarCollapsed(v=>!v)} className="ml-auto rounded-lg p-2 text-[#777] hover:bg-[#F7F4F4]" aria-label={sidebarCollapsed?'Expand navigation':'Collapse navigation'}>{sidebarCollapsed?<ChevronRight size={17}/>:<ChevronLeft size={17}/>}</button></div>
       <div className="px-3 py-5">{!sidebarCollapsed&&<p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">Workspace</p>}<button onClick={()=>setActiveArea('')} className={`mb-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}><LayoutDashboard size={18}/>{!sidebarCollapsed&&'My dashboard'}</button>
@@ -795,5 +798,6 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     </div>
   </div>
   </div>
-  </main>;
+  </main>
+  );
 };
