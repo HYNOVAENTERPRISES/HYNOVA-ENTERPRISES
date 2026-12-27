@@ -1,7 +1,7 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
 import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
 import { dispatchWorkflowStageEvent } from '../shared/workflowSync';
-import { enqueueNotionTaskSync, processNotionTaskSyncQueue, importNotionTaskUpdates } from '../shared/notionTaskSync';
+import { enqueueNotionTaskSync, processNotionTaskSyncQueue, importNotionTaskUpdates, linkPortalUserToNotion } from '../shared/notionTaskSync';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
 interface D1Result<T = unknown> {
@@ -1782,6 +1782,19 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const failed=await env.DB.prepare("SELECT sync_event_id,portal_task_id,operation,attempts,last_error,next_attempt_at,created_at FROM notion_task_sync_outbox WHERE organization_id=? AND status='failed' ORDER BY created_at DESC LIMIT 30").bind(tenantId).all();
       const pending=await env.DB.prepare("SELECT COUNT(*) AS count FROM notion_task_sync_outbox WHERE organization_id=? AND status IN ('pending','processing')").bind(tenantId).first<{count:number}>();
       return json({success:true,configured:Boolean(env.NOTION_API_TOKEN),queue:queue.results,links:links.results,failed:failed.results,pending:Number(pending?.count||0)});
+    }
+    if (path === '/api/staff/crm/notion-sync/user-mappings' && method === 'POST') {
+      if (!['OWNER','ADMIN'].includes(role||'')) return json({success:false,error:'Only workspace owners and administrators can manage staff identity mappings.'},403);
+      if (!env.NOTION_API_TOKEN) return json({success:false,error:'NOTION_API_TOKEN is not configured for this Cloudflare environment.'},503);
+      const userId=typeof body.userId==='string'?body.userId.trim():'';
+      const notionUserId=typeof body.notionUserId==='string'?body.notionUserId.trim():'';
+      if (!userId || !notionUserId) return json({success:false,error:'Portal user ID and Notion user ID are required.'},400);
+      try {
+        const mapping=await linkPortalUserToNotion(env,tenantId,userId,notionUserId);
+        return json({success:true,mapping});
+      } catch(error) {
+        return json({success:false,error:error instanceof Error?error.message:'Could not link Notion user.'},400);
+      }
     }
     if (path === '/api/staff/crm/notion-sync/process' && method === 'POST') {
       if (!['OWNER','ADMIN','EXECUTIVE','OPERATIONS'].includes(role||'')) return json({success:false,error:'Only authorised operations administrators can process task synchronisation.'},403);
