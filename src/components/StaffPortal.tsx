@@ -405,7 +405,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     ['Conversations','enquiries.view'],['Tasks','projects.view'],['Projects','projects.view'],
     ['Quotations','quotes.view'],['Tags','customers.view'],['Activity','customers.view'],['Documents','customers.view']
   ] as Array<[string,string]>).filter(([,permission])=>permissions.includes(permission)).map(([tab])=>tab);
-  const dashboardMetrics: Array<[string, any, string]> = [
+  const dashboardMetrics = ([
     ['Contacts',crmReport?.contacts?.total,'customers.view'],
     ['Website enquiries',crmReport?.enquiries?.total,'enquiries.view'],
     ['New enquiries',crmReport?.enquiries?.new_count,'enquiries.view'],
@@ -414,7 +414,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     ['Open conversations',crmReport?.conversations?.open,'enquiries.view'],
     ['Active jobs',crmReport?.jobs?.active,'projects.view'],
     ['Accepted quotations',crmReport?.quotes?.accepted,'quotes.view']
-  ].filter(([, , permission])=>permissions.includes(permission));
+  ] as Array<[string, any, string]>).filter(([, , permission])=>permissions.includes(permission));
   useEffect(()=>{
     if(activeArea && !visibleAreas.some(([title])=>title===activeArea)) setActiveArea('');
     setAccountOpen(false); setProfileOpen(false); setNotificationsOpen(false);
