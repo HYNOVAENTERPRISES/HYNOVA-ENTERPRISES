@@ -383,11 +383,6 @@ const recordVerifiedPaystackSuccess = async (
         AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = ? AND status = 'success') >= amount_kes`)
       .bind(invoiceId, invoiceId)
   ]);
-         if(workflowApproval){
-           const rawQuote=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
-             .bind(workflowApproval.quote_ref,tenantId,tenantId).first<{data_json:string}>();
-           if(rawQuote){try{const record=JSON.parse(rawQuote.data_json) as Record<string,unknown>;record.status='Active Quote';await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(record),now,workflowApproval.quote_ref,tenantId,tenantId).run();}catch{/* Normalized quote status remains authoritative. */}}
-         }
 
   const invoice = await env.DB.prepare(`
     SELECT i.quote_ref,i.deposit_amount_kes,i.amount_kes,o.order_id,o.organization_id,
@@ -1709,7 +1704,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }
       if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS'].includes(auth.role || '')) {
         return json({ success: false, error: 'Your role cannot update quote status.' }, 403);
-       if(status==='Active Quote'&&!hasHynovaPermission(getEffectiveWorkspaceRole(auth),'quotes.approve'))return json({success:false,error:'Management approval permission is required before a quotation can be issued.'},403);
+       if(status==='Active Quote'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval permission is required before a quotation can be issued.'},403);
       }
       const quote = auth.role === 'CUSTOMER'
         ? await env.DB.prepare("SELECT quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,grand_total_kes,status FROM quotes WHERE tenant_id=? AND user_id=? AND quote_ref=?")
@@ -2067,6 +2062,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
                .bind(id('HYN-WFE'),workflowApproval.workflow_id,auth.user.user_id,JSON.stringify({quoteRef:workflowApproval.quote_ref,reason:typeof body.reason==='string'?body.reason.trim().slice(0,500)||null:null}),now,workflowApproval.workflow_id)
            ]:[])
         ]);
+         if(workflowApproval){
+           const rawQuote=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+             .bind(workflowApproval.quote_ref,tenantId,tenantId).first<{data_json:string}>();
+           if(rawQuote){try{const record=JSON.parse(rawQuote.data_json) as Record<string,unknown>;record.status='Active Quote';await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(record),now,workflowApproval.quote_ref,tenantId,tenantId).run();}catch{/* Normalized quote status remains authoritative. */}}
+         }
       }else if(entityType==='technician_application'){
         if(!hasHynovaPermission(role,'technicians.manage')||tenantId!=='hynova-platform')return json({success:false,error:'Technician onboarding decisions require authorised platform operations staff.'},403);
         const allowed=['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected'];
