@@ -1770,6 +1770,47 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const canManageCustomers = hasHynovaPermission(role,'customers.manage');
     const canManageProjects = hasHynovaPermission(role,'projects.manage');
 
+    if (path === '/api/staff/crm/pipelines' && method === 'GET') {
+      const canViewLeads=hasHynovaPermission(role,'enquiries.view');
+      const canViewTechnicians=hasHynovaPermission(role,'technicians.view') && tenantId==='hynova-platform';
+      if(!canViewLeads&&!canViewTechnicians)return json({success:false,error:'Pipeline access is restricted.'},403);
+      const pipelines=[
+        {id:'website-enquiries',name:'Website enquiries',entityType:'lead',stages:['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed']},
+        {id:'technician-onboarding',name:'Technician onboarding',entityType:'technician_application',stages:['PENDING REVIEW','UNDER VERIFICATION','ON HOLD','APPROVED','REJECTED']}
+      ];
+      const [leadRows,technicianRows]=await Promise.all([
+        canViewLeads?env.DB.prepare("SELECT lead_ref AS id,customer_name AS title,customer_email AS email,customer_phone AS phone,requested_service AS subtitle,county,town,follow_up_status AS stage,created_at FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform') ORDER BY created_at DESC LIMIT 500").bind(tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
+        canViewTechnicians?env.DB.prepare("SELECT application_ref AS id,full_name AS title,email,phone,county,town,status AS stage,specialties_json,application_json,created_at FROM technician_applications ORDER BY created_at DESC LIMIT 500").all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]})
+      ]);
+      const technicianItems=technicianRows.results.map(row=>{let app:Record<string,unknown>={};let specialties:unknown[]=[];try{app=JSON.parse(String(row.application_json||'{}')) as Record<string,unknown>;}catch{}try{specialties=JSON.parse(String(row.specialties_json||'[]')) as unknown[];}catch{}const type=app.applicantType==='COMPANY'?'COMPANY':'INDIVIDUAL';return {...row,applicantType:type,title:type==='COMPANY'?String(app.companyName||row.title||'Registered company'):String(row.title||''),subtitle:(specialties as string[]).join(' · '),email:role==='EXECUTIVE'||role==='FOUNDER'?'':row.email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':row.phone};});
+      return json({success:true,pipelines:pipelines.filter(p=>p.entityType==='lead'?canViewLeads:canViewTechnicians),items:{lead:leadRows.results,technician_application:technicianItems}});
+    }
+    const pipelineMoveMatch=path.match(/^\/api\/staff\/crm\/pipeline-items\/(lead|technician_application)\/([^/]+)\/stage$/);
+    if(pipelineMoveMatch&&method==='PATCH'){
+      const entityType=pipelineMoveMatch[1],entityId=decodeURIComponent(pipelineMoveMatch[2]);
+      const stage=typeof body.stage==='string'?body.stage.trim():'';
+      if(entityType==='lead'){
+        if(!hasHynovaPermission(role,'enquiries.manage'))return json({success:false,error:'Your role cannot move enquiry stages.'},403);
+        const allowed=['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed'];
+        if(!allowed.includes(stage))return json({success:false,error:'Invalid enquiry stage.'},400);
+        const row=await env.DB.prepare("SELECT follow_up_status FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{follow_up_status:string}>();
+        if(!row)return json({success:false,error:'Enquiry not found.'},404);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE lead_enquiries SET follow_up_status=?,updated_at=? WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(stage,now,entityId,tenantId,tenantId),
+          env.DB.prepare("INSERT INTO lead_enquiry_activity (activity_id,lead_ref,organization_id,actor_user_id,action,previous_status,new_status,created_at) VALUES (?,?,?,?,'STATUS_CHANGED',?,?,?)").bind(id('HYN-ACT'),entityId,tenantId,auth.user.user_id,row.follow_up_status,stage,now),
+          env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'lead',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.follow_up_status,stage,auth.user.user_id,now)
+        ]);
+      }else{
+        if(!hasHynovaPermission(role,'technicians.manage')||tenantId!=='hynova-platform')return json({success:false,error:'Technician onboarding decisions require authorised platform operations staff.'},403);
+        const allowed=['PENDING REVIEW','UNDER VERIFICATION','ON HOLD','APPROVED','REJECTED'];
+        if(!allowed.includes(stage))return json({success:false,error:'Invalid technician application stage.'},400);
+        const row=await env.DB.prepare("SELECT status FROM technician_applications WHERE application_ref=?").bind(entityId).first<{status:string}>();
+        if(!row)return json({success:false,error:'Technician application not found.'},404);
+        await env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId).run();
+      }
+      return json({success:true,entityType,entityId,stage,updatedAt:now});
+    }
+
     if (path === '/api/staff/crm/contacts' && method === 'GET') {
       if (!canViewCustomers) return json({success:false,error:'Customer access is restricted.'},403);
       const [records,crmRows] = await Promise.all([
