@@ -1983,7 +1983,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         canViewLeads?env.DB.prepare("SELECT l.lead_ref AS id,l.customer_name AS title,l.customer_email AS email,l.customer_phone AS phone,l.requested_service AS subtitle,l.county,l.town,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='lead' AND h.entity_id=l.lead_ref ORDER BY h.created_at DESC LIMIT 1),CASE l.follow_up_status WHEN 'Survey Requested' THEN 'Survey booked' WHEN 'Survey Booked' THEN 'Survey booked' WHEN 'Survey Completed' THEN 'Survey completed' WHEN 'Quote Prepared' THEN 'Quote preparation' WHEN 'Converted' THEN 'Won' WHEN 'Closed' THEN 'Lost' ELSE l.follow_up_status END) AS stage,(SELECT ce.contact_id FROM crm_contact_enquiries ce WHERE ce.organization_id=? AND ce.lead_ref=l.lead_ref LIMIT 1) AS contactId,l.created_at FROM lead_enquiries l WHERE l.organization_id=? OR (l.organization_id IS NULL AND ?='hynova-platform') ORDER BY l.created_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId,tenantId).all<Record<string,unknown>>().catch(()=>({results:[]})):Promise.resolve({results:[] as Record<string,unknown>[]}),
         canViewTechnicians?env.DB.prepare("SELECT a.application_ref AS id,a.full_name AS title,a.email,a.phone,a.county,a.town,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='technician_application' AND h.entity_id=a.application_ref ORDER BY h.created_at DESC LIMIT 1),CASE a.status WHEN 'PENDING REVIEW' THEN 'Received' WHEN 'UNDER VERIFICATION' THEN 'Documents verification' WHEN 'APPROVED' THEN 'Vetted' WHEN 'ON HOLD' THEN 'Initial review' ELSE a.status END) AS stage,a.specialties_json,a.application_json,a.created_at FROM technician_applications a ORDER BY a.created_at DESC LIMIT 500").bind(tenantId).all<Record<string,unknown>>().catch(()=>({results:[]})):Promise.resolve({results:[] as Record<string,unknown>[]}),
                 Promise.resolve({results:[] as Record<string,unknown>[]}),
-        canViewProjects?env.DB.prepare("SELECT j.*,j.job_id AS id,j.site_location AS title,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='job' AND h.entity_id=j.job_id ORDER BY h.created_at DESC LIMIT 1),CASE j.status WHEN 'Queued for Dispatch' THEN 'Awaiting deposit' WHEN 'Assigned' THEN 'Scheduling' WHEN 'In Progress' THEN 'Installation' WHEN 'On Hold' THEN 'On hold' ELSE j.status END) AS stage,(SELECT ce.contact_id FROM orders o JOIN project_workflows w ON w.quote_ref=o.quote_ref AND w.organization_id=? JOIN crm_contact_enquiries ce ON ce.organization_id=w.organization_id AND ce.lead_ref=w.lead_ref WHERE o.order_id=j.order_id LIMIT 1) AS contactId,j.technician_id,j.created_at FROM jobs j WHERE j.tenant_id=? OR j.organization_id=? ORDER BY j.created_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId,tenantId).all<Record<string,unknown>>().catch(()=>({results:[]})):Promise.resolve({results:[] as Record<string,unknown>[]})
+        canViewProjects?env.DB.prepare("SELECT j.*,j.job_id AS id,j.site_location AS title,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='job' AND h.entity_id=j.job_id ORDER BY h.created_at DESC LIMIT 1),CASE j.status WHEN 'Queued for Dispatch' THEN 'Awaiting deposit' WHEN 'Assigned' THEN 'Scheduling' WHEN 'In Progress' THEN 'Installation' WHEN 'On Hold' THEN 'On hold' ELSE j.status END) AS stage,(SELECT ce.contact_id FROM orders o JOIN project_workflows w ON w.quote_ref=o.quote_ref AND w.organization_id=? JOIN crm_contact_enquiries ce ON ce.organization_id=w.organization_id AND ce.lead_ref=w.lead_ref WHERE o.order_id=j.order_id LIMIT 1) AS contactId,j.technician_id,j.created_at FROM jobs j WHERE (j.tenant_id=? OR j.organization_id=?) AND (? NOT IN ('DISPATCH','TECHNICIAN') OR j.technician_id=?) ORDER BY j.created_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId,tenantId,role,auth.user.user_id).all<Record<string,unknown>>().catch(()=>({results:[]})):Promise.resolve({results:[] as Record<string,unknown>[]})
       ]);
       const technicianItems:Record<string,unknown>[]=[];
       for(const row of technicianRows.results){
@@ -2105,15 +2105,19 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           o.quote_ref,o.amount_kes,o.payment_status,o.escrow_status,o.deposit_required_kes,o.deposit_confirmed_at,
           w.workflow_id,w.status AS workflow_status,q.purchaser_name,q.project_scope,u.email AS customer_email,
           i.invoice_id,i.deposit_amount_kes,
-          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0) AS paid_kes
+          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0) AS paid_kes,
+          CASE WHEN COALESCE(i.deposit_amount_kes,o.deposit_required_kes,0)>0 AND COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0)>=COALESCE(i.deposit_amount_kes,o.deposit_required_kes,0) THEN 1 ELSE 0 END AS deposit_verified
         FROM jobs j LEFT JOIN orders o ON o.order_id=j.order_id
         LEFT JOIN project_workflows w ON w.quote_ref=o.quote_ref AND w.organization_id=j.organization_id
         LEFT JOIN quotes q ON q.quote_ref=o.quote_ref LEFT JOIN users u ON u.user_id=q.user_id
         LEFT JOIN invoices i ON i.quote_ref=o.quote_ref
-        WHERE j.tenant_id=? OR j.organization_id=?
+        WHERE (j.tenant_id=? OR j.organization_id=?)
+          AND (? NOT IN ('DISPATCH','TECHNICIAN') OR j.technician_id=?)
         ORDER BY j.created_at DESC LIMIT 300
-      `).bind(tenantId,tenantId).all<Record<string,unknown>>();
-      return json({success:true,jobs:jobs.results});
+      `).bind(tenantId,tenantId,role,auth.user.user_id).all<Record<string,unknown>>();
+      const canViewPayments=hasHynovaPermission(role,'payments.view'),canViewCustomers=hasHynovaPermission(role,'customers.view');
+      const safeJobs=jobs.results.map(record=>{const row={...record};if(!canViewPayments)for(const key of ['amount_kes','payment_status','escrow_status','deposit_required_kes','deposit_amount_kes','paid_kes'])delete row[key];if(!canViewCustomers)for(const key of ['customer_email','purchaser_name'])delete row[key];return row;});
+      return json({success:true,jobs:safeJobs});
     }
     const projectLifecycleMatch=path.match(/^\/api\/staff\/crm\/projects\/([^/]+)\/lifecycle$/);
     if(projectLifecycleMatch&&method==='GET'){
@@ -2126,7 +2130,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         FROM jobs j LEFT JOIN orders o ON o.order_id=j.order_id
         LEFT JOIN invoices i ON i.quote_ref=o.quote_ref
         WHERE j.job_id=? AND (j.tenant_id=? OR j.organization_id=?)
-      `).bind(jobId,tenantId,tenantId).first<Record<string,unknown>>();
+          AND (? NOT IN ('DISPATCH','TECHNICIAN') OR j.technician_id=?)
+      `).bind(jobId,tenantId,tenantId,role,auth.user.user_id).first<Record<string,unknown>>();
       if(!job)return json({success:false,error:'Project delivery job not found.'},404);
       const [signoff,warranty,maintenance,events]=await Promise.all([
         env.DB.prepare("SELECT * FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first(),
@@ -2134,7 +2139,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         env.DB.prepare("SELECT * FROM project_maintenance_schedules WHERE organization_id=? AND job_id=? ORDER BY scheduled_for").bind(tenantId,jobId).all(),
         env.DB.prepare("SELECT event_type,source_ref,payload_json,created_at FROM project_lifecycle_events WHERE organization_id=? AND job_id=? ORDER BY created_at DESC").bind(tenantId,jobId).all()
       ]);
-      return json({success:true,job,signoff,warranty,maintenance:maintenance.results,events:events.results});
+      const safeJob={...job};
+      if(!hasHynovaPermission(role,'payments.view'))for(const key of ['amount_kes','payment_status','escrow_status','deposit_required_kes','deposit_amount_kes','paid_kes'])delete safeJob[key];
+      if(!hasHynovaPermission(role,'customers.view'))for(const key of ['customer_email','purchaser_name','user_id'])delete safeJob[key];
+      return json({success:true,job:safeJob,signoff,warranty,maintenance:maintenance.results,events:events.results});
     }
 
     const projectHandoverMatch=path.match(/^\/api\/staff\/crm\/projects\/([^/]+)\/handover$/);
