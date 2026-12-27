@@ -1723,13 +1723,13 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({success:true,contact:{contactId,firstName,lastName,email,phone,lifecycleStage:'Lead',createdAt:now}},201);
     }
     if (path === '/api/staff/crm/tasks' && method === 'GET') {
-      if (!hasHynovaPermission(role,'projects.view') && !hasHynovaPermission(role,'enquiries.view')) return json({success:false,error:'Task access is restricted.'},403);
+      if (!hasHynovaPermission(role,'projects.view') && !hasHynovaPermission(role,'enquiries.view') && !hasHynovaPermission(role,'jobs.view_assigned')) return json({success:false,error:'Task access is restricted.'},403);
       const status=url.searchParams.get('status');
       const rows=await env.DB.prepare("SELECT t.*,u.display_name AS assignee_name,u.email AS assignee_email FROM crm_tasks t LEFT JOIN users u ON u.user_id=t.assigned_to_user_id WHERE t.organization_id=? AND (? IS NULL OR t.status=?) AND (?=1 OR t.assigned_to_user_id=?) ORDER BY CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END, t.due_at IS NULL, t.due_at LIMIT 300").bind(tenantId,status,status,(['OWNER','ADMIN','EXECUTIVE','FINANCE'].includes(role)?1:0),auth.user.user_id).all();
       return json({success:true,tasks:rows.results,count:rows.results.length});
     }
     if (path === '/api/staff/crm/tasks' && method === 'POST') {
-      if (!canManageProjects && !hasHynovaPermission(role,'enquiries.manage')) return json({success:false,error:'Your role cannot create tasks.'},403);
+      if (!canManageProjects && !hasHynovaPermission(role,'enquiries.manage') && !hasHynovaPermission(role,'jobs.manage_dispatch')) return json({success:false,error:'Your role cannot create tasks.'},403);
       const title=typeof body.title==='string'?body.title.trim().slice(0,200):'';
       const description=typeof body.description==='string'?body.description.trim().slice(0,5000):'';
       const priority=['Low','Normal','High','Urgent'].includes(String(body.priority))?String(body.priority):'Normal';
