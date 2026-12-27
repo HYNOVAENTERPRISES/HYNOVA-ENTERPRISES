@@ -1,6 +1,7 @@
 import { HynovaAdvisorEngine } from '../../src/services/advisorEngine';
 import { getHynovaPermissions, hasHynovaPermission, shapeWorkspaceCollections, type HynovaPermission } from '../shared/permissions';
 import { dispatchWorkflowStageEvent } from '../shared/workflowSync';
+import { calculateDepositAmountKes, isDepositVerified, canAdvanceDeliveryStage, canCompleteDeliveryProject, warrantyEndDate } from '../shared/commercialLifecycle';
 import { enqueueNotionTaskSync, processNotionTaskSyncQueue, importNotionTaskUpdates, linkPortalUserToNotion } from '../shared/notionTaskSync';
 import { isMatchingPaystackTransaction, isSuccessfulPaystackTransaction, isTerminalUnpaidPaystackTransaction, toPaystackSubunits, verifyPaystackLegacyWebhookSignature, verifyPaystackWebhookSignature } from '../shared/paystack';
 
@@ -1733,14 +1734,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const organizationId = quote.organization_id || quote.tenant_id;
       if(workflow){
         await env.DB.prepare("UPDATE project_workflows SET status='CUSTOMER_ACCEPTED',customer_accepted_at=COALESCE(customer_accepted_at,?),deposit_percent=70,deposit_required_kes=?,balance_due_kes=?,updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_APPROVED','CUSTOMER_ACCEPTED')")
-          .bind(now,Math.round(Number(quote.grand_total_kes)*0.70),Math.round(Number(quote.grand_total_kes)*0.30),now,workflow.workflow_id,organizationId).run();
+          .bind(now,calculateDepositAmountKes(Number(quote.grand_total_kes)),Number(quote.grand_total_kes)-calculateDepositAmountKes(Number(quote.grand_total_kes)),now,workflow.workflow_id,organizationId).run();
       }
       const orderId = createRecordId('HYN-ORD');
       await env.DB.prepare(`
         INSERT OR IGNORE INTO orders
           (order_id,tenant_id,organization_id,user_id,quote_ref,amount_kes,payment_status,escrow_status,deposit_required_kes,created_at)
         VALUES (?,?,?,?,?,?,'Deposit Pending','Unfunded',?,?)
-      `).bind(orderId,quote.tenant_id,organizationId,quote.user_id,quoteRef,quote.grand_total_kes,Math.round(Number(quote.grand_total_kes)*0.70),now).run();
+      `).bind(orderId,quote.tenant_id,organizationId,quote.user_id,quoteRef,quote.grand_total_kes,calculateDepositAmountKes(Number(quote.grand_total_kes)),now).run();
       const order = await env.DB.prepare("SELECT order_id FROM orders WHERE quote_ref=? AND organization_id=?")
         .bind(quoteRef,organizationId).first<{order_id:string}>();
       if (!order) return json({success:false,error:'The quote was accepted but its order could not be activated. An administrator can safely retry.'},503);
@@ -1770,7 +1771,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         .bind(eventId,organizationId,organizationId,quoteRef,auth.user.user_id,JSON.stringify({title:'Quotation '+quoteRef,portalUrl}),now).run();
       const eventState=await env.DB.prepare("SELECT email_status,notion_status FROM workflow_event_outbox WHERE event_id=?").bind(eventId).first<{email_status:string;notion_status:string}>();
       if(eventState?.email_status!=='sent'||eventState?.notion_status!=='skipped')await dispatchWorkflowStageEvent(env,{eventId,tenantId:organizationId,organizationId,entityType:'quote',entityId:quoteRef,previousStage:'Quote issued',newStage:'Accepted',actorUserId:auth.user.user_id,portalUrl,title:'Quotation '+quoteRef,createdAt:now});
-      return json({success:true,quoteRef,status,orderId:order.order_id,jobId:job.job_id,depositRequiredKes:Math.round(Number(quote.grand_total_kes)*0.70),alreadyProcessed:alreadyAccepted},200);
+      return json({success:true,quoteRef,status,orderId:order.order_id,jobId:job.job_id,depositRequiredKes:calculateDepositAmountKes(Number(quote.grand_total_kes)),alreadyProcessed:alreadyAccepted},200);
     }
     if (method === 'GET' && path === '/api/customer/orders') {
       if (isFounderIdentity(auth) || !['CUSTOMER','OWNER','FINANCE'].includes(auth.role || '')) return json({ success: false, error: 'Order and payment details are restricted to the customer, Finance and Owner.' }, 403);
@@ -2075,9 +2076,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
          `).bind(entityId,tenantId,tenantId).first<{status:string;site_location:string;customer_email:string|null;customer_first_name:string|null;deposit_paid_kes:number;deposit_required_kes:number}>();
          if(!row)return json({success:false,error:'Delivery job not found.'},404);
          const depositRequired=Number(row.deposit_required_kes||0),depositPaid=Number(row.deposit_paid_kes||0);
-         const depositConfirmed=depositRequired>0&&depositPaid>=depositRequired;
+         const depositConfirmed=isDepositVerified(depositPaid,depositRequired);
          const postDepositStages=['Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed'];
-         if(postDepositStages.includes(stage)&&!depositConfirmed)return json({success:false,error:'A verified 70% mobilisation deposit is required before this project can proceed to procurement or delivery.',depositRequiredKes:depositRequired,depositPaidKes:depositPaid},409);
+         if(!canAdvanceDeliveryStage(stage,depositPaid,depositRequired))return json({success:false,error:'A verified 70% mobilisation deposit is required before this project can proceed to procurement or delivery.',depositRequiredKes:depositRequired,depositPaidKes:depositPaid},409);
          if(stage==='Completed')return json({success:false,error:'Use the project completion action after recording a signed handover.'},409);
          previousStage=String(row.status||'Awaiting deposit'); eventTitle=String(row.site_location||entityId); externalRecipientEmail=String(row.customer_email||'').trim()||null; externalRecipientName=String(row.customer_first_name||'').trim()||null; externalAudience='customer';
          await env.DB.batch([env.DB.prepare("UPDATE jobs SET status=? WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,'job',entityId,row.status,stage,auth.user.user_id,now)]);
@@ -2214,8 +2215,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       let warranty=null;
       if(warrantyProvider&&coverageSummary){
         const warrantyId=createRecordId('HYN-WAR');
-        const startsAt=now,endDate=new Date(now);endDate.setUTCMonth(endDate.getUTCMonth()+warrantyMonths);
-        const endsAt=endDate.toISOString();
+        const startsAt=now,endsAt=warrantyEndDate(now,warrantyMonths);
         await env.DB.prepare(`
           INSERT OR IGNORE INTO project_warranties
             (warranty_id,organization_id,job_id,warranty_provider,warranty_reference,coverage_summary,terms,status,starts_at,ends_at,created_by,created_at,updated_at)
