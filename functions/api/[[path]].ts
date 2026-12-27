@@ -2070,20 +2070,43 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         const allowed=['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid sales stage.'},400);
         if(stage==='Quote issued'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval is required before a quotation can be issued.'},403);
-        const lead=await env.DB.prepare("SELECT lead_ref FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first();
+         const lead=await env.DB.prepare("SELECT lead_ref,customer_name,customer_email FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{lead_ref:string;customer_name:string;customer_email:string|null}>();
         if(!lead)return json({success:false,error:'Sales enquiry not found.'},404);
         const previous=await env.DB.prepare("SELECT to_stage FROM crm_stage_history WHERE organization_id=? AND entity_type='sales_lead' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(tenantId,entityId).first<{to_stage:string}>();
-        previousStage=String(previous?.to_stage||'Qualification'); eventTitle=entityId;
+         previousStage=String(previous?.to_stage||'Qualification'); eventTitle=String(lead.customer_name||entityId);externalRecipientEmail=lead.customer_email||null;externalRecipientName=lead.customer_name||null;externalAudience='customer';
+         if(stage==='Quote issued'){
+           const approvalWorkflow=await env.DB.prepare("SELECT workflow_id,quote_ref,status FROM project_workflows WHERE lead_ref=? AND organization_id=? ORDER BY created_at DESC LIMIT 1").bind(entityId,tenantId).first<{workflow_id:string;quote_ref:string;status:string}>();
+           if(!approvalWorkflow)return json({success:false,error:'Prepare and link the quotation workflow before issuing a quote.'},409);
+           if(!['QUOTE_DRAFT','QUOTE_APPROVED'].includes(approvalWorkflow.status))return json({success:false,error:'This project workflow has already progressed beyond quote approval.'},409);
+           const linkedQuote=await env.DB.prepare("SELECT quote_ref FROM quotes WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(approvalWorkflow.quote_ref,tenantId,tenantId).first();
+           if(!linkedQuote)return json({success:false,error:'The linked quotation record must exist before management can issue it.'},409);
+           await env.DB.batch([
+             env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE quote_ref=? AND (tenant_id=? OR organization_id=?) AND status NOT IN ('Accepted','Declined','Expired')").bind(approvalWorkflow.quote_ref,tenantId,tenantId),
+             env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',management_approved_by=COALESCE(management_approved_by,?),management_approved_at=COALESCE(management_approved_at,?),updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_DRAFT','QUOTE_APPROVED')").bind(auth.user.user_id,now,now,approvalWorkflow.workflow_id,tenantId),
+             env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,?,'MANAGEMENT_APPROVED',?,?,? WHERE NOT EXISTS (SELECT 1 FROM project_workflow_events WHERE workflow_id=? AND event_type='MANAGEMENT_APPROVED')").bind(id('HYN-WFE'),approvalWorkflow.workflow_id,auth.user.user_id,JSON.stringify({quoteRef:approvalWorkflow.quote_ref}),now,approvalWorkflow.workflow_id)
+           ]);
+         }
         await env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'sales_lead',?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,previousStage,stage,auth.user.user_id,now).run();
       }else if(entityType==='quote'){
         if(!hasHynovaPermission(role,'quotes.prepare'))return json({success:false,error:'Your role cannot move sales quotation stages.'},403);
         if(stage==='Quote issued'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval is required before a quotation can be issued.'},403);
         const allowed=['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid sales stage.'},400);
-        const row=await env.DB.prepare("SELECT status,quote_ref FROM quotes WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string;quote_ref:string}>();
+         const row=await env.DB.prepare("SELECT q.status,q.quote_ref,q.user_id,q.purchaser_name,u.email AS customer_email FROM quotes q LEFT JOIN users u ON u.user_id=q.user_id WHERE q.quote_ref=? AND (q.tenant_id=? OR q.organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string;quote_ref:string;user_id:string;purchaser_name:string;customer_email:string|null}>();
         if(!row)return json({success:false,error:'Quotation not found.'},404);
-        previousStage=String(row.status||'Qualification'); eventTitle='Quotation '+String(row.quote_ref||entityId);
-        await env.DB.batch([env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'quote',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
+         previousStage=String(row.status||'Qualification'); eventTitle='Quotation '+String(row.quote_ref||entityId);externalRecipientEmail=row.customer_email||null;externalRecipientName=row.purchaser_name||null;externalAudience='customer';
+         let quoteStatus=stage;
+         if(stage==='Quote issued'){
+           const approvalWorkflow=await env.DB.prepare("SELECT workflow_id,status FROM project_workflows WHERE quote_ref=? AND organization_id=?").bind(entityId,tenantId).first<{workflow_id:string;status:string}>();
+           if(!approvalWorkflow)return json({success:false,error:'This quotation is not linked to a project workflow and cannot be issued.'},409);
+           if(!['QUOTE_DRAFT','QUOTE_APPROVED'].includes(approvalWorkflow.status))return json({success:false,error:'This project workflow has already progressed beyond quote approval.'},409);
+           quoteStatus='Active Quote';
+           await env.DB.batch([
+             env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',management_approved_by=COALESCE(management_approved_by,?),management_approved_at=COALESCE(management_approved_at,?),updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_DRAFT','QUOTE_APPROVED')").bind(auth.user.user_id,now,now,approvalWorkflow.workflow_id,tenantId),
+             env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,?,'MANAGEMENT_APPROVED',?,?,? WHERE NOT EXISTS (SELECT 1 FROM project_workflow_events WHERE workflow_id=? AND event_type='MANAGEMENT_APPROVED')").bind(id('HYN-WFE'),approvalWorkflow.workflow_id,auth.user.user_id,JSON.stringify({quoteRef:entityId}),now,approvalWorkflow.workflow_id)
+           ]);
+         }
+         await env.DB.batch([env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(quoteStatus,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'quote',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
       }else{
         if(!canManageProjects&&!hasHynovaPermission(role,'jobs.manage_dispatch'))return json({success:false,error:'Your role cannot move delivery jobs.'},403);
         const allowed=['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold'];
