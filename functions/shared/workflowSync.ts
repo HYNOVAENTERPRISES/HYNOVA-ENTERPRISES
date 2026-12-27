@@ -75,6 +75,18 @@ const externalTemplateFor = (event: WorkflowStageEvent): {subject:string;heading
     };
     return templates[stage] || null;
   }
+  if (event.entityType === 'job') {
+    const templates: Record<string,{subject:string;heading:string;body:string}> = {
+      'Procurement': {subject:'HYNOVA deposit confirmed — project procurement begins',heading:'Mobilisation deposit confirmed',body:'We have verified the agreed mobilisation deposit. Our operations team is now preparing procurement for your approved project scope.'},
+      'Ready for dispatch': {subject:'Your HYNOVA project is ready for dispatch',heading:'Project ready for dispatch',body:'The procurement and preparation stage is complete. Our team will coordinate the field schedule with you.'},
+      'Scheduling': {subject:'Your HYNOVA project is being scheduled',heading:'Installation scheduling',body:'Our operations team is coordinating the installation schedule and will confirm the appointment details with you.'},
+      'Installation': {subject:'Your HYNOVA installation is underway',heading:'Installation in progress',body:'The approved project has moved into installation. Our team will keep you informed as the work progresses.'},
+      'Testing': {subject:'Your HYNOVA project is in testing',heading:'System testing and verification',body:'Installation activities have progressed to testing and verification. We will coordinate the handover once the checks are complete.'},
+      'Handover': {subject:'Your HYNOVA project is ready for handover',heading:'Project handover',body:'The project has reached the handover stage. Our team will coordinate the completion review and sign-off.'},
+      'Completed': {subject:'Your HYNOVA project has been completed',heading:'Project completed',body:'The project has been recorded as complete following the handover sign-off. Please retain your project reference for future service and maintenance requests.'}
+    };
+    return templates[stage] || null;
+  }
   return null;
 };
 
