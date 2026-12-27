@@ -88,6 +88,19 @@ const syncProjectStageToNotion = async (env: WorkflowSyncEnv, event: WorkflowSta
     });
   }
 
+  await notionRequest(env.NOTION_API_TOKEN, '/blocks/' + encodeURIComponent(String(page.id)) + '/children', 'PATCH', {
+    children: [{
+      object: 'block',
+      type: 'paragraph',
+      paragraph: {
+        rich_text: [{
+          type: 'text',
+          text: { content: 'Portal update: ' + event.previousStage + ' → ' + event.newStage + ' · ' + event.createdAt + ' · Record ' + event.entityId }
+        }]
+      }
+    }]
+  });
+
   await env.DB.prepare(`
     INSERT INTO notion_project_links
       (organization_id,portal_project_id,notion_page_id,notion_url,last_synced_at,last_sync_status,last_sync_error,created_at,updated_at)
