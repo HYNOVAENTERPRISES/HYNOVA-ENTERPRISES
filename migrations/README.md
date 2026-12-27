@@ -23,3 +23,17 @@ Migration `0025_notion_task_fields_and_identity_links.sql` is additive.
 - Adds an organization-scoped mapping between a portal staff user and their Notion user identity. Unmapped people are not assigned by guessing IDs.
 - Notion-originated task updates are accepted only for pages already linked to an existing portal task. Customer, quote, payment and procurement authority remains in the portal.
 - Apply `0024` and `0025` together only during the complete approved release after clean-database migration tests and CI pass. Do not apply either migration independently to production.
+
+
+## Preview-only scheduled Notion task worker
+
+The scheduled worker is defined in `functions/workers/notion-sync-cron.ts` and configured by `wrangler.notion-sync.preview.jsonc`. It runs every five minutes against the **preview D1 database only**.
+
+Before deploying the worker to the preview environment:
+
+1. Confirm the Notion integration has access to the HYNOVA Delivery Tasks data source and that the configured data source property names match the integration schema.
+2. Set the preview worker secret: `npx wrangler secret put NOTION_API_TOKEN --config wrangler.notion-sync.preview.jsonc`.
+3. Deploy only the preview worker with `npm run deploy:notion-sync:preview`.
+4. Verify the worker's scheduled execution logs and the protected portal queue-health endpoint. Do not use the production D1 ID or production Worker configuration for this validation.
+
+The worker processes outbound portal task changes first, then imports edits only for pages already linked to portal task IDs. Portal D1 remains authoritative. Stale claims older than 15 minutes are released for retry. The worker is not deployed automatically by this PR and no production resource is changed by these commits.
