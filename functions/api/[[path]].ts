@@ -1737,6 +1737,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if(workflow){
         await env.DB.prepare("UPDATE project_workflows SET status='CUSTOMER_ACCEPTED',customer_accepted_at=COALESCE(customer_accepted_at,?),deposit_percent=70,deposit_required_kes=?,balance_due_kes=?,updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_APPROVED','CUSTOMER_ACCEPTED')")
           .bind(now,Math.round(Number(quote.grand_total_kes)*0.70),Math.round(Number(quote.grand_total_kes)*0.30),now,workflow.workflow_id,organizationId).run();
+        await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?,'CUSTOMER_ACCEPTED',?,?,?)")
+          .bind(createRecordId('HYN-WFE'),workflow.workflow_id,auth.user.user_id,JSON.stringify({quoteRef,acceptedAt:now}),now).run();
       }
       const orderId = createRecordId('HYN-ORD');
       await env.DB.prepare(`
@@ -2212,6 +2214,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           VALUES (?,?,?,?,?,?,?,'Active',?,?,?, ?,?)
         `).bind(warrantyId,tenantId,jobId,warrantyProvider,typeof body.warrantyReference==='string'?body.warrantyReference.trim().slice(0,120)||null:null,coverageSummary,typeof body.warrantyTerms==='string'?body.warrantyTerms.trim().slice(0,2000)||null:null,startsAt,endsAt,auth.user.user_id,now,now).run();
         warranty=await env.DB.prepare("SELECT * FROM project_warranties WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first();
+        if(warranty)await env.DB.prepare("UPDATE jobs SET warranty_start_at=?,warranty_end_at=? WHERE job_id=? AND organization_id=?")
+          .bind((warranty as Record<string,unknown>).starts_at,(warranty as Record<string,unknown>).ends_at,jobId,tenantId).run();
         await env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'WARRANTY_STARTED',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,String((warranty as Record<string,unknown>|null)?.warranty_id||warrantyId),JSON.stringify({provider:warrantyProvider,coverageSummary,startsAt,endsAt}),now).run();
       }
       let maintenance=null;
