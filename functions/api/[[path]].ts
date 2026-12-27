@@ -1082,20 +1082,40 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       originalEnquiryRef: lead.lead_ref, customerRequest: lead.customer_request,
       createdDate: now.slice(0,10), lifecycleStatus: 'Prospect converted'
     };
-    await env.DB.batch([
+    const matchedContact = await env.DB.prepare(`SELECT contact_id FROM crm_contacts
+      WHERE organization_id = ? AND ((? <> '' AND lower(email) = lower(?)) OR (? <> '' AND phone = ?))
+      ORDER BY CASE WHEN ? <> '' AND lower(email) = lower(?) THEN 0 ELSE 1 END, created_at ASC LIMIT 1`)
+      .bind(auth.tenantId, lead.customer_email || '', lead.customer_email || '', lead.customer_phone || '', lead.customer_phone || '',
+        lead.customer_email || '', lead.customer_email || '').first<{contact_id:string}>();
+    const contactId = matchedContact?.contact_id || createRecordId('HYN-CON');
+    const websiteTagId = 'HYN-TAG-WEBSITE';
+    const statements = [
       env.DB.prepare(`INSERT INTO tenant_records
         (tenant_id, organization_id, collection, record_id, data_json, created_at, updated_at)
         VALUES (?, ?, 'customers', ?, ?, ?, ?)`).bind(auth.tenantId, auth.tenantId, customerId, JSON.stringify(customer), now, now),
       env.DB.prepare(`INSERT INTO lead_enquiry_customer_links
         (lead_ref, organization_id, customer_id, created_by, created_at)
         VALUES (?, ?, ?, ?, ?)`).bind(leadRef, auth.tenantId, customerId, auth.user.user_id, now),
+      matchedContact
+        ? env.DB.prepare(`UPDATE crm_contacts SET customer_record_id = COALESCE(customer_record_id, ?), lifecycle_stage = 'Customer', updated_at = ? WHERE contact_id = ? AND organization_id = ?`).bind(customerId, now, contactId, auth.tenantId)
+        : env.DB.prepare(`INSERT INTO crm_contacts(contact_id,tenant_id,organization_id,customer_record_id,first_name,last_name,email,phone,lifecycle_stage,source,created_by,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?, 'Customer','Website',?,?,?)`).bind(contactId,auth.tenantId,auth.tenantId,customerId,
+            lead.customer_name.trim().split(/\\s+/).slice(0,1)[0] || lead.customer_name,
+            lead.customer_name.trim().split(/\\s+/).slice(1).join(' ') || null,lead.customer_email,lead.customer_phone,auth.user.user_id,now,now),
+      env.DB.prepare(`INSERT OR IGNORE INTO crm_tags(tag_id,tenant_id,organization_id,name,colour,created_by,created_at)
+        VALUES(?,?,?,'Website Enquiry','#BB0D15',?,?)`).bind(websiteTagId,auth.tenantId,auth.tenantId,auth.user.user_id,now),
+      env.DB.prepare(`INSERT OR IGNORE INTO crm_contact_tags(contact_id,tag_id,organization_id,created_by,created_at)
+        VALUES(?,?,?,?,?)`).bind(contactId,websiteTagId,auth.tenantId,auth.user.user_id,now),
+      env.DB.prepare(`INSERT OR IGNORE INTO crm_contact_enquiries(organization_id,contact_id,lead_ref,created_at)
+        VALUES(?,?,?,?)`).bind(auth.tenantId,contactId,leadRef,now),
       env.DB.prepare(`UPDATE lead_enquiries SET follow_up_status = 'Converted', updated_at = ?
         WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`).bind(now, leadRef, auth.tenantId, auth.tenantId),
       env.DB.prepare(`INSERT INTO lead_enquiry_activity
         (activity_id, lead_ref, organization_id, actor_user_id, action, previous_status, new_status, note, created_at)
         VALUES (?, ?, ?, ?, 'CUSTOMER_CREATED', ?, 'Converted', ?, ?)`).bind(createRecordId('HYN-ACT'), leadRef,
-          auth.tenantId, auth.user.user_id, lead.follow_up_status, `Customer record created: ${customerId}`, now)
-    ]);
+          auth.tenantId, auth.user.user_id, lead.follow_up_status, `Customer record created: ${customerId}; linked contact: ${contactId}`, now)
+    ];
+    await env.DB.batch(statements);
     return json({ success: true, customer, customerId, leadRef, status: 'Converted' }, 201);
   }
 
