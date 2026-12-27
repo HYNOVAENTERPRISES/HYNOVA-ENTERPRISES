@@ -1800,9 +1800,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const channel=String(body.channel||'internal');
       if(!['internal','email','whatsapp','phone','web'].includes(channel)) return json({success:false,error:'Unsupported conversation channel.'},400);
       const contactId=typeof body.contactId==='string'?body.contactId:'';
+      const customerRecordId=typeof body.customerRecordId==='string'?body.customerRecordId:'';
       if(contactId){const c=await env.DB.prepare("SELECT contact_id FROM crm_contacts WHERE contact_id=? AND organization_id=?").bind(contactId,tenantId).first();if(!c)return json({success:false,error:'Contact not found.'},404);}
+      if(customerRecordId){const c=await env.DB.prepare("SELECT record_id FROM tenant_records WHERE record_id=? AND collection='customers' AND (tenant_id=? OR organization_id=?)").bind(customerRecordId,tenantId,tenantId).first();if(!c)return json({success:false,error:'Customer record not found.'},404);}
       const conversationId=id('HYN-CONV');
-      await env.DB.prepare("INSERT INTO crm_conversations (conversation_id,tenant_id,organization_id,contact_id,channel,subject,status,assigned_to_user_id,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,'Open',?,?,?,?)").bind(conversationId,tenantId,tenantId,contactId||null,channel,typeof body.subject==='string'?body.subject.trim().slice(0,200):null,auth.user.user_id,auth.user.user_id,now,now).run();
+      await env.DB.prepare("INSERT INTO crm_conversations (conversation_id,tenant_id,organization_id,contact_id,customer_record_id,channel,subject,status,assigned_to_user_id,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'Open',?,?,?,?)").bind(conversationId,tenantId,tenantId,contactId||null,customerRecordId||null,channel,typeof body.subject==='string'?body.subject.trim().slice(0,200):null,auth.user.user_id,auth.user.user_id,now,now).run();
       return json({success:true,conversationId},201);
     }
     const messageMatch=path.match(/^\/api\/staff\/crm\/conversations\/([^/]+)\/messages$/);
