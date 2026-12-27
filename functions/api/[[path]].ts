@@ -1777,16 +1777,16 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const canViewQuotes=hasHynovaPermission(role,'quotes.view');
       const canViewProjects=hasHynovaPermission(role,'projects.view')||hasHynovaPermission(role,'jobs.view_assigned');
       const pipelines=[
-        {id:'website-enquiries',name:'Website enquiries',entityType:'lead',canMove:true,stages:['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed']},
-        {id:'technician-onboarding',name:'Technician onboarding',entityType:'technician_application',canMove:true,stages:['PENDING REVIEW','UNDER VERIFICATION','ON HOLD','APPROVED','REJECTED']},
-        {id:'sales-quotes',name:'Sales · Quotations',entityType:'quote',canMove:false,stages:['Active Quote','Expired','Converted to Order','In Progress','Completed']},
-        {id:'project-delivery',name:'Project delivery',entityType:'job',canMove:canManageProjects||hasHynovaPermission(role,'jobs.manage_dispatch'),stages:['Queued for Dispatch','Assigned','In Progress','Completed','On Hold','Cancelled']}
+        {id:'website-enquiries',name:'Enquiries',entityType:'lead',canMove:true,stages:['New','Assigned','Contacted','Survey booked','Survey completed','Quote preparation','Quote sent','Won','Lost']},
+        {id:'technician-onboarding',name:'Technician onboarding',entityType:'technician_application',canMove:true,stages:['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected']},
+        {id:'sales-quotes',name:'Sales',entityType:'quote',canMove:hasHynovaPermission(role,'quotes.prepare'),stages:['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost']},
+        {id:'project-delivery',name:'Project delivery',entityType:'job',canMove:canManageProjects||hasHynovaPermission(role,'jobs.manage_dispatch'),stages:['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold']}
       ];
       const [leadRows,technicianRows,quoteRows,jobRows]=await Promise.all([
-        canViewLeads?env.DB.prepare("SELECT lead_ref AS id,customer_name AS title,customer_email AS email,customer_phone AS phone,requested_service AS subtitle,county,town,follow_up_status AS stage,created_at FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform') ORDER BY created_at DESC LIMIT 500").bind(tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
-        canViewTechnicians?env.DB.prepare("SELECT application_ref AS id,full_name AS title,email,phone,county,town,status AS stage,specialties_json,application_json,created_at FROM technician_applications ORDER BY created_at DESC LIMIT 500").all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
-        canViewQuotes?env.DB.prepare("SELECT quote_ref AS id,purchaser_name AS title,project_scope AS subtitle,status AS stage,grand_total_kes,created_at FROM quotes WHERE tenant_id=? OR organization_id=? ORDER BY created_at DESC LIMIT 500").bind(tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
-        canViewProjects?env.DB.prepare("SELECT job_id AS id,site_location AS title,status AS stage,technician_id,created_at FROM jobs WHERE tenant_id=? OR organization_id=? ORDER BY created_at DESC LIMIT 500").bind(tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]})
+        canViewLeads?env.DB.prepare("SELECT l.lead_ref AS id,l.customer_name AS title,l.customer_email AS email,l.customer_phone AS phone,l.requested_service AS subtitle,l.county,l.town,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='lead' AND h.entity_id=l.lead_ref ORDER BY h.created_at DESC LIMIT 1),CASE l.follow_up_status WHEN 'Survey Requested' THEN 'Survey booked' WHEN 'Survey Booked' THEN 'Survey booked' WHEN 'Survey Completed' THEN 'Survey completed' WHEN 'Quote Prepared' THEN 'Quote preparation' WHEN 'Converted' THEN 'Won' WHEN 'Closed' THEN 'Lost' ELSE l.follow_up_status END) AS stage,(SELECT ce.contact_id FROM crm_contact_enquiries ce WHERE ce.organization_id=? AND ce.lead_ref=l.lead_ref LIMIT 1) AS contactId,l.created_at FROM lead_enquiries l WHERE l.organization_id=? OR (l.organization_id IS NULL AND ?='hynova-platform') ORDER BY l.created_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
+        canViewTechnicians?env.DB.prepare("SELECT a.application_ref AS id,a.full_name AS title,a.email,a.phone,a.county,a.town,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='technician_application' AND h.entity_id=a.application_ref ORDER BY h.created_at DESC LIMIT 1),CASE a.status WHEN 'PENDING REVIEW' THEN 'Received' WHEN 'UNDER VERIFICATION' THEN 'Documents verification' WHEN 'APPROVED' THEN 'Vetted' WHEN 'ON HOLD' THEN 'Initial review' ELSE a.status END) AS stage,a.specialties_json,a.application_json,a.created_at FROM technician_applications a ORDER BY a.created_at DESC LIMIT 500").bind(tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
+        canViewQuotes?env.DB.prepare("SELECT q.quote_ref AS id,q.purchaser_name AS title,q.project_scope AS subtitle,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='quote' AND h.entity_id=q.quote_ref ORDER BY h.created_at DESC LIMIT 1),CASE q.status WHEN 'Active Quote' THEN 'Quote issued' WHEN 'Expired' THEN 'Lost' WHEN 'Converted to Order' THEN 'Won' ELSE q.status END) AS stage,(SELECT ce.contact_id FROM project_workflows w JOIN crm_contact_enquiries ce ON ce.organization_id=w.organization_id AND ce.lead_ref=w.lead_ref WHERE w.organization_id=? AND w.quote_ref=q.quote_ref LIMIT 1) AS contactId,q.grand_total_kes,q.created_at FROM quotes q WHERE q.tenant_id=? OR q.organization_id=? ORDER BY q.created_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
+        canViewProjects?env.DB.prepare("SELECT j.job_id AS id,j.site_location AS title,COALESCE((SELECT h.to_stage FROM crm_stage_history h WHERE h.organization_id=? AND h.entity_type='job' AND h.entity_id=j.job_id ORDER BY h.created_at DESC LIMIT 1),CASE j.status WHEN 'Queued for Dispatch' THEN 'Awaiting deposit' WHEN 'Assigned' THEN 'Scheduling' WHEN 'In Progress' THEN 'Installation' WHEN 'On Hold' THEN 'On hold' ELSE j.status END) AS stage,(SELECT ce.contact_id FROM orders o JOIN project_workflows w ON w.quote_ref=o.quote_ref AND w.organization_id=? JOIN crm_contact_enquiries ce ON ce.organization_id=w.organization_id AND ce.lead_ref=w.lead_ref WHERE o.order_id=j.order_id LIMIT 1) AS contactId,j.technician_id,j.created_at FROM jobs j WHERE j.tenant_id=? OR j.organization_id=? ORDER BY j.created_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]})
       ]);
       const technicianItems:Record<string,unknown>[]=[];
       for(const row of technicianRows.results){
@@ -1811,37 +1811,63 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }
       return json({success:true,pipelines:pipelines.filter(p=>p.entityType==='lead'?canViewLeads:p.entityType==='technician_application'?canViewTechnicians:p.entityType==='quote'?canViewQuotes:canViewProjects),items:{lead:leadRows.results,technician_application:technicianItems,quote:quoteRows.results,job:jobRows.results}});
     }
-    const pipelineMoveMatch=path.match(/^\/api\/staff\/crm\/pipeline-items\/(lead|technician_application|job)\/([^/]+)\/stage$/);
+    const pipelineMoveMatch=path.match(/^\/api\/staff\/crm\/pipeline-items\/(lead|technician_application|quote|job)\/([^/]+)\/stage$/);
     if(pipelineMoveMatch&&method==='PATCH'){
       const entityType=pipelineMoveMatch[1],entityId=decodeURIComponent(pipelineMoveMatch[2]);
       const stage=typeof body.stage==='string'?body.stage.trim():'';
       if(entityType==='lead'){
         if(!hasHynovaPermission(role,'enquiries.manage'))return json({success:false,error:'Your role cannot move enquiry stages.'},403);
-        const allowed=['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed'];
+        const allowed=['New','Assigned','Contacted','Survey booked','Survey completed','Quote preparation','Quote sent','Won','Lost'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid enquiry stage.'},400);
         const row=await env.DB.prepare("SELECT follow_up_status FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{follow_up_status:string}>();
         if(!row)return json({success:false,error:'Enquiry not found.'},404);
+        const sourceStatus=({'New':'New','Assigned':'Contacted','Contacted':'Contacted','Survey booked':'Survey Booked','Survey completed':'Survey Completed','Quote preparation':'Quote Prepared','Quote sent':'Quote Prepared','Won':'Converted','Lost':'Closed'} as Record<string,string>)[stage];
         await env.DB.batch([
-          env.DB.prepare("UPDATE lead_enquiries SET follow_up_status=?,updated_at=? WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(stage,now,entityId,tenantId,tenantId),
-          env.DB.prepare("INSERT INTO lead_enquiry_activity (activity_id,lead_ref,organization_id,actor_user_id,action,previous_status,new_status,created_at) VALUES (?,?,?,?,'STATUS_CHANGED',?,?,?)").bind(id('HYN-ACT'),entityId,tenantId,auth.user.user_id,row.follow_up_status,stage,now),
+          env.DB.prepare("UPDATE lead_enquiries SET follow_up_status=?,updated_at=? WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(sourceStatus,now,entityId,tenantId,tenantId),
+          env.DB.prepare("INSERT INTO lead_enquiry_activity (activity_id,lead_ref,organization_id,actor_user_id,action,previous_status,new_status,created_at) VALUES (?,?,?,?,'STATUS_CHANGED',?,?,?)").bind(id('HYN-ACT'),entityId,tenantId,auth.user.user_id,row.follow_up_status,sourceStatus,now),
           env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'lead',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.follow_up_status,stage,auth.user.user_id,now)
         ]);
       }else if(entityType==='technician_application'){
         if(!hasHynovaPermission(role,'technicians.manage')||tenantId!=='hynova-platform')return json({success:false,error:'Technician onboarding decisions require authorised platform operations staff.'},403);
-        const allowed=['PENDING REVIEW','UNDER VERIFICATION','ON HOLD','APPROVED','REJECTED'];
+        const allowed=['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid technician application stage.'},400);
         const row=await env.DB.prepare("SELECT status FROM technician_applications WHERE application_ref=?").bind(entityId).first<{status:string}>();
         if(!row)return json({success:false,error:'Technician application not found.'},404);
-        await env.DB.batch([env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId),env.DB.prepare("INSERT INTO technician_application_audit (audit_id,application_ref,actor_type,actor_ref,action,change_summary_json,created_at) VALUES (?,?, 'ADMIN',?,'STATUS_CHANGED',?,?)").bind(id('HYN-TAU'),entityId,auth.user.user_id,JSON.stringify({from:row.status,to:stage}),now)]);
+        await env.DB.batch([env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId),env.DB.prepare("INSERT INTO technician_application_audit (audit_id,application_ref,actor_type,actor_ref,action,change_summary_json,created_at) VALUES (?,?, 'ADMIN',?,'STATUS_CHANGED',?,?)").bind(id('HYN-TAU'),entityId,auth.user.user_id,JSON.stringify({from:row.status,to:stage}),now),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'technician_application',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
+      }else if(entityType==='quote'){
+        if(!hasHynovaPermission(role,'quotes.prepare'))return json({success:false,error:'Your role cannot move sales quotation stages.'},403);
+        if(stage==='Quote issued'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval is required before a quotation can be issued.'},403);
+        const allowed=['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
+        if(!allowed.includes(stage))return json({success:false,error:'Invalid sales stage.'},400);
+        const row=await env.DB.prepare("SELECT status FROM quotes WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string}>();
+        if(!row)return json({success:false,error:'Quotation not found.'},404);
+        await env.DB.batch([env.DB.prepare("UPDATE quotes SET status=? WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'quote',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
       }else{
         if(!canManageProjects&&!hasHynovaPermission(role,'jobs.manage_dispatch'))return json({success:false,error:'Your role cannot move delivery jobs.'},403);
-        const allowed=['Queued for Dispatch','Assigned','In Progress','Completed','On Hold','Cancelled'];
+        const allowed=['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid delivery stage.'},400);
         const row=await env.DB.prepare("SELECT status FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(entityId,tenantId,tenantId).first<{status:string}>();
         if(!row)return json({success:false,error:'Delivery job not found.'},404);
         await env.DB.batch([env.DB.prepare("UPDATE jobs SET status=? WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(stage,entityId,tenantId,tenantId),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,'job',entityId,row.status,stage,auth.user.user_id,now)]);
       }
       return json({success:true,entityType,entityId,stage,updatedAt:now});
+    }
+
+    const genericRecordStageMatch=path.match(/^\/api\/staff\/crm\/records\/(jobs|siteSurveys|maintenance|warranties|signoffs)\/([^/]+)\/stage$/);
+    if(genericRecordStageMatch&&method==='PATCH'){
+      if(!canManageProjects&&!hasHynovaPermission(role,'jobs.manage_dispatch'))return json({success:false,error:'Your role cannot move delivery work.'},403);
+      const collection=genericRecordStageMatch[1],recordId=decodeURIComponent(genericRecordStageMatch[2]),stage=typeof body.stage==='string'?body.stage.trim():'';
+      if(!stage||stage.length>80)return json({success:false,error:'A valid stage is required.'},400);
+      const row=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection=? AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(collection,recordId,tenantId,tenantId).first<{data_json:string}>();
+      if(!row)return json({success:false,error:'Delivery record not found in this workspace.'},404);
+      let record:Record<string,unknown>;try{record=JSON.parse(row.data_json) as Record<string,unknown>;}catch{return json({success:false,error:'Delivery record data is invalid.'},409);}
+      const statusKey=['surveyStatus','lifecycleStatus','jobStatus','status','stage'].find(key=>Object.prototype.hasOwnProperty.call(record,key))||'status';
+      const previous=String(record[statusKey]||'Unassigned');record[statusKey]=stage;
+      await env.DB.batch([
+        env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection=? AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(record),now,collection,recordId,tenantId,tenantId),
+        env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,collection,recordId,previous,stage,auth.user.user_id,now)
+      ]);
+      return json({success:true,collection,recordId,stage,updatedAt:now});
     }
 
     const contactDetailMatch=path.match(/^\/api\/staff\/crm\/contacts\/([^/]+)$/);
