@@ -515,7 +515,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
       <div className="px-3 py-5">{!sidebarCollapsed&&<p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">Workspace</p>}<button onClick={()=>setActiveArea('')} className={`mb-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}><LayoutDashboard size={18}/>{!sidebarCollapsed&&'My dashboard'}</button>
       {!sidebarCollapsed&&<p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">My work areas</p>}
       {[
-        {name:'CRM',items:['Contacts','Technician applications']},
+        {name:'CRM',items:['Contacts','Pipelines']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
         {name:'Finance',items:['Finance and payments','Business reporting']},
