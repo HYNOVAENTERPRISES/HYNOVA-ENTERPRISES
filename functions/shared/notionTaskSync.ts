@@ -134,11 +134,24 @@ export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit =
         page = {id:existingPageId};
       } else {
         const properties = await toNotionProperties(env,task);
-        page = existingPageId
-          ? await requestNotion(env,'/pages/'+encodeURIComponent(existingPageId),'PATCH',{properties})
-          : await requestNotion(env,'/pages','POST',{parent:{data_source_id:TASK_DATA_SOURCE},properties});
+        if (existingPageId) {
+          page = await requestNotion(env,'/pages/'+encodeURIComponent(existingPageId),'PATCH',{properties});
+        } else {
+          // Recover a previous successful Notion create if the response timed out before
+          // its page mapping was committed to D1. Portal Task ID is the idempotency key.
+          const recovered = await requestNotion(env,'/data_sources/'+TASK_DATA_SOURCE+'/query','POST',{
+            page_size:2,
+            filter:{property:'Portal Task ID',rich_text:{equals:task.taskId}}
+          });
+          const matches = Array.isArray(recovered.results) ? recovered.results as Array<Record<string,unknown>> : [];
+          if (matches.length > 1) throw new Error('More than one Notion page matches this portal task ID; manual reconciliation is required.');
+          page = matches.length === 1
+            ? await requestNotion(env,'/pages/'+encodeURIComponent(String(matches[0].id)),'PATCH',{properties})
+            : await requestNotion(env,'/pages','POST',{parent:{data_source_id:TASK_DATA_SOURCE},properties});
+        }
       }
       const pageId = String(page.id || existingPageId);
+      if (!pageId && row.operation !== 'archive') throw new Error('Notion accepted no page ID for this task sync.');
       const timestamp = new Date().toISOString();
       if (row.operation !== 'archive') {
         await env.DB.prepare(`
