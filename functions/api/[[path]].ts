@@ -1832,7 +1832,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         if(!allowed.includes(stage))return json({success:false,error:'Invalid technician application stage.'},400);
         const row=await env.DB.prepare("SELECT status FROM technician_applications WHERE application_ref=?").bind(entityId).first<{status:string}>();
         if(!row)return json({success:false,error:'Technician application not found.'},404);
-        await env.DB.batch([env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId),env.DB.prepare("INSERT INTO technician_application_audit (audit_id,application_ref,actor_type,actor_ref,action,change_summary_json,created_at) VALUES (?,?, 'STAFF',?,'STATUS_CHANGED',?,?)").bind(id('HYN-TAU'),entityId,auth.user.user_id,JSON.stringify({from:row.status,to:stage}),now)]);
+        await env.DB.batch([env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId),env.DB.prepare("INSERT INTO technician_application_audit (audit_id,application_ref,actor_type,actor_ref,action,change_summary_json,created_at) VALUES (?,?, 'ADMIN',?,'STATUS_CHANGED',?,?)").bind(id('HYN-TAU'),entityId,auth.user.user_id,JSON.stringify({from:row.status,to:stage}),now)]);
       }else{
         if(!canManageProjects&&!hasHynovaPermission(role,'jobs.manage_dispatch'))return json({success:false,error:'Your role cannot move delivery jobs.'},403);
         const allowed=['Queued for Dispatch','Assigned','In Progress','Completed','On Hold','Cancelled'];
