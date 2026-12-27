@@ -36,7 +36,7 @@ const PROJECTS_DATA_SOURCE = '44396fa1-37f7-81d1-ae1a-000ba833de5e';
 const NOTION_VERSION = '2025-09-03';
 
 const rolesForEvent = (event: WorkflowStageEvent): string[] => {
-  if (event.entityType === 'lead') {
+  if (event.entityType === 'lead' || event.entityType === 'sales_lead') {
     if (['Quote approval', 'Quote issued', 'Won'].includes(event.newStage)) return ['SALES', 'FINANCE', 'EXECUTIVE', 'OWNER', 'ADMIN'];
     return ['SALES', 'OWNER', 'ADMIN'];
   }
@@ -63,6 +63,10 @@ export const externalTemplateFor = (event: WorkflowStageEvent): {subject:string;
       'Lost': {subject:'Update on your HYNOVA enquiry',heading:'Enquiry update',body:'Your enquiry has been closed at this time. If you would like to revisit the proposed solution, please contact our team.'}
     };
     return templates[stage] || null;
+  }
+  if (event.entityType === 'quote') {
+    if(stage==='Quote issued')return {subject:'Your HYNOVA quotation is ready',heading:'Quotation issued',body:'Your quotation is ready for review. Please use the secure communication channel provided by your HYNOVA representative if you have questions.'};
+    return null;
   }
   if (event.entityType === 'technician_application') {
     const templates: Record<string,{subject:string;heading:string;body:string}> = {
