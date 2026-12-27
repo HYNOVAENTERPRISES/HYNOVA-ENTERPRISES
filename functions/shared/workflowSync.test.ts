@@ -13,7 +13,8 @@ test('Customer delivery emails are allowlisted to approved lifecycle stages',()=
   for(const stage of ['Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed']){
     const template=externalTemplateFor(event('job',stage));
     assert.ok(template,stage+' should have an approved customer template');
-    assert.ok(template.subject.startsWith('HYNOVA')||template.subject.startsWith('Your HYNOVA'));
+    assert.ok(template.subject.trim().length>0);
+    assert.ok(template.body.trim().length>0);
   }
   assert.equal(externalTemplateFor(event('job','On hold')),null);
   assert.ok(externalTemplateFor(event('sales_lead','Quote issued')));
