@@ -1704,7 +1704,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       }
       if (auth.role !== 'CUSTOMER' && !['OWNER', 'ADMIN', 'SALES', 'OPERATIONS'].includes(auth.role || '')) {
         return json({ success: false, error: 'Your role cannot update quote status.' }, 403);
-       if(status==='Active Quote'&&!hasHynovaPermission(String(auth.role||''),'quotes.approve'))return json({success:false,error:'Management approval permission is required before a quotation can be issued.'},403);
+       if(status==='Active Quote'&&!hasHynovaPermission('role' in auth?String(auth.role||''):'','quotes.approve'))return json({success:false,error:'Management approval permission is required before a quotation can be issued.'},403);
       }
       const quote = auth.role === 'CUSTOMER'
         ? await env.DB.prepare("SELECT quote_ref,tenant_id,organization_id,user_id,purchaser_name,project_scope,grand_total_kes,status FROM quotes WHERE tenant_id=? AND user_id=? AND quote_ref=?")
