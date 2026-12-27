@@ -132,6 +132,8 @@ export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit =
       if (row.operation === 'archive') {
         if (existingPageId) await requestNotion(env,'/pages/'+encodeURIComponent(existingPageId),'PATCH',{archived:true});
         page = {id:existingPageId};
+      } else if (!env.NOTION_API_TOKEN) {
+        throw new Error('NOTION_API_TOKEN is not configured for this Cloudflare environment.');
       } else {
         const properties = await toNotionProperties(env,task);
         if (existingPageId) {
