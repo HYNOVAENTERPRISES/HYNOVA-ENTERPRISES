@@ -1822,12 +1822,29 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     if(messageMatch && method==='POST') {
       const conversationId=decodeURIComponent(messageMatch[1]);
-      const conversation=await env.DB.prepare("SELECT conversation_id,channel FROM crm_conversations WHERE conversation_id=? AND organization_id=?").bind(conversationId,tenantId).first<{conversation_id:string;channel:string}>();
+      const conversation=await env.DB.prepare("SELECT c.conversation_id,c.channel,c.contact_id,c.customer_record_id,x.email AS contact_email FROM crm_conversations c LEFT JOIN crm_contacts x ON x.contact_id=c.contact_id WHERE c.conversation_id=? AND c.organization_id=?").bind(conversationId,tenantId).first<{conversation_id:string;channel:string;contact_id:string|null;customer_record_id:string|null;contact_email:string|null}>();
       if(!conversation)return json({success:false,error:'Conversation not found.'},404);
       const message=typeof body.message==='string'?body.message.trim().slice(0,10000):'';
       if(!message)return json({success:false,error:'Message text is required.'},400);
       const channel=String(body.channel||conversation.channel);
-      if(channel!=='internal') return json({success:false,error:'External sending is not enabled until the approved email or WhatsApp provider credentials and sender identity are configured. No message has been sent.'},409);
+      if(channel==='email'){
+        if(!env.RESEND_API_KEY||!env.RESEND_FROM_EMAIL)return json({success:false,error:'Email sending is not configured. Configure RESEND_API_KEY and RESEND_FROM_EMAIL in Cloudflare before sending.'},503);
+        let recipient=conversation.contact_email||'';
+        if(!recipient&&conversation.customer_record_id){const customer=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE record_id=? AND collection='customers' AND (tenant_id=? OR organization_id=?)").bind(conversation.customer_record_id,tenantId,tenantId).first<{data_json:string}>();if(customer){try{const data=JSON.parse(customer.data_json) as Record<string,unknown>;recipient=String(data.purchaserEmail||data.email||'');}catch{}}}
+        if(!recipient||!/^\S+@\S+\.\S+$/.test(recipient))return json({success:false,error:'This conversation has no valid customer email address. Link a contact or customer record with an email address first.'},400);
+        const escaped=message.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+        const sent=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.RESEND_FROM_EMAIL,to:[recipient],subject:typeof body.subject==='string'?body.subject.slice(0,200):'HYNOVA update',text:message,html:'<div style="font-family:Arial,sans-serif;white-space:pre-wrap">'+escaped+'</div>'})});
+        if(!sent.ok){console.error('CRM email send failed:',sent.status,await sent.text());return json({success:false,error:'The email provider could not send this message. No sent record was created.'},502);}
+        const provider=await sent.json() as {id?:string};
+        const messageId=id('HYN-MSG');
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO crm_messages (message_id,tenant_id,organization_id,conversation_id,direction,channel,body,provider_message_id,delivery_status,sender_user_id,created_at) VALUES (?,?,?,?,'outbound','email',?,?, 'sent',?,?)").bind(messageId,tenantId,tenantId,conversationId,message,provider.id||null,auth.user.user_id,now),
+          env.DB.prepare("UPDATE crm_conversations SET last_message_at=?,updated_at=? WHERE conversation_id=? AND organization_id=?").bind(now,now,conversationId,tenantId)
+        ]);
+        return json({success:true,messageId,deliveryStatus:'sent',channel:'email',recipient,createdAt:now},201);
+      }
+      if(channel==='whatsapp')return json({success:false,error:'WhatsApp Cloud API credentials, customer opt-in and approved template configuration are required before sending. No message has been sent.'},503);
+      if(channel!=='internal')return json({success:false,error:'Unsupported message channel.'},400);
       const messageId=id('HYN-MSG');
       await env.DB.batch([
         env.DB.prepare("INSERT INTO crm_messages (message_id,tenant_id,organization_id,conversation_id,direction,channel,body,delivery_status,sender_user_id,created_at) VALUES (?,?,?,?,'internal','internal',?,'internal',?,?)").bind(messageId,tenantId,tenantId,conversationId,message,auth.user.user_id,now),
