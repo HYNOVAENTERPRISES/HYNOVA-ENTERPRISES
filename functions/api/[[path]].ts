@@ -2083,6 +2083,22 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({success:true,entityType,entityId,stage,updatedAt:now,eventId});
     }
 
+    if(path==='/api/staff/crm/projects'&&method==='GET'){
+      if(!hasHynovaPermission(role,'projects.view')&&!hasHynovaPermission(role,'jobs.view_assigned'))return json({success:false,error:'Project delivery access is restricted.'},403);
+      const jobs=await env.DB.prepare(`
+        SELECT j.job_id,j.order_id,j.status,j.site_location,j.technician_id,j.created_at,
+          o.quote_ref,o.amount_kes,o.payment_status,o.escrow_status,o.deposit_required_kes,o.deposit_confirmed_at,
+          q.purchaser_name,q.project_scope,u.email AS customer_email,
+          i.invoice_id,i.deposit_amount_kes,
+          COALESCE((SELECT SUM(p.amount_kes) FROM payment_attempts p WHERE p.invoice_id=i.invoice_id AND p.status='success'),0) AS paid_kes
+        FROM jobs j LEFT JOIN orders o ON o.order_id=j.order_id
+        LEFT JOIN quotes q ON q.quote_ref=o.quote_ref LEFT JOIN users u ON u.user_id=q.user_id
+        LEFT JOIN invoices i ON i.quote_ref=o.quote_ref
+        WHERE j.tenant_id=? OR j.organization_id=?
+        ORDER BY j.created_at DESC LIMIT 300
+      `).bind(tenantId,tenantId).all<Record<string,unknown>>();
+      return json({success:true,jobs:jobs.results});
+    }
     const projectLifecycleMatch=path.match(/^\/api\/staff\/crm\/projects\/([^/]+)\/lifecycle$/);
     if(projectLifecycleMatch&&method==='GET'){
       if(!hasHynovaPermission(role,'projects.view')&&!hasHynovaPermission(role,'jobs.view_assigned'))return json({success:false,error:'Project lifecycle access is restricted.'},403);
