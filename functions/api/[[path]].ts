@@ -385,11 +385,12 @@ const recordVerifiedPaystackSuccess = async (
 
   const invoice = await env.DB.prepare(`
     SELECT i.quote_ref,i.deposit_amount_kes,i.amount_kes,o.order_id,o.organization_id,
-      q.purchaser_name,q.user_id AS customer_user_id,u.email AS customer_email
+      q.purchaser_name,q.user_id AS customer_user_id,u.email AS customer_email,w.workflow_id
     FROM invoices i JOIN orders o ON o.quote_ref=i.quote_ref
     JOIN quotes q ON q.quote_ref=i.quote_ref JOIN users u ON u.user_id=q.user_id
+    LEFT JOIN project_workflows w ON w.quote_ref=i.quote_ref AND w.organization_id=o.organization_id
     WHERE i.invoice_id=?
-  `).bind(invoiceId).first<{quote_ref:string;deposit_amount_kes:number;amount_kes:number;order_id:string;organization_id:string|null;purchaser_name:string;customer_user_id:string;customer_email:string|null}>();
+  `).bind(invoiceId).first<{quote_ref:string;deposit_amount_kes:number;amount_kes:number;order_id:string;organization_id:string|null;purchaser_name:string;customer_user_id:string;customer_email:string|null;workflow_id:string|null}>();
   if (!invoice) return;
   const paid = await env.DB.prepare("SELECT COALESCE(SUM(amount_kes),0) AS total FROM payment_attempts WHERE invoice_id=? AND status='success'")
     .bind(invoiceId).first<{total:number}>();
@@ -399,6 +400,10 @@ const recordVerifiedPaystackSuccess = async (
   const job = await env.DB.prepare("SELECT job_id,status FROM jobs WHERE order_id=? AND (organization_id=? OR tenant_id=?)")
     .bind(invoice.order_id,organizationId,organizationId).first<{job_id:string;status:string}>();
   if (!job) return;
+  if(invoice.workflow_id)await env.DB.batch([
+    env.DB.prepare("UPDATE project_workflows SET status='IN_PROGRESS',updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('CUSTOMER_ACCEPTED','IN_PROGRESS')").bind(now,invoice.workflow_id,organizationId),
+    env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'DEPOSIT_CONFIRMED',?,?,?)").bind(createRecordId('HYN-WFE'),invoice.workflow_id,invoice.customer_user_id,JSON.stringify({invoiceId,quoteRef:invoice.quote_ref,verifiedDepositKes:Number(paid?.total||0)}),now)
+  ]);
   const lifecycleWrites=await env.DB.batch([
     env.DB.prepare("UPDATE orders SET payment_status='Deposit Paid',escrow_status='Funded',deposit_confirmed_at=COALESCE(deposit_confirmed_at,?) WHERE order_id=? AND organization_id=?")
       .bind(now,invoice.order_id,organizationId),
@@ -1750,6 +1755,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const job=await env.DB.prepare("SELECT job_id FROM jobs WHERE order_id=? AND organization_id=?")
         .bind(order.order_id,organizationId).first<{job_id:string}>();
       if (!job) return json({success:false,error:'The order was created but its delivery job could not be activated. An administrator can safely retry.'},503);
+      if(workflow)await env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'CUSTOMER_ACCEPTED',?,?,?)")
+        .bind(createRecordId('HYN-WFE'),workflow.workflow_id,auth.user.user_id,JSON.stringify({quoteRef,orderId:order.order_id,jobId:job.job_id}),now).run();
       await env.DB.batch([
         env.DB.prepare("INSERT OR IGNORE INTO portal_order_project_links (organization_id,order_id,job_id,created_at) VALUES (?,?,?,?)").bind(organizationId,order.order_id,job.job_id,now),
         env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'PROJECT_ACTIVATED',?,?,?)")
@@ -2173,16 +2180,23 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if(projectCompleteMatch&&method==='POST'){
       if(!canManageProjects)return json({success:false,error:'Only authorised project operations staff can complete a project.'},403);
       const jobId=decodeURIComponent(projectCompleteMatch[1]);
-      const job=await env.DB.prepare("SELECT job_id,status,site_location FROM jobs WHERE job_id=? AND (tenant_id=? OR organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string;site_location:string|null}>();
+      const job=await env.DB.prepare("SELECT j.job_id,j.status,j.site_location,q.purchaser_name,u.email AS customer_email,o.quote_ref FROM jobs j LEFT JOIN orders o ON o.order_id=j.order_id LEFT JOIN quotes q ON q.quote_ref=o.quote_ref LEFT JOIN users u ON u.user_id=q.user_id WHERE j.job_id=? AND (j.tenant_id=? OR j.organization_id=?)").bind(jobId,tenantId,tenantId).first<{job_id:string;status:string;site_location:string|null;purchaser_name:string|null;customer_email:string|null;quote_ref:string|null}>();
       if(!job)return json({success:false,error:'Project delivery job not found.'},404);
+      if(job.status!=='Handover'&&job.status!=='Completed')return json({success:false,error:'The project must be at Handover before it can be completed.'},409);
       const signoff=await env.DB.prepare("SELECT signoff_id,status FROM project_handover_signoffs WHERE organization_id=? AND job_id=?").bind(tenantId,jobId).first<{signoff_id:string;status:string}>();
       if(signoff?.status!=='Signed')return json({success:false,error:'A recorded handover sign-off is required before project completion.'},409);
       if(job.status!=='Completed'){
         await env.DB.batch([
           env.DB.prepare("UPDATE jobs SET status='Completed',completed_at=COALESCE(completed_at,?) WHERE job_id=? AND organization_id=?").bind(now,jobId,tenantId),
+          env.DB.prepare("UPDATE project_workflows SET status='COMPLETED',completion_notes=COALESCE(?,completion_notes),updated_at=? WHERE quote_ref=(SELECT o.quote_ref FROM orders o JOIN jobs j ON j.order_id=o.order_id WHERE j.job_id=?) AND organization_id=? AND status IN ('CUSTOMER_ACCEPTED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION')").bind(String((signoff as Record<string,unknown>).signoff_notes||'')||null,now,jobId,tenantId),
           env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'job',?,'Handover','Completed',?,?)").bind(createRecordId('HYN-STG'),tenantId,tenantId,jobId,auth.user.user_id,now),
           env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'PROJECT_COMPLETED',?,?,?)").bind(createRecordId('HYN-LCE'),tenantId,jobId,jobId,JSON.stringify({signoffId:signoff.signoff_id,actorUserId:auth.user.user_id}),now)
         ]);
+        const eventId=createRecordId('HYN-EVT'),portalUrl='https://hynovaenterprises.com/';
+        const eventPayload={title:job.site_location||('HYNOVA project '+jobId),portalUrl,externalRecipientEmail:job.customer_email,externalRecipientName:job.purchaser_name,externalAudience:'customer'};
+        await env.DB.prepare("INSERT INTO workflow_event_outbox (event_id,tenant_id,organization_id,entity_type,entity_id,previous_stage,new_stage,actor_user_id,event_payload_json,created_at) VALUES (?,?,?,'job',?,'Handover','Completed',?,?,?)")
+          .bind(eventId,tenantId,tenantId,jobId,auth.user.user_id,JSON.stringify(eventPayload),now).run();
+        await dispatchWorkflowStageEvent(env,{eventId,tenantId,organizationId:tenantId,entityType:'job',entityId:jobId,previousStage:'Handover',newStage:'Completed',actorUserId:auth.user.user_id,portalUrl,title:String(eventPayload.title),createdAt:now,externalRecipientEmail:job.customer_email,externalRecipientName:job.purchaser_name,externalAudience:'customer'});
       }
       const warrantyProvider=typeof body.warrantyProvider==='string'?body.warrantyProvider.trim().slice(0,180):'';
       const coverageSummary=typeof body.coverageSummary==='string'?body.coverageSummary.trim().slice(0,1000):'';
