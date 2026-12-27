@@ -2072,7 +2072,19 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
     if(path==='/api/staff/crm/checklist-templates' && method==='GET'){
       if(!canViewCustomers&&!canManageProjects&&!hasHynovaPermission(role,'enquiries.view'))return json({success:false,error:'Checklist template access is restricted.'},403);
-      const rows=await env.DB.prepare("SELECT template_id,name,service_type,description,active,created_at,updated_at FROM crm_checklist_templates WHERE organization_id=? AND active=1 ORDER BY service_type,name").bind(tenantId).all<Record<string,unknown>>();
+      let rows=await env.DB.prepare("SELECT template_id,name,service_type,description,active,created_at,updated_at FROM crm_checklist_templates WHERE organization_id=? AND active=1 ORDER BY service_type,name").bind(tenantId).all<Record<string,unknown>>();
+      if(rows.results.length===0&&['OWNER','ADMIN','OPERATIONS'].includes(role)){
+        const defaults=[
+          {service:'CCTV',items:['Site security assessment','Camera positioning and coverage plan','Equipment schedule and bill of materials','Cabling and power requirements','Installation and mounting','Recorder and remote-view configuration','System testing and client handover']},
+          {service:'Solar',items:['Load and consumption assessment','Roof and site suitability survey','System sizing and design','Equipment schedule and bill of materials','Procurement and delivery inspection','Installation and electrical integration','Testing, commissioning and handover']},
+          {service:'Networking',items:['Network and coverage assessment','Network topology and design','Equipment schedule and bill of materials','Structured cabling and termination','Network equipment installation','Configuration and security hardening','Performance testing and handover']},
+          {service:'Access Control',items:['Access requirements and user groups','Door and site assessment','Hardware schedule and bill of materials','Installation and cabling','User and permission configuration','Access event and safety testing','Documentation and handover']}
+        ];
+        const seed=[];
+        for(const template of defaults){const templateId=id('HYN-TPL');seed.push(env.DB.prepare("INSERT INTO crm_checklist_templates (template_id,tenant_id,organization_id,name,service_type,description,active,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,1,?,?,?)").bind(templateId,tenantId,tenantId,template.service+' delivery checklist',template.service,'Standard HYNOVA '+template.service+' project delivery checklist.',auth.user.user_id,now,now));template.items.forEach((title,index)=>seed.push(env.DB.prepare("INSERT INTO crm_checklist_template_items (template_item_id,template_id,tenant_id,organization_id,title,position,default_department,default_priority,created_at) VALUES (?,?,?,?,?,?,?, 'Normal',?)").bind(id('HYN-TPI'),templateId,tenantId,tenantId,title,index,'OPERATIONS',now)));}
+        await env.DB.batch(seed);
+        rows=await env.DB.prepare("SELECT template_id,name,service_type,description,active,created_at,updated_at FROM crm_checklist_templates WHERE organization_id=? AND active=1 ORDER BY service_type,name").bind(tenantId).all<Record<string,unknown>>();
+      }
       const itemRows=await env.DB.prepare("SELECT template_item_id,template_id,title,description,position,default_department,default_priority,dependency_template_item_id FROM crm_checklist_template_items WHERE organization_id=? ORDER BY template_id,position").bind(tenantId).all<Record<string,unknown>>();
       return json({success:true,templates:rows.results.map(t=>({...t,items:itemRows.results.filter(i=>i.template_id===t.template_id)}))});
     }
