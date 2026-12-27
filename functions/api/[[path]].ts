@@ -1710,6 +1710,51 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
   }
 
 
+  if (path === '/api/staff/technician-applications' && method === 'GET') {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const role = getEffectiveWorkspaceRole(auth);
+    if (!auth.tenantId || !hasHynovaPermission(role, 'technicians.view')) {
+      return json({ success:false, error:'Your role cannot view technician applications.' },403);
+    }
+    const status = url.searchParams.get('status');
+    const allowed = ['PENDING REVIEW','UNDER VERIFICATION','APPROVED','REJECTED','ON HOLD'];
+    if (status && !allowed.includes(status)) return json({success:false,error:'Invalid application status filter.'},400);
+    const rows = await env.DB.prepare(`
+      SELECT application_ref, full_name, phone, email, county, town, specialties_json,
+        application_json, status, created_at, updated_at, identity_review_status,
+        duplicate_of_application_ref
+      FROM technician_applications
+      WHERE (? IS NULL OR status = ?)
+      ORDER BY CASE status WHEN 'PENDING REVIEW' THEN 0 WHEN 'UNDER VERIFICATION' THEN 1 WHEN 'ON HOLD' THEN 2 WHEN 'APPROVED' THEN 3 ELSE 4 END,
+        created_at DESC LIMIT 500
+    `).bind(status,status).all<Record<string,unknown>>();
+    const applications = rows.results.map(row => {
+      let application:Record<string,unknown> = {};
+      try { application = JSON.parse(String(row.application_json||'{}')) as Record<string,unknown>; } catch {}
+      let specialties:unknown[] = [];
+      try { specialties = JSON.parse(String(row.specialties_json||'[]')) as unknown[]; } catch {}
+      const applicantType = application.applicantType === 'COMPANY' ? 'COMPANY' : 'INDIVIDUAL';
+      return {
+        applicationRef:String(row.application_ref), applicantType,
+        applicantName:String(row.full_name||''),
+        companyName:applicantType==='COMPANY'?String(application.companyName||''):'',
+        companyRegistrationNumber:applicantType==='COMPANY'?String(application.companyRegistrationNumber||''):'',
+        phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(row.phone||''),
+        email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(row.email||''),
+        county:String(row.county||''),town:String(row.town||''),
+        specialties, experienceYears:application.experienceYears??null,
+        experienceSummary:role==='EXECUTIVE'||role==='FOUNDER'?'':String(application.experienceSummary||''),
+        projectExperience:application.projectExperience||[],
+        status:String(row.status||'PENDING REVIEW'),
+        identityReviewStatus:String(row.identity_review_status||''),
+        duplicateOfApplicationRef:String(row.duplicate_of_application_ref||''),
+        createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')
+      };
+    });
+    return json({success:true,count:applications.length,applications});
+  }
+
   // HYNOVA CRM core APIs. Every query is scoped to the authenticated tenant.
   if (path.startsWith('/api/staff/crm/')) {
     const auth = await requireAuth(request, env);
