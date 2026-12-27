@@ -1852,6 +1852,23 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({success:true,entityType,entityId,stage,updatedAt:now});
     }
 
+    const genericRecordStageMatch=path.match(/^\/api\/staff\/crm\/records\/(jobs|siteSurveys|maintenance|warranties|signoffs)\/([^/]+)\/stage$/);
+    if(genericRecordStageMatch&&method==='PATCH'){
+      if(!canManageProjects&&!hasHynovaPermission(role,'jobs.manage_dispatch'))return json({success:false,error:'Your role cannot move delivery work.'},403);
+      const collection=genericRecordStageMatch[1],recordId=decodeURIComponent(genericRecordStageMatch[2]),stage=typeof body.stage==='string'?body.stage.trim():'';
+      if(!stage||stage.length>80)return json({success:false,error:'A valid stage is required.'},400);
+      const row=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection=? AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(collection,recordId,tenantId,tenantId).first<{data_json:string}>();
+      if(!row)return json({success:false,error:'Delivery record not found in this workspace.'},404);
+      let record:Record<string,unknown>;try{record=JSON.parse(row.data_json) as Record<string,unknown>;}catch{return json({success:false,error:'Delivery record data is invalid.'},409);}
+      const statusKey=['surveyStatus','lifecycleStatus','jobStatus','status','stage'].find(key=>Object.prototype.hasOwnProperty.call(record,key))||'status';
+      const previous=String(record[statusKey]||'Unassigned');record[statusKey]=stage;
+      await env.DB.batch([
+        env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection=? AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(record),now,collection,recordId,tenantId,tenantId),
+        env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,collection,recordId,previous,stage,auth.user.user_id,now)
+      ]);
+      return json({success:true,collection,recordId,stage,updatedAt:now});
+    }
+
     const contactDetailMatch=path.match(/^\/api\/staff\/crm\/contacts\/([^/]+)$/);
     if(contactDetailMatch&&method==='GET'){
       if(!canViewCustomers)return json({success:false,error:'Contact access is restricted.'},403);
