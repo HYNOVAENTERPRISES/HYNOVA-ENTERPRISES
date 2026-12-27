@@ -88,6 +88,12 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [crmMessages,setCrmMessages] = useState<Array<Record<string,any>>>([]);
   const [crmMessageDraft,setCrmMessageDraft] = useState('');
   const [crmMessageBusy,setCrmMessageBusy] = useState(false);
+  const [technicianApplications,setTechnicianApplications] = useState<Array<Record<string,any>>>([]);
+  const [technicianApplicationsLoading,setTechnicianApplicationsLoading] = useState(false);
+  const [technicianApplicationsError,setTechnicianApplicationsError] = useState('');
+  const [technicianApplicationType,setTechnicianApplicationType] = useState<'ALL'|'INDIVIDUAL'|'COMPANY'>('ALL');
+  const [selectedTechnicianApplication,setSelectedTechnicianApplication] = useState<Record<string,any>|null>(null);
+
   const [sidebarCollapsed,setSidebarCollapsed] = useState(false);
   const [notificationsOpen,setNotificationsOpen] = useState(false);
   const [crmNotifications,setCrmNotifications] = useState<Array<Record<string,any>>>([]);
@@ -188,72 +194,6 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     (async()=>{try{const response=await fetch(getApiUrl('/api/staff/crm/reports'),{credentials:'include',headers:await getAuthHeaders()});const data=await response.json() as {success?:boolean;report?:Record<string,any>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Reports could not be loaded.');if(active)setCrmReport(data.report||{});}catch(e){if(active)setCrmReportError(e instanceof Error?e.message:'Reports could not be loaded.');}})();
     return()=>{active=false;};
   },[identity,activeArea]);
-  useEffect(()=>{
-    if(!identity||activeArea!=='Contacts and companies')return;let active=true;
-    (async()=>{try{const headers=await getAuthHeaders();const [c,co,t,cf]=await Promise.all([fetch(getApiUrl('/api/staff/crm/contacts'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/companies'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/tags'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/custom-fields'),{credentials:'include',headers})]);const [cd,cod,td,cfd]=await Promise.all([c.json(),co.json(),t.json(),cf.json()]) as [{success?:boolean;contacts?:Array<Record<string,any>>;error?:string},{success?:boolean;companies?:Array<Record<string,any>>;error?:string},{success?:boolean;tags?:Array<Record<string,any>>},{success?:boolean;fields?:Array<Record<string,any>>}];if(!c.ok||!cd.success)throw new Error(cd.error||'Contacts could not be loaded.');if(active){setCrmContacts(cd.contacts||[]);setCrmCompanies(cod.companies||[]);setCrmTags(td.tags||[]);setCrmCustomFields(cfd.fields||[]);}}catch(e){if(active)setContactMessage(e instanceof Error?e.message:'CRM directory could not be loaded.');}})();
-    return()=>{active=false;};
-  },[identity,activeArea]);
-  const saveCrmContact=async(event:React.FormEvent)=>{
-    event.preventDefault();setContactBusy(true);setContactMessage('');
-    try{const response=await fetch(getApiUrl('/api/staff/crm/contacts'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify(contactDraft)});const data=await response.json() as {success?:boolean;error?:string;duplicate?:Record<string,any>};if(!response.ok||!data.success)throw new Error(data.error||(data.duplicate?'Possible duplicate contact detected.':'Contact could not be saved.'));setContactDraft({firstName:'',lastName:'',email:'',phone:'',source:'Staff entry'});const refresh=await fetch(getApiUrl('/api/staff/crm/contacts'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {contacts?:Array<Record<string,any>>};setCrmContacts(result.contacts||[]);setContactMessage('Contact saved successfully.');setContactComposerType(null);}catch(e){setContactMessage(e instanceof Error?e.message:'Contact could not be saved.');}finally{setContactBusy(false);}
-  };
-  const saveCrmCompany=async(event:React.FormEvent)=>{
-    event.preventDefault();setContactBusy(true);setContactMessage('');
-    try{const response=await fetch(getApiUrl('/api/staff/crm/companies'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify(companyDraft)});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Company could not be saved.');setCompanyDraft({name:'',email:'',phone:'',website:'',industry:''});const refresh=await fetch(getApiUrl('/api/staff/crm/companies'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {companies?:Array<Record<string,any>>};setCrmCompanies(result.companies||[]);setContactMessage('Company saved successfully.');setContactComposerType(null);}catch(e){setContactMessage(e instanceof Error?e.message:'Company could not be saved.');}finally{setContactBusy(false);}
-  };
-  const saveCrmCustomField=async(event:React.FormEvent)=>{
-    event.preventDefault();if(!customFieldDraft.label.trim())return;
-    try{const response=await fetch(getApiUrl('/api/staff/crm/custom-fields'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify(customFieldDraft)});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Custom field could not be saved.');setCustomFieldDraft({label:'',entityType:'contact',fieldType:'text'});const refresh=await fetch(getApiUrl('/api/staff/crm/custom-fields'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {fields?:Array<Record<string,any>>};setCrmCustomFields(result.fields||[]);setContactMessage('Custom field created.');}catch(e){setContactMessage(e instanceof Error?e.message:'Custom field could not be saved.');}
-  };
-  const assignCrmTag=async(contactId:string,tagId:string)=>{
-    if(!tagId)return;
-    try{const response=await fetch(getApiUrl('/api/staff/crm/contacts/'+encodeURIComponent(contactId)+'/tags'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({tagId})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Tag could not be assigned.');setContactMessage('Tag assigned to contact.');}catch(e){setContactMessage(e instanceof Error?e.message:'Tag could not be assigned.');}
-  };
-  const saveCrmTag=async(event:React.FormEvent)=>{
-    event.preventDefault();if(!tagDraft.trim())return;
-    try{const response=await fetch(getApiUrl('/api/staff/crm/tags'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({name:tagDraft,colour:'#BB0D15'})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Tag could not be saved.');setTagDraft('');const refresh=await fetch(getApiUrl('/api/staff/crm/tags'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {tags?:Array<Record<string,any>>};setCrmTags(result.tags||[]);setContactMessage('Tag created.');}catch(e){setContactMessage(e instanceof Error?e.message:'Tag could not be saved.');}
-  };
-  useEffect(() => {
-    if (!identity || !['Tasks and activity','Conversations inbox'].includes(activeArea)) return;
-    let active=true;
-    (async()=>{
-      try {
-        const headers=await getAuthHeaders();
-        if(activeArea==='Tasks and activity'){
-          const [response,membersResponse]=await Promise.all([fetch(getApiUrl('/api/staff/crm/tasks'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/members'),{credentials:'include',headers})]);
-          const data=await response.json() as {success?:boolean;tasks?:Array<Record<string,any>>;error?:string};
-          const membersData=await membersResponse.json() as {success?:boolean;members?:Array<Record<string,any>>};
-          if(!response.ok||!data.success)throw new Error(data.error||'Tasks could not be loaded.');
-          if(active){setCrmTasks(data.tasks||[]);if(membersResponse.ok&&membersData.success)setCrmMembers(membersData.members||[]);}
-        } else {
-          const response=await fetch(getApiUrl('/api/staff/crm/conversations'),{credentials:'include',headers});
-          const data=await response.json() as {success?:boolean;conversations?:Array<Record<string,any>>;error?:string};
-          if(!response.ok||!data.success)throw new Error(data.error||'Conversations could not be loaded.');
-          if(active)setCrmConversations(data.conversations||[]);
-        }
-      } catch(e){if(active){const message=e instanceof Error?e.message:'CRM data could not be loaded.';if(activeArea==='Tasks and activity')setCrmTaskError(message);else setCrmInboxError(message);}}
-    })();
-    return()=>{active=false;};
-  },[identity,activeArea]);
-  const createCrmTask=async(event:React.FormEvent)=>{
-    event.preventDefault();if(!crmTaskTitle.trim())return;setCrmTaskBusy(true);setCrmTaskError('');
-    try{const response=await fetch(getApiUrl('/api/staff/crm/tasks'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({title:crmTaskTitle,description:crmTaskDescription,dueAt:crmTaskDue?new Date(crmTaskDue).toISOString():null,priority:crmTaskPriority,assignedToUserId:crmTaskAssignee,relatedCustomerId:crmTaskCustomer})});const data=await response.json() as {success?:boolean;task?:Record<string,any>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Task could not be saved.');setCrmTasks(items=>[data.task||{},...items]);setCrmTaskTitle('');setCrmTaskDescription('');setCrmTaskDue('');setCrmTaskPriority('Normal');setCrmTaskAssignee('');setCrmTaskCustomer('');}catch(e){setCrmTaskError(e instanceof Error?e.message:'Task could not be saved.');}finally{setCrmTaskBusy(false);}
-  };
-  const updateCrmTask=async(taskId:string,status:string)=>{
-    try{const response=await fetch(getApiUrl('/api/staff/crm/tasks/'+encodeURIComponent(taskId)),{method:'PATCH',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({status})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Task status could not be updated.');setCrmTasks(items=>items.map(task=>task.task_id===taskId?{...task,status}:task));}catch(e){setCrmTaskError(e instanceof Error?e.message:'Task status could not be updated.');}
-  };
-  const openCrmConversation=async(conversation:Record<string,any>)=>{
-    setSelectedConversation(conversation);setCrmMessages([]);
-    try{const response=await fetch(getApiUrl('/api/staff/crm/conversations/'+encodeURIComponent(String(conversation.conversation_id))+'/messages'),{credentials:'include',headers:await getAuthHeaders()});const data=await response.json() as {success?:boolean;messages?:Array<Record<string,any>>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Messages could not be loaded.');setCrmMessages(data.messages||[]);}catch(e){setCrmInboxError(e instanceof Error?e.message:'Messages could not be loaded.');}
-  };
-  const sendCrmInternalMessage=async(event:React.FormEvent)=>{
-    event.preventDefault();if(!selectedConversation||!crmMessageDraft.trim())return;setCrmMessageBusy(true);
-    try{const response=await fetch(getApiUrl('/api/staff/crm/conversations/'+encodeURIComponent(String(selectedConversation.conversation_id))+'/messages'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({message:crmMessageDraft,channel:crmMessageChannel})});const data=await response.json() as {success?:boolean;messageId?:string;createdAt?:string;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Message could not be sent.');setCrmMessages(items=>[...items,{message_id:data.messageId,body:crmMessageDraft,direction:'internal',created_at:data.createdAt}]);setCrmMessageDraft('');setCrmMessageChannel('internal');}catch(e){setCrmInboxError(e instanceof Error?e.message:'Message could not be sent.');}finally{setCrmMessageBusy(false);}
-  };
-  const createInternalConversation=async(event:React.FormEvent)=>{
-    event.preventDefault();if(!crmNewConversation.trim())return;
-    try{const response=await fetch(getApiUrl('/api/staff/crm/conversations'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({channel:crmNewConversationChannel,subject:crmNewConversation})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Conversation could not be created.');setCrmNewConversation('');const refresh=await fetch(getApiUrl('/api/staff/crm/conversations'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {conversations?:Array<Record<string,any>>};setCrmConversations(result.conversations||[]);}catch(e){setCrmInboxError(e instanceof Error?e.message:'Conversation could not be created.');}
-  };
   useEffect(() => {
     if (!identity || !activeArea) { setWorkspaceData(null); setWorkspaceDataError(''); return; }
     let active = true;
@@ -472,13 +412,103 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
       </section>})}</div></div>
     </div>;
   };
-  return <main data-theme={workspaceTheme} className={`staff-workspace-root min-h-screen ${workspaceTheme==="dark"?"hynova-theme-dark":workspaceTheme==="brand"?"hynova-theme-brand":"hynova-theme-light"}`}><div className="flex min-h-screen">
+  useEffect(()=>{if(!identity||activeArea!=='Technician applications')return;let active=true;setTechnicianApplicationsLoading(true);setTechnicianApplicationsError('');(async()=>{try{const response=await fetch(getApiUrl('/api/staff/technician-applications'),{credentials:'include',headers:await getAuthHeaders()});const data=await response.json() as {success?:boolean;applications?:Array<Record<string,any>>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Technician applications could not be loaded.');if(active)setTechnicianApplications(data.applications||[]);}catch(e){if(active)setTechnicianApplicationsError(e instanceof Error?e.message:'Technician applications could not be loaded.');}finally{if(active)setTechnicianApplicationsLoading(false);}})();return()=>{active=false;};},[identity,activeArea]);
+  useEffect(()=>{
+    if(!identity||activeArea!=='Contacts and companies')return;let active=true;
+    (async()=>{try{const headers=await getAuthHeaders();const [c,co,t,cf]=await Promise.all([fetch(getApiUrl('/api/staff/crm/contacts'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/companies'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/tags'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/custom-fields'),{credentials:'include',headers})]);const [cd,cod,td,cfd]=await Promise.all([c.json(),co.json(),t.json(),cf.json()]) as [{success?:boolean;contacts?:Array<Record<string,any>>;error?:string},{success?:boolean;companies?:Array<Record<string,any>>;error?:string},{success?:boolean;tags?:Array<Record<string,any>>},{success?:boolean;fields?:Array<Record<string,any>>}];if(!c.ok||!cd.success)throw new Error(cd.error||'Contacts could not be loaded.');if(active){setCrmContacts(cd.contacts||[]);setCrmCompanies(cod.companies||[]);setCrmTags(td.tags||[]);setCrmCustomFields(cfd.fields||[]);}}catch(e){if(active)setContactMessage(e instanceof Error?e.message:'CRM directory could not be loaded.');}})();
+    return()=>{active=false;};
+  },[identity,activeArea]);
+  const saveCrmContact=async(event:React.FormEvent)=>{
+    event.preventDefault();setContactBusy(true);setContactMessage('');
+    try{const response=await fetch(getApiUrl('/api/staff/crm/contacts'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify(contactDraft)});const data=await response.json() as {success?:boolean;error?:string;duplicate?:Record<string,any>};if(!response.ok||!data.success)throw new Error(data.error||(data.duplicate?'Possible duplicate contact detected.':'Contact could not be saved.'));setContactDraft({firstName:'',lastName:'',email:'',phone:'',source:'Staff entry'});const refresh=await fetch(getApiUrl('/api/staff/crm/contacts'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {contacts?:Array<Record<string,any>>};setCrmContacts(result.contacts||[]);setContactMessage('Contact saved successfully.');}catch(e){setContactMessage(e instanceof Error?e.message:'Contact could not be saved.');}finally{setContactBusy(false);}
+  };
+  const saveCrmCompany=async(event:React.FormEvent)=>{
+    event.preventDefault();setContactBusy(true);setContactMessage('');
+    try{const response=await fetch(getApiUrl('/api/staff/crm/companies'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify(companyDraft)});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Company could not be saved.');setCompanyDraft({name:'',email:'',phone:'',website:'',industry:''});const refresh=await fetch(getApiUrl('/api/staff/crm/companies'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {companies?:Array<Record<string,any>>};setCrmCompanies(result.companies||[]);setContactMessage('Company saved successfully.');}catch(e){setContactMessage(e instanceof Error?e.message:'Company could not be saved.');}finally{setContactBusy(false);}
+  };
+  const saveCrmCustomField=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!customFieldDraft.label.trim())return;
+    try{const response=await fetch(getApiUrl('/api/staff/crm/custom-fields'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify(customFieldDraft)});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Custom field could not be saved.');setCustomFieldDraft({label:'',entityType:'contact',fieldType:'text'});const refresh=await fetch(getApiUrl('/api/staff/crm/custom-fields'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {fields?:Array<Record<string,any>>};setCrmCustomFields(result.fields||[]);setContactMessage('Custom field created.');}catch(e){setContactMessage(e instanceof Error?e.message:'Custom field could not be saved.');}
+  };
+  const assignCrmTag=async(contactId:string,tagId:string)=>{
+    if(!tagId)return;
+    try{const response=await fetch(getApiUrl('/api/staff/crm/contacts/'+encodeURIComponent(contactId)+'/tags'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({tagId})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Tag could not be assigned.');setContactMessage('Tag assigned to contact.');}catch(e){setContactMessage(e instanceof Error?e.message:'Tag could not be assigned.');}
+  };
+  const saveCrmTag=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!tagDraft.trim())return;
+    try{const response=await fetch(getApiUrl('/api/staff/crm/tags'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({name:tagDraft,colour:'#BB0D15'})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Tag could not be saved.');setTagDraft('');const refresh=await fetch(getApiUrl('/api/staff/crm/tags'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {tags?:Array<Record<string,any>>};setCrmTags(result.tags||[]);setContactMessage('Tag created.');}catch(e){setContactMessage(e instanceof Error?e.message:'Tag could not be saved.');}
+  };
+  useEffect(() => {
+    if (!identity || !['Tasks and activity','Conversations inbox'].includes(activeArea)) return;
+    let active=true;
+    (async()=>{
+      try {
+        const headers=await getAuthHeaders();
+        if(activeArea==='Tasks and activity'){
+          const [response,membersResponse]=await Promise.all([fetch(getApiUrl('/api/staff/crm/tasks'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/members'),{credentials:'include',headers})]);
+          const data=await response.json() as {success?:boolean;tasks?:Array<Record<string,any>>;error?:string};
+          const membersData=await membersResponse.json() as {success?:boolean;members?:Array<Record<string,any>>};
+          if(!response.ok||!data.success)throw new Error(data.error||'Tasks could not be loaded.');
+          if(active){setCrmTasks(data.tasks||[]);if(membersResponse.ok&&membersData.success)setCrmMembers(membersData.members||[]);}
+        } else {
+          const response=await fetch(getApiUrl('/api/staff/crm/conversations'),{credentials:'include',headers});
+          const data=await response.json() as {success?:boolean;conversations?:Array<Record<string,any>>;error?:string};
+          if(!response.ok||!data.success)throw new Error(data.error||'Conversations could not be loaded.');
+          if(active)setCrmConversations(data.conversations||[]);
+        }
+      } catch(e){if(active){const message=e instanceof Error?e.message:'CRM data could not be loaded.';if(activeArea==='Tasks and activity')setCrmTaskError(message);else setCrmInboxError(message);}}
+    })();
+    return()=>{active=false;};
+  },[identity,activeArea]);
+  const createCrmTask=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!crmTaskTitle.trim())return;setCrmTaskBusy(true);setCrmTaskError('');
+    try{const response=await fetch(getApiUrl('/api/staff/crm/tasks'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({title:crmTaskTitle,description:crmTaskDescription,dueAt:crmTaskDue?new Date(crmTaskDue).toISOString():null,priority:crmTaskPriority,assignedToUserId:crmTaskAssignee,relatedCustomerId:crmTaskCustomer})});const data=await response.json() as {success?:boolean;task?:Record<string,any>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Task could not be saved.');setCrmTasks(items=>[data.task||{},...items]);setCrmTaskTitle('');setCrmTaskDescription('');setCrmTaskDue('');setCrmTaskPriority('Normal');setCrmTaskAssignee('');setCrmTaskCustomer('');}catch(e){setCrmTaskError(e instanceof Error?e.message:'Task could not be saved.');}finally{setCrmTaskBusy(false);}
+  };
+  const updateCrmTask=async(taskId:string,status:string)=>{
+    try{const response=await fetch(getApiUrl('/api/staff/crm/tasks/'+encodeURIComponent(taskId)),{method:'PATCH',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({status})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Task status could not be updated.');setCrmTasks(items=>items.map(task=>task.task_id===taskId?{...task,status}:task));}catch(e){setCrmTaskError(e instanceof Error?e.message:'Task status could not be updated.');}
+  };
+  const openCrmConversation=async(conversation:Record<string,any>)=>{
+    setSelectedConversation(conversation);setCrmMessages([]);
+    try{const response=await fetch(getApiUrl('/api/staff/crm/conversations/'+encodeURIComponent(String(conversation.conversation_id))+'/messages'),{credentials:'include',headers:await getAuthHeaders()});const data=await response.json() as {success?:boolean;messages?:Array<Record<string,any>>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Messages could not be loaded.');setCrmMessages(data.messages||[]);}catch(e){setCrmInboxError(e instanceof Error?e.message:'Messages could not be loaded.');}
+  };
+  const sendCrmInternalMessage=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!selectedConversation||!crmMessageDraft.trim())return;setCrmMessageBusy(true);
+    try{const response=await fetch(getApiUrl('/api/staff/crm/conversations/'+encodeURIComponent(String(selectedConversation.conversation_id))+'/messages'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({message:crmMessageDraft,channel:crmMessageChannel})});const data=await response.json() as {success?:boolean;messageId?:string;createdAt?:string;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Message could not be sent.');setCrmMessages(items=>[...items,{message_id:data.messageId,body:crmMessageDraft,direction:'internal',created_at:data.createdAt}]);setCrmMessageDraft('');setCrmMessageChannel('internal');}catch(e){setCrmInboxError(e instanceof Error?e.message:'Message could not be sent.');}finally{setCrmMessageBusy(false);}
+  };
+  const createInternalConversation=async(event:React.FormEvent)=>{
+    event.preventDefault();if(!crmNewConversation.trim())return;
+    try{const response=await fetch(getApiUrl('/api/staff/crm/conversations'),{method:'POST',credentials:'include',headers:await getAuthHeaders(),body:JSON.stringify({channel:crmNewConversationChannel,subject:crmNewConversation})});const data=await response.json() as {success?:boolean;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Conversation could not be created.');setCrmNewConversation('');const refresh=await fetch(getApiUrl('/api/staff/crm/conversations'),{credentials:'include',headers:await getAuthHeaders()});const result=await refresh.json() as {conversations?:Array<Record<string,any>>};setCrmConversations(result.conversations||[]);}catch(e){setCrmInboxError(e instanceof Error?e.message:'Conversation could not be created.');}
+  };
+  useEffect(() => {
+    if (!identity || !activeArea) { setWorkspaceData(null); setWorkspaceDataError(''); return; }
+    let active = true;
+    setWorkspaceDataLoading(true); setWorkspaceDataError('');
+    (async () => {
+      try {
+        const response = await fetch(getApiUrl('/api/sheets/worksheets'), { credentials:'include', headers:await getAuthHeaders() });
+        const data = await response.json() as {success?:boolean;data?:Record<string,any[]>;error?:string};
+        if (!response.ok || !data.success) throw new Error(data.error || 'Workspace records could not be loaded.');
+        if (active) setWorkspaceData(data.data || {});
+        if (activeArea === 'Finance and payments') {
+          const financeResponse = await fetch(getApiUrl('/api/staff/workspace/finance'), { credentials:'include', headers:await getAuthHeaders() });
+          const financeData = await financeResponse.json() as {success?:boolean;invoices?:any[];payments?:any[];error?:string};
+          if (!financeResponse.ok || !financeData.success) throw new Error(financeData.error || 'Finance records could not be loaded.');
+          if (active) setFinanceRecords({invoices:financeData.invoices || [],payments:financeData.payments || []});
+        }
+      } catch (e) {
+        if (active) setWorkspaceDataError(e instanceof Error ? e.message : 'Workspace records could not be loaded.');
+      } finally { if (active) setWorkspaceDataLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [identity, activeArea]);
+  return (
+    <main data-theme={workspaceTheme} className={`staff-workspace-root min-h-screen ${workspaceTheme==="dark"?"hynova-theme-dark":workspaceTheme==="brand"?"hynova-theme-brand":"hynova-theme-light"}`}><div className="flex min-h-screen">
     <aside className={`staff-sidebar sticky top-0 hidden h-screen shrink-0 flex-col border-r border-[#E9E5E5] bg-white transition-all duration-200 lg:flex ${sidebarCollapsed?'w-[84px]':'w-[270px]'}`}>
       <div className="flex h-[76px] items-center gap-3 border-b border-[#F0ECEC] px-5"><div className="grid h-10 w-10 shrink-0 place-items-center"><HynovaLogo variant="mark" size="md" markClassName="h-9 w-10"/></div>{!sidebarCollapsed&&<div><p className="font-black tracking-wide">HYNOVA</p><p className="text-[10px] font-bold tracking-[.18em] text-[#8C8C8C]">LIMITLESS ACCESS</p></div>}<button onClick={()=>setSidebarCollapsed(v=>!v)} className="ml-auto rounded-lg p-2 text-[#777] hover:bg-[#F7F4F4]" aria-label={sidebarCollapsed?'Expand navigation':'Collapse navigation'}>{sidebarCollapsed?<ChevronRight size={17}/>:<ChevronLeft size={17}/>}</button></div>
       <div className="px-3 py-5">{!sidebarCollapsed&&<p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">Workspace</p>}<button onClick={()=>setActiveArea('')} className={`mb-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B] hover:bg-[#F7F5F5]'}`}><LayoutDashboard size={18}/>{!sidebarCollapsed&&'My dashboard'}</button>
       {!sidebarCollapsed&&<p className="px-3 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[.16em] text-[#A19A9A]">My work areas</p>}
       {[
-        {name:'CRM',items:['Website enquiries','Customer records','Contacts and companies','Tasks and activity','Conversations inbox']},
+        {name:'CRM',items:['Contacts','Technician applications']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
         {name:'Finance',items:['Finance and payments','Business reporting']},
@@ -493,7 +523,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     {mobileNavOpen&&<nav className="border-b border-[#E9E5E5] bg-white p-3 shadow-sm lg:hidden">
       <button onClick={()=>{setActiveArea('');setMobileNavOpen(false)}} className={`mb-2 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B]'}`}><LayoutDashboard size={17}/>My dashboard</button>
       {[
-        {name:'CRM',items:['Website enquiries','Customer records','Contacts and companies','Tasks and activity','Conversations inbox']},
+        {name:'CRM',items:['Contacts','Technician applications']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
         {name:'Finance',items:['Finance and payments','Business reporting']},
@@ -518,27 +548,15 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           {crmReport?.finance&&<div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><h3 className="font-extrabold">Finance summary · authorised access</h3><div className="mt-3 grid gap-3 sm:grid-cols-3"><div><p className="text-xs text-[#777]">Invoices</p><p className="text-xl font-black">{crmReport.finance.invoices??0}</p></div><div><p className="text-xs text-[#777]">Paid</p><p className="text-xl font-black text-[#BB0D15]">KES {Number(crmReport.finance.paid_kes||0).toLocaleString('en-KE')}</p></div><div><p className="text-xs text-[#777]">Outstanding</p><p className="text-xl font-black">KES {Number(crmReport.finance.outstanding_kes||0).toLocaleString('en-KE')}</p></div></div></div>}
           <p className="text-xs text-[#888]">Generated {crmReport?.generatedAt?new Date(crmReport.generatedAt).toLocaleString():'—'}. This report does not expose individual customer contact details or restricted cost/margin information.</p>
         </section>}
-        {activeArea==='Contacts and companies' && <section className="space-y-4">
-          <div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-extrabold">Contacts and companies</h2><p className="text-sm text-[#777]">One searchable directory combining existing HYNOVA customer records with new CRM contacts.</p></div><span className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-bold text-[#A80B12]">{crmContacts.length} contacts · {crmCompanies.length} companies</span></div>
+        {activeArea==='Contacts' && <section className="space-y-4">
+          <div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-extrabold">Contacts</h2><p className="text-sm text-[#777]">One searchable directory combining existing HYNOVA customer records with new CRM contacts.</p></div><span className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-bold text-[#A80B12]">{crmContacts.length} contacts · {crmCompanies.length} companies</span></div>
             {contactMessage&&<p role="status" className="mt-3 rounded-lg bg-[#F9EDEE] p-3 text-sm text-[#8E0A10]">{contactMessage}</p>}
-            {permissions.includes('customers.manage')&&<div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={()=>setContactComposerType('contact')} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#BB0D15] px-3 py-2 text-xs font-bold text-white"><Plus size={15}/> Add contact</button>
-              <button type="button" onClick={()=>setContactComposerType('company')} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#D5D5D5] bg-white px-3 py-2 text-xs font-bold text-[#2D2D2D]"><Plus size={15}/> Add company</button>
-              <button type="button" onClick={()=>setDirectoryToolsOpen(v=>!v)} className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#6B6262] hover:bg-[#F8F6F6]"><Settings2 size={15}/> Manage tags & fields <span>{directoryToolsOpen?'−':'+'}</span></button>
-            </div>}
-            {directoryToolsOpen&&permissions.includes('customers.manage')&&<div className="mt-3 space-y-3 rounded-xl border border-[#E7E1E1] bg-[#FAF9F9] p-3">
-              <form onSubmit={saveCrmTag} className="flex flex-wrap gap-2"><input value={tagDraft} onChange={e=>setTagDraft(e.target.value)} placeholder="New tag (e.g. Property manager)" className="min-h-10 min-w-0 flex-1 rounded-lg border p-2 text-sm"/><button className="rounded-lg bg-[#2D2D2D] px-4 text-xs font-bold text-white">Add tag</button></form>
-              <form onSubmit={saveCrmCustomField} className="grid gap-2 sm:grid-cols-[1fr_130px_130px_auto]"><input required value={customFieldDraft.label} onChange={e=>setCustomFieldDraft(v=>({...v,label:e.target.value}))} placeholder="Custom field label" className="min-h-10 rounded-lg border p-2 text-sm"/><select value={customFieldDraft.entityType} onChange={e=>setCustomFieldDraft(v=>({...v,entityType:e.target.value}))} className="min-h-10 rounded-lg border bg-white p-2 text-xs"><option value="contact">Contact</option><option value="company">Company</option><option value="task">Task</option></select><select value={customFieldDraft.fieldType} onChange={e=>setCustomFieldDraft(v=>({...v,fieldType:e.target.value}))} className="min-h-10 rounded-lg border bg-white p-2 text-xs"><option value="text">Text</option><option value="number">Number</option><option value="date">Date</option><option value="select">Select</option><option value="checkbox">Checkbox</option><option value="url">URL</option></select><button className="rounded-lg border border-[#BB0D15] px-3 text-xs font-bold text-[#BB0D15]">Add field</button></form>
-              {crmCustomFields.length>0&&<div><p className="text-xs font-bold">Configured fields</p><div className="mt-2 flex flex-wrap gap-2">{crmCustomFields.map(field=><span key={field.field_id} className="rounded-full bg-white px-3 py-1 text-xs text-[#555]">{field.label} · {field.entity_type}</span>)}</div></div>}
-              <div className="flex flex-wrap gap-2">{crmTags.map(tag=><span key={tag.tag_id} className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-semibold text-[#9B0B12]">{tag.name}</span>)}</div>
-            </div>}
-            {contactComposerType&&<div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#1D1D1D]/50 p-4" onMouseDown={e=>{if(e.target===e.currentTarget)setContactComposerType(null);}}>
-              <section role="dialog" aria-modal="true" aria-labelledby="contact-composer-title" className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl">
-                <div className="mb-4 flex items-center justify-between"><div><p className="text-[10px] font-bold uppercase tracking-wider text-[#BB0D15]">HYNOVA directory</p><h3 id="contact-composer-title" className="text-lg font-extrabold">{contactComposerType==='contact'?'Add contact':'Add company'}</h3></div><button type="button" onClick={()=>setContactComposerType(null)} aria-label="Close form" className="rounded-lg border p-2"><X size={17}/></button></div>
-                {contactComposerType==='contact'?<form onSubmit={async e=>{await saveCrmContact(e);}} className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><input required value={contactDraft.firstName} onChange={e=>setContactDraft(v=>({...v,firstName:e.target.value}))} placeholder="First name" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={contactDraft.lastName} onChange={e=>setContactDraft(v=>({...v,lastName:e.target.value}))} placeholder="Last name" className="min-h-10 rounded-lg border p-2 text-sm"/><input type="email" value={contactDraft.email} onChange={e=>setContactDraft(v=>({...v,email:e.target.value}))} placeholder="Email" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={contactDraft.phone} onChange={e=>setContactDraft(v=>({...v,phone:e.target.value}))} placeholder="Phone" className="min-h-10 rounded-lg border p-2 text-sm"/></div><div className="flex justify-end gap-2"><button type="button" onClick={()=>setContactComposerType(null)} className="rounded-lg border px-4 py-2 text-xs font-bold">Cancel</button><button disabled={contactBusy} className="rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white">Save contact</button></div></form>:<form onSubmit={async e=>{await saveCrmCompany(e);}} className="space-y-3"><input required value={companyDraft.name} onChange={e=>setCompanyDraft(v=>({...v,name:e.target.value}))} placeholder="Company name" className="min-h-10 w-full rounded-lg border p-2 text-sm"/><div className="grid gap-2 sm:grid-cols-2"><input type="email" value={companyDraft.email} onChange={e=>setCompanyDraft(v=>({...v,email:e.target.value}))} placeholder="Company email" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={companyDraft.phone} onChange={e=>setCompanyDraft(v=>({...v,phone:e.target.value}))} placeholder="Phone" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={companyDraft.website} onChange={e=>setCompanyDraft(v=>({...v,website:e.target.value}))} placeholder="Website" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={companyDraft.industry} onChange={e=>setCompanyDraft(v=>({...v,industry:e.target.value}))} placeholder="Industry" className="min-h-10 rounded-lg border p-2 text-sm"/></div><div className="flex justify-end gap-2"><button type="button" onClick={()=>setContactComposerType(null)} className="rounded-lg border px-4 py-2 text-xs font-bold">Cancel</button><button disabled={contactBusy} className="rounded-lg border border-[#BB0D15] px-4 py-2 text-xs font-bold text-[#BB0D15]">Save company</button></div></form>}
-              </section>
-            </div>}
-
+            {permissions.includes('customers.manage')&&<div className="mt-4 grid gap-4 xl:grid-cols-2"><form onSubmit={saveCrmContact} className="space-y-3 rounded-xl border p-4"><h3 className="font-extrabold">Add contact</h3><div className="grid gap-2 sm:grid-cols-2"><input required value={contactDraft.firstName} onChange={e=>setContactDraft(v=>({...v,firstName:e.target.value}))} placeholder="First name" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={contactDraft.lastName} onChange={e=>setContactDraft(v=>({...v,lastName:e.target.value}))} placeholder="Last name" className="min-h-10 rounded-lg border p-2 text-sm"/><input type="email" value={contactDraft.email} onChange={e=>setContactDraft(v=>({...v,email:e.target.value}))} placeholder="Email" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={contactDraft.phone} onChange={e=>setContactDraft(v=>({...v,phone:e.target.value}))} placeholder="Phone" className="min-h-10 rounded-lg border p-2 text-sm"/></div><button disabled={contactBusy} className="rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white">Save contact</button></form>
+              <form onSubmit={saveCrmCompany} className="space-y-3 rounded-xl border p-4"><h3 className="font-extrabold">Add company</h3><input required value={companyDraft.name} onChange={e=>setCompanyDraft(v=>({...v,name:e.target.value}))} placeholder="Company name" className="min-h-10 w-full rounded-lg border p-2 text-sm"/><div className="grid gap-2 sm:grid-cols-2"><input type="email" value={companyDraft.email} onChange={e=>setCompanyDraft(v=>({...v,email:e.target.value}))} placeholder="Company email" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={companyDraft.phone} onChange={e=>setCompanyDraft(v=>({...v,phone:e.target.value}))} placeholder="Phone" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={companyDraft.website} onChange={e=>setCompanyDraft(v=>({...v,website:e.target.value}))} placeholder="Website" className="min-h-10 rounded-lg border p-2 text-sm"/><input value={companyDraft.industry} onChange={e=>setCompanyDraft(v=>({...v,industry:e.target.value}))} placeholder="Industry" className="min-h-10 rounded-lg border p-2 text-sm"/></div><button disabled={contactBusy} className="rounded-lg border border-[#BB0D15] px-4 py-2 text-xs font-bold text-[#BB0D15]">Save company</button></form></div>}
+            {permissions.includes('customers.manage')&&<form onSubmit={saveCrmTag} className="mt-4 flex gap-2 rounded-xl border p-3"><input value={tagDraft} onChange={e=>setTagDraft(e.target.value)} placeholder="Create a contact tag (e.g. Property manager)" className="min-h-10 min-w-0 flex-1 rounded-lg border p-2 text-sm"/><button className="rounded-lg bg-[#2D2D2D] px-4 text-xs font-bold text-white">Add tag</button></form>}
+            {permissions.includes('customers.manage')&&<form onSubmit={saveCrmCustomField} className="mt-3 grid gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_130px_130px_auto]"><input required value={customFieldDraft.label} onChange={e=>setCustomFieldDraft(v=>({...v,label:e.target.value}))} placeholder="Custom field label" className="min-h-10 rounded-lg border p-2 text-sm"/><select value={customFieldDraft.entityType} onChange={e=>setCustomFieldDraft(v=>({...v,entityType:e.target.value}))} className="min-h-10 rounded-lg border bg-white p-2 text-xs"><option value="contact">Contact</option><option value="company">Company</option><option value="task">Task</option></select><select value={customFieldDraft.fieldType} onChange={e=>setCustomFieldDraft(v=>({...v,fieldType:e.target.value}))} className="min-h-10 rounded-lg border bg-white p-2 text-xs"><option value="text">Text</option><option value="number">Number</option><option value="date">Date</option><option value="select">Select</option><option value="checkbox">Checkbox</option><option value="url">URL</option></select><button className="rounded-lg border border-[#BB0D15] px-3 text-xs font-bold text-[#BB0D15]">Add custom field</button></form>}
+            {crmCustomFields.length>0&&<div className="mt-3 rounded-xl bg-[#F8F6F6] p-3"><p className="text-xs font-bold">Configured custom fields</p><div className="mt-2 flex flex-wrap gap-2">{crmCustomFields.map(field=><span key={field.field_id} className="rounded-full bg-white px-3 py-1 text-xs text-[#555]">{field.label} · {field.entity_type}</span>)}</div></div>}
+            <div className="mt-3 flex flex-wrap gap-2">{crmTags.map(tag=><span key={tag.tag_id} className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-semibold text-[#9B0B12]">{tag.name}</span>)}</div>
           </div>
           <div className="overflow-x-auto rounded-2xl border border-[#E7E1E1] bg-white"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-[#F8F5F5] text-xs uppercase text-[#777]"><tr><th className="p-3">Contact</th><th className="p-3">Email</th><th className="p-3">Phone</th><th className="p-3">Lifecycle</th><th className="p-3">Source</th><th className="p-3">Tag</th></tr></thead><tbody>{crmContacts.map(item=><tr key={item.contactId} className="border-t"><td className="p-3 font-bold">{item.firstName} {item.lastName}</td><td className="p-3">{item.email||'—'}</td><td className="p-3">{item.phone||'—'}</td><td className="p-3">{item.lifecycleStage}</td><td className="p-3">{item.source||'—'}</td><td className="p-3">{item.crmContactId&&permissions.includes('customers.manage')?<select defaultValue="" onChange={e=>assignCrmTag(String(item.contactId),e.target.value)} className="rounded-lg border bg-white p-2 text-xs"><option value="">Add tag…</option>{crmTags.map(tag=><option key={tag.tag_id} value={tag.tag_id}>{tag.name}</option>)}</select>:<span className="text-xs text-[#999]">—</span>}</td></tr>)}{crmContacts.length===0&&<tr><td colSpan={6} className="p-6 text-center text-sm text-[#888]">No contacts yet.</td></tr>}</tbody></table></div>
           <div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><h3 className="font-extrabold">Companies</h3><div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{crmCompanies.map(company=><article key={company.company_id} className="rounded-xl border p-3"><p className="font-bold">{company.name}</p><p className="mt-1 text-xs text-[#777]">{company.industry||company.website||company.email||'Company profile'}</p></article>)}{crmCompanies.length===0&&<p className="text-sm text-[#888]">No companies added yet.</p>}</div></div>
@@ -624,6 +642,17 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
             </div>
           </section>
         </div>}
+        {activeArea==='Technician applications' && permissions.includes('technicians.view') && <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E1E1] bg-white p-5">
+            <div><h3 className="font-extrabold">Technician network applications</h3><p className="text-sm text-[#777]">Individual technicians and registered companies, retrieved from the actual application register.</p></div>
+            <div className="flex items-center gap-2"><span className="rounded-full bg-[#F7E7E8] px-3 py-1.5 text-sm font-bold">{technicianApplications.length} applications</span><select value={technicianApplicationType} onChange={e=>setTechnicianApplicationType(e.target.value as 'ALL'|'INDIVIDUAL'|'COMPANY')} className="rounded-lg border border-[#E7E1E1] bg-white px-3 py-2 text-sm"><option value="ALL">All applicants</option><option value="INDIVIDUAL">Individuals</option><option value="COMPANY">Companies</option></select></div>
+          </div>
+          {technicianApplicationsError&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{technicianApplicationsError}</p>}
+          {technicianApplicationsLoading&&<p className="rounded-xl bg-white p-5 text-sm text-[#777]">Loading applications…</p>}
+          {!technicianApplicationsLoading&&!technicianApplicationsError&&technicianApplications.length===0&&<p className="rounded-xl border border-dashed bg-white p-6 text-sm text-[#777]">No technician applications have been submitted.</p>}
+          {(['PENDING REVIEW','UNDER VERIFICATION','ON HOLD','APPROVED','REJECTED'] as string[]).map(stage=>{const items=technicianApplications.filter(a=>(technicianApplicationType==='ALL'||a.applicantType===technicianApplicationType)&&a.status===stage);return <div key={stage} className="rounded-xl border border-[#E7E1E1] bg-white p-4"><div className="mb-3 flex items-center justify-between"><h4 className="text-sm font-extrabold">{stage}</h4><span className="rounded-full bg-[#F7E7E8] px-2.5 py-1 text-xs font-bold">{items.length}</span></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{items.map(app=><button key={app.applicationRef} onClick={()=>setSelectedTechnicianApplication(app)} className="rounded-xl border border-[#E7E1E1] p-4 text-left transition hover:border-[#BB0D15] hover:shadow-sm"><div className="flex items-start justify-between gap-2"><div><p className="font-bold">{app.applicantType==='COMPANY'?(app.companyName||'Registered company'):app.applicantName}</p><p className="mt-1 text-xs text-[#BB0D15]">{app.applicantType==='COMPANY'?'Company application':'Individual application'}</p></div><span className="rounded-full bg-[#F5F3F3] px-2 py-1 text-[10px] font-bold">{app.applicationRef}</span></div><p className="mt-3 text-xs text-[#777]">{[app.town,app.county].filter(Boolean).join(', ')||'Location not supplied'}</p><p className="mt-2 line-clamp-2 text-xs text-[#555]">{(app.specialties||[]).join(' · ')||'Specialties not listed'}</p><p className="mt-3 text-[10px] text-[#999]">Submitted {app.createdAt?new Date(app.createdAt).toLocaleDateString():'—'} · View application →</p></button>)}</div></div>})}
+        </section>}
+        {selectedTechnicianApplication && activeArea==='Technician applications' && <div className="fixed inset-0 z-[75] flex justify-end bg-[#1D1D1D]/50" onMouseDown={e=>{if(e.target===e.currentTarget)setSelectedTechnicianApplication(null);}}><section className="h-full w-full max-w-2xl overflow-y-auto bg-white p-5 shadow-2xl"><div className="flex items-start justify-between border-b pb-4"><div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">{selectedTechnicianApplication.applicationRef}</p><h3 className="mt-1 text-xl font-extrabold">{selectedTechnicianApplication.applicantType==='COMPANY'?selectedTechnicianApplication.companyName:selectedTechnicianApplication.applicantName}</h3><p className="text-sm text-[#777]">{selectedTechnicianApplication.applicantType==='COMPANY'?'Registered company':'Individual technician'} · {selectedTechnicianApplication.status}</p></div><button onClick={()=>setSelectedTechnicianApplication(null)} className="rounded-lg border p-2" aria-label="Close application"><X size={18}/></button></div><div className="mt-5 grid gap-3 sm:grid-cols-2">{[['Applicant / representative',selectedTechnicianApplication.applicantName],['Email',selectedTechnicianApplication.email],['Phone',selectedTechnicianApplication.phone],['Location',[selectedTechnicianApplication.town,selectedTechnicianApplication.county].filter(Boolean).join(', ')],['Company registration',selectedTechnicianApplication.companyRegistrationNumber],['Experience (years)',selectedTechnicianApplication.experienceYears]].filter(x=>x[1]!=null&&String(x[1])!=='').map(([label,value])=><div key={String(label)} className="rounded-xl border p-3"><p className="text-xs text-[#888]">{label}</p><p className="mt-1 break-words text-sm font-semibold">{String(value)}</p></div>)}</div><div className="mt-4 rounded-xl border p-4"><h4 className="font-extrabold">Trade specialties</h4><div className="mt-2 flex flex-wrap gap-2">{(selectedTechnicianApplication.specialties||[]).map((s:string)=><span key={s} className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-semibold text-[#A80B12]">{s}</span>)}</div></div><div className="mt-4 rounded-xl border p-4"><h4 className="font-extrabold">Project experience</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#555]">{(selectedTechnicianApplication.projectExperience||[]).map((s:string)=><li key={s}>{s}</li>)}</ul><p className="mt-3 whitespace-pre-wrap text-sm text-[#555]">{selectedTechnicianApplication.experienceSummary||'No additional experience summary provided.'}</p></div><p className="mt-4 text-xs text-[#888]">This view is read-only in this release. Review decisions and vetting status changes will be added with the onboarding workflow, with an auditable approval trail.</p></section></div>}
         {activeArea==='Quotations' && permissions.includes('quotes.view') && <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E1E1] bg-white p-5"><div><h3 className="font-extrabold">Quotations</h3><p className="text-sm text-[#777]">Track each quotation through its current sales and delivery stage.</p></div><div className="flex rounded-xl border border-[#E7E1E1] p-1"><button onClick={()=>setQuoteView('board')} className={`rounded-lg px-3 py-2 text-xs font-bold ${quoteView==='board'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>Board</button><button onClick={()=>setQuoteView('list')} className={`rounded-lg px-3 py-2 text-xs font-bold ${quoteView==='list'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>List</button></div></div>
           {workspaceDataLoading && <p className="text-sm text-[#777]">Loading quotations…</p>}
@@ -700,8 +729,9 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         </div>}
         {!activeArea && <div className="grid gap-3 sm:grid-cols-3">{['enquiries','customers','quotes'].map(key=><div key={key} className="rounded-xl border bg-white p-4"><p className="text-xs uppercase text-[#777]">{key}</p><p className="mt-1 text-2xl font-black">{liveSummary?.[key]?.total ?? '—'}</p><p className="text-xs text-[#777]">Live database records</p></div>)}</div>}
       </> : null}
-      </div>
-      </div>
     </div>
-  </main>;
+  </div>
+  </div>
+  </main>
+  );
 };
