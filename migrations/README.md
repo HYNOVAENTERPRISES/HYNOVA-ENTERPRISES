@@ -25,6 +25,17 @@ Migration `0025_notion_task_fields_and_identity_links.sql` is additive.
 - Apply `0024` and `0025` together only during the complete approved release after clean-database migration tests and CI pass. Do not apply either migration independently to production.
 
 
+
+## 0026 — Commercial-to-delivery lifecycle
+
+Migration `0026_commercial_delivery_lifecycle.sql` adds the order deposit gate, unique quote-to-order and order-to-job activation constraints, structured handover sign-offs, warranty records and scheduled maintenance records.
+
+- A customer accepting an issued quotation creates one order and one delivery job. Repeated requests return the existing records.
+- The order remains deposit-pending. Procurement and all later delivery stages require verified successful payments meeting the approved 70% mobilisation deposit.
+- Payment verification advances the job to Procurement and records unique deposit/procurement lifecycle events. A payment initiation or customer screenshot is not proof of payment.
+- Handover, sign-off, project completion, warranty commencement and maintenance schedules are recorded against the authoritative job and organization.
+- Apply migration 0026 only after 0024 and 0025, and only in preview during acceptance testing. Do not apply to production until the complete release is approved.
+
 ## Preview-only scheduled Notion task worker
 
 The scheduled worker is defined in `functions/workers/notion-sync-cron.ts` and configured by `wrangler.notion-sync.preview.jsonc`. It runs every five minutes against the **preview D1 database only**.
