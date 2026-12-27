@@ -14,3 +14,8 @@ CREATE TABLE IF NOT EXISTS portal_notion_user_links (
   PRIMARY KEY (organization_id,user_id),
   UNIQUE (organization_id,notion_user_id)
 );
+
+-- Recover jobs claimed by an execution that terminated before recording an outcome.
+ALTER TABLE notion_task_sync_outbox ADD COLUMN processing_started_at TEXT;
+CREATE INDEX IF NOT EXISTS idx_notion_task_sync_stale_claims
+  ON notion_task_sync_outbox(status,processing_started_at);
