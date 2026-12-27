@@ -1716,7 +1716,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       for(const row of crmRows.results){
         const email=String(row.email||''),phone=String(row.phone||'');
         if(row.customer_record_id||(email&&legacyKeys.has(email.toLowerCase()))||(phone&&legacyKeys.has(phone)))continue;
-        contacts.push({contactId:String(row.contact_id),customerRecordId:String(row.customer_record_id||''),firstName:String(row.first_name||''),lastName:String(row.last_name||''),email:role==='EXECUTIVE'||role==='FOUNDER'?'':email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':phone,lifecycleStage:String(row.lifecycle_stage||'Lead'),source:String(row.source||''),location:'',createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')});
+        contacts.push({contactId:String(row.contact_id),crmContactId:String(row.contact_id),customerRecordId:String(row.customer_record_id||''),firstName:String(row.first_name||''),lastName:String(row.last_name||''),email:role==='EXECUTIVE'||role==='FOUNDER'?'':email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':phone,lifecycleStage:String(row.lifecycle_stage||'Lead'),source:String(row.source||''),location:'',createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')});
       }
       return json({success:true,contacts,count:contacts.length});
     }
