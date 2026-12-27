@@ -11,6 +11,7 @@ const areas: Array<[string,string,string,string]> = [
   ['Website enquiries','Review customer requests and manage the follow-up pipeline.','enquiries.view','SALES · OPERATIONS · EXECUTIVE'],
   ['Customer records','Access customer information required for authorised work.','customers.view','SALES · OPERATIONS'],
   ['Contacts and companies','Manage the unified contact directory, organisations and segmentation.','customers.view','SALES · OPERATIONS · ADMIN'],
+  ['Business reporting','Review sales, delivery, CRM activity and authorised financial summaries.','dashboard.company','OWNER · ADMIN · FINANCE · EXECUTIVE'],
   ['Tasks and activity','Coordinate follow-ups, appointments and assigned team work.','projects.view','SALES · OPERATIONS · DISPATCH'],
   ['Conversations inbox','Keep customer and internal conversations together.','enquiries.view','SALES · OPERATIONS'],
   ['Quotations','Prepare and review quotations within your approval authority.','quotes.view','SALES · OPERATIONS · FINANCE · EXECUTIVE'],
@@ -92,6 +93,8 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [crmContacts,setCrmContacts] = useState<Array<Record<string,any>>>([]);
   const [crmCompanies,setCrmCompanies] = useState<Array<Record<string,any>>>([]);
   const [crmTags,setCrmTags] = useState<Array<Record<string,any>>>([]);
+  const [crmReport,setCrmReport] = useState<Record<string,any>|null>(null);
+  const [crmReportError,setCrmReportError] = useState('');
   const [contactDraft,setContactDraft] = useState({firstName:'',lastName:'',email:'',phone:'',source:'Staff entry'});
   const [companyDraft,setCompanyDraft] = useState({name:'',email:'',phone:'',website:'',industry:''});
   const [tagDraft,setTagDraft] = useState('');
@@ -163,6 +166,11 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const markCrmNotificationRead=async(notificationId:string)=>{
     try{const response=await fetch(getApiUrl('/api/staff/crm/notifications/'+encodeURIComponent(notificationId)+'/read'),{method:'POST',credentials:'include',headers:await getAuthHeaders()});if(response.ok)setCrmNotifications(items=>items.map(item=>item.notification_id===notificationId?{...item,read_at:new Date().toISOString()}:item));}catch{/* keep notification unread if update fails */}
   };
+  useEffect(()=>{
+    if(!identity||activeArea!=='Business reporting')return;let active=true;
+    (async()=>{try{const response=await fetch(getApiUrl('/api/staff/crm/reports'),{credentials:'include',headers:await getAuthHeaders()});const data=await response.json() as {success?:boolean;report?:Record<string,any>;error?:string};if(!response.ok||!data.success)throw new Error(data.error||'Reports could not be loaded.');if(active)setCrmReport(data.report||{});}catch(e){if(active)setCrmReportError(e instanceof Error?e.message:'Reports could not be loaded.');}})();
+    return()=>{active=false;};
+  },[identity,activeArea]);
   useEffect(()=>{
     if(!identity||activeArea!=='Contacts and companies')return;let active=true;
     (async()=>{try{const headers=await getAuthHeaders();const [c,co,t]=await Promise.all([fetch(getApiUrl('/api/staff/crm/contacts'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/companies'),{credentials:'include',headers}),fetch(getApiUrl('/api/staff/crm/tags'),{credentials:'include',headers})]);const [cd,cod,td]=await Promise.all([c.json(),co.json(),t.json()]) as [{success?:boolean;contacts?:Array<Record<string,any>>;error?:string},{success?:boolean;companies?:Array<Record<string,any>>;error?:string},{success?:boolean;tags?:Array<Record<string,any>>}];if(!c.ok||!cd.success)throw new Error(cd.error||'Contacts could not be loaded.');if(active){setCrmContacts(cd.contacts||[]);setCrmCompanies(cod.companies||[]);setCrmTags(td.tags||[]);}}catch(e){if(active)setContactMessage(e instanceof Error?e.message:'CRM directory could not be loaded.');}})();
@@ -448,7 +456,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
         {name:'CRM',items:['Website enquiries','Customer records','Contacts and companies','Tasks and activity','Conversations inbox']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
-        {name:'Finance',items:['Finance and payments']},
+        {name:'Finance',items:['Finance and payments','Business reporting']},
         {name:'Administration',items:['Team access and audit']}
       ].map(group=>{const items=visibleAreas.filter(([title])=>group.items.includes(title));if(!items.length)return null;return <div key={group.name} className="mb-1">
         {!sidebarCollapsed&&<button onClick={()=>setExpandedMenu(v=>v===group.name?'':group.name)} className="flex min-h-9 w-full items-center justify-between rounded-lg px-3 text-[10px] font-extrabold uppercase tracking-[.14em] text-[#9A9292] hover:bg-[#F8F5F5]">{group.name}<span>{expandedMenu===group.name?'−':'+'}</span></button>}
@@ -460,7 +468,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     {mobileNavOpen&&<nav className="border-b border-[#E9E5E5] bg-white p-3 shadow-sm lg:hidden">
       <button onClick={()=>{setActiveArea('');setMobileNavOpen(false)}} className={`mb-2 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold ${!activeArea?'bg-[#F9EDEE] text-[#A80B12]':'text-[#625B5B]'}`}><LayoutDashboard size={17}/>My dashboard</button>
       {[
-        {name:'CRM',items:['Website enquiries','Customer records']},
+        {name:'CRM',items:['Website enquiries','Customer records','Contacts and companies','Tasks and activity','Conversations inbox']},
         {name:'Sales',items:['Quotations']},
         {name:'Delivery',items:['Project delivery','Assigned jobs','Technician network']},
         {name:'Finance',items:['Finance and payments']},
@@ -477,6 +485,13 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           {permissions.length===0 && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No workspace permissions were returned. Contact an administrator.</p>}
           {permissions.length>0 && areas.filter(([, , permission]) => permissions.includes(permission)).filter(([title,description]) => (title+' '+description).toLowerCase().includes(workspaceSearch.toLowerCase())).length===0 && <p className="rounded-xl border border-[#E7E1E1] bg-white p-5 text-sm text-[#5C4D50]">No workspaces match that search. Try another term.</p>}
           {activeArea && permissions.includes(areas.find(a=>a[0]===activeArea)?.[2] || '') && <section aria-live="polite" className="overflow-hidden rounded-2xl border border-[#E7E1E1] bg-white shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEE] bg-[#FBF8F8] p-5"><div><p className="text-xs font-bold uppercase tracking-wider text-[#BB0D15]">Workspace opened</p><h3 className="mt-1 text-lg font-extrabold text-[#2D2D2D]">{activeArea}</h3></div><button type="button" onClick={()=>setActiveArea('')} className="rounded-lg border border-[#D5D5D5] px-3 py-2 text-sm font-bold text-[#2D2D2D] hover:bg-white">Close workspace</button></div><div className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center"><div><p className="text-sm leading-6 text-[#5C4D50]">{areas.find(a=>a[0]===activeArea)?.[1]}</p><p className="mt-2 text-xs text-[#777]">Your workspace is connected to the shared HYNOVA database. Records and available actions below are limited by your verified role permissions.</p></div></div></section>}
+        </section>}
+        {activeArea==='Business reporting' && <section className="space-y-4">
+          <div className="rounded-2xl bg-[#2D2D2D] p-5 text-white"><p className="text-xs font-bold uppercase tracking-wider text-[#E6A4A7]">HYNOVA · Management insight</p><h2 className="mt-1 text-xl font-extrabold">Business reporting</h2><p className="mt-1 text-sm text-white/70">Live counts and operational indicators. Financial values appear only where your verified role has finance permissions.</p></div>
+          {crmReportError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{crmReportError}</p>}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{[['Contacts',crmReport?.contacts?.total],['Website enquiries',crmReport?.enquiries?.total],['New enquiries',crmReport?.enquiries?.new_count],['Converted enquiries',crmReport?.enquiries?.converted],['Tasks',crmReport?.tasks?.total],['Open tasks',crmReport?.tasks?.open],['Overdue tasks',crmReport?.tasks?.overdue],['Open conversations',crmReport?.conversations?.open],['Active jobs',crmReport?.jobs?.active],['Accepted quotations',crmReport?.quotes?.accepted]].map(([label,value]:any)=><article key={label} className="rounded-xl border border-[#E7E1E1] bg-white p-4"><p className="text-xs font-semibold text-[#777]">{label}</p><p className="mt-1 text-2xl font-black text-[#BB0D15]">{value??'—'}</p></article>)}</div>
+          {crmReport?.finance&&<div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><h3 className="font-extrabold">Finance summary · authorised access</h3><div className="mt-3 grid gap-3 sm:grid-cols-3"><div><p className="text-xs text-[#777]">Invoices</p><p className="text-xl font-black">{crmReport.finance.invoices??0}</p></div><div><p className="text-xs text-[#777]">Paid</p><p className="text-xl font-black text-[#BB0D15]">KES {Number(crmReport.finance.paid_kes||0).toLocaleString('en-KE')}</p></div><div><p className="text-xs text-[#777]">Outstanding</p><p className="text-xl font-black">KES {Number(crmReport.finance.outstanding_kes||0).toLocaleString('en-KE')}</p></div></div></div>}
+          <p className="text-xs text-[#888]">Generated {crmReport?.generatedAt?new Date(crmReport.generatedAt).toLocaleString():'—'}. This report does not expose individual customer contact details or restricted cost/margin information.</p>
         </section>}
         {activeArea==='Contacts and companies' && <section className="space-y-4">
           <div className="rounded-2xl border border-[#E7E1E1] bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-extrabold">Contacts and companies</h2><p className="text-sm text-[#777]">One searchable directory combining existing HYNOVA customer records with new CRM contacts.</p></div><span className="rounded-full bg-[#F9EDEE] px-3 py-1 text-xs font-bold text-[#A80B12]">{crmContacts.length} contacts · {crmCompanies.length} companies</span></div>
