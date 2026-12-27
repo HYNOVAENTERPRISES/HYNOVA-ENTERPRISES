@@ -1199,7 +1199,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     catch { return json({ success: false, error: 'Customer record could not be read.' }, 500); }
     customer.lifecycleStatus = status;
     customer.statusUpdatedAt = new Date().toISOString();
-    await saveTenantRecord(env, record.tenant_id, record.organization_id, 'customers', customerId, customer);
+    const updated = await env.DB.prepare(`UPDATE tenant_records SET data_json = ?, updated_at = ?
+      WHERE record_id = ? AND collection = 'customers' AND tenant_id = ?`).bind(JSON.stringify(customer), customer.statusUpdatedAt, customerId, record.tenant_id).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Customer record could not be updated.' }, 409);
     return json({ success: true, customerId, status });
   }
 
@@ -1224,7 +1226,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const createdAt = new Date().toISOString();
     notes.unshift({ noteId: createRecordId('HYN-NOTE'), note, actorUserId: auth.user.user_id, actorEmail: auth.user.email || '', createdAt });
     customer.internalNotes = notes.slice(0, 100);
-    await saveTenantRecord(env, record.tenant_id, record.organization_id, 'customers', customerId, customer);
+    const updated = await env.DB.prepare(`UPDATE tenant_records SET data_json = ?, updated_at = ?
+      WHERE record_id = ? AND collection = 'customers' AND tenant_id = ?`).bind(JSON.stringify(customer), createdAt, customerId, record.tenant_id).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Customer record could not be updated.' }, 409);
     return json({ success: true, customerId, createdAt }, 201);
   }
 
