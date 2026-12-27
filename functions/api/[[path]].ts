@@ -1831,6 +1831,22 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       return json({success:true,entityType,entityId,stage,updatedAt:now});
     }
 
+    const contactDetailMatch=path.match(/^\/api\/staff\/crm\/contacts\/([^/]+)$/);
+    if(contactDetailMatch&&method==='GET'){
+      if(!canViewCustomers)return json({success:false,error:'Contact access is restricted.'},403);
+      const contactId=decodeURIComponent(contactDetailMatch[1]);
+      const contact=await env.DB.prepare("SELECT c.*,co.name AS company_name,co.industry AS company_industry FROM crm_contacts c LEFT JOIN crm_companies co ON co.company_id=c.company_id AND co.organization_id=c.organization_id WHERE c.contact_id=? AND c.organization_id=?").bind(contactId,tenantId).first<Record<string,unknown>>();
+      if(!contact)return json({success:false,error:'Contact not found.'},404);
+      const [enquiries,applications,conversations,tasks,activities]=await Promise.all([
+        env.DB.prepare("SELECT l.lead_ref,e.requested_service,e.follow_up_status,e.county,e.town,e.created_at FROM crm_contact_enquiries l JOIN lead_enquiries e ON e.lead_ref=l.lead_ref WHERE l.organization_id=? AND l.contact_id=? ORDER BY e.created_at DESC").bind(tenantId,contactId).all(),
+        tenantId==='hynova-platform'?env.DB.prepare("SELECT a.application_ref,a.applicant_type,a.status,a.created_at FROM crm_contact_technician_applications l JOIN technician_applications a ON a.application_ref=l.application_ref WHERE l.organization_id=? AND l.contact_id=? ORDER BY a.created_at DESC").bind(tenantId,contactId).all():Promise.resolve({results:[]}),
+        env.DB.prepare("SELECT conversation_id,channel,subject,status,last_message_at,updated_at FROM crm_conversations WHERE organization_id=? AND contact_id=? ORDER BY COALESCE(last_message_at,updated_at) DESC").bind(tenantId,contactId).all(),
+        env.DB.prepare("SELECT task_id,title,status,priority,due_at,assigned_to_user_id FROM crm_tasks WHERE organization_id=? AND related_contact_id=? ORDER BY due_at").bind(tenantId,contactId).all(),
+        env.DB.prepare("SELECT activity_id,activity_type,summary,details,actor_user_id,created_at FROM crm_activities WHERE organization_id=? AND entity_type='contact' AND entity_id=? ORDER BY created_at DESC LIMIT 100").bind(tenantId,contactId).all()
+      ]);
+      const safeContact={...contact,email:role==='EXECUTIVE'||role==='FOUNDER'?'':contact.email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':contact.phone};
+      return json({success:true,contact:safeContact,enquiries:enquiries.results,applications:applications.results,conversations:conversations.results,tasks:tasks.results,activities:activities.results});
+    }
     if (path === '/api/staff/crm/contacts' && method === 'GET') {
       if (!canViewCustomers) return json({success:false,error:'Customer access is restricted.'},403);
       const [records,crmRows] = await Promise.all([
@@ -1860,6 +1876,11 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         const email=String(row.email||''),phone=String(row.phone||'');
         if(row.customer_record_id||(email&&legacyKeys.has(email.toLowerCase()))||(phone&&legacyKeys.has(phone)))continue;
         contacts.push({contactId:String(row.contact_id),crmContactId:String(row.contact_id),customerRecordId:String(row.customer_record_id||''),firstName:String(row.first_name||''),lastName:String(row.last_name||''),email:role==='EXECUTIVE'||role==='FOUNDER'?'':email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':phone,lifecycleStage:String(row.lifecycle_stage||'Lead'),source:String(row.source||''),location:'',createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')});
+      }
+      if(hasHynovaPermission(role,'enquiries.view')){
+        const linked=await env.DB.prepare("SELECT DISTINCT c.contact_id,c.first_name,c.last_name,c.email,c.phone,c.lifecycle_stage,c.source,c.created_at,c.updated_at FROM crm_contacts c JOIN crm_contact_enquiries l ON l.contact_id=c.contact_id AND l.organization_id=c.organization_id WHERE c.organization_id=? ORDER BY c.updated_at DESC LIMIT 500").bind(tenantId).all<Record<string,unknown>>();
+        const seen=new Set(contacts.map(x=>String(x.crmContactId||x.contactId)));
+        for(const row of linked.results){if(seen.has(String(row.contact_id)))continue;contacts.push({contactId:String(row.contact_id),crmContactId:String(row.contact_id),firstName:String(row.first_name||''),lastName:String(row.last_name||''),email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(row.email||''),phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(row.phone||''),lifecycleStage:String(row.lifecycle_stage||'Lead'),source:String(row.source||''),location:'',createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')});}
       }
       return json({success:true,contacts,count:contacts.length});
     }
