@@ -54,6 +54,18 @@ const getPublicViewFromPath = (pathname: string): AppView => {
 
 const getInitialPublicView = (): AppView => getPublicViewFromPath(window.location.pathname);
 
+class StaffPortalErrorBoundary extends React.Component<{children:React.ReactNode},{hasError:boolean}> {
+  state = { hasError: false };
+  static getDerivedStateFromError() { return { hasError: true }; }
+  componentDidCatch(error:Error, info:React.ErrorInfo) {
+    console.error('HYNOVA staff portal render failure:', error, info.componentStack);
+  }
+  render() {
+    if (this.state.hasError) return <section className="mx-auto my-10 max-w-3xl rounded-2xl border border-[#E7E1E1] bg-white p-6 text-[#2D2D2D] shadow-sm"><p className="text-xs font-extrabold uppercase tracking-[.16em] text-[#BB0D15]">HYNOVA staff workspace</p><h1 className="mt-2 text-xl font-black">We could not open your workspace</h1><p className="mt-2 text-sm leading-6 text-[#625B5B]">Your sign-in may still be valid. The portal encountered a display error. Reload the workspace to try again; your saved customer and enquiry records are not affected by this display issue.</p><button onClick={() => window.location.reload()} className="mt-5 rounded-xl bg-[#BB0D15] px-5 py-3 text-sm font-bold text-white">Reload workspace</button></section>;
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState<AppView>(getInitialPublicView);
   const [resourceSlug, setResourceSlug] = useState<string>(() => window.location.pathname.split('/').filter(Boolean)[1] || '');
@@ -266,7 +278,7 @@ export default function App() {
         )}
 
         {currentView === 'staff-portal' && (
-          <StaffPortal onSignOut={handleSignOut} />
+          <StaffPortalErrorBoundary><StaffPortal onSignOut={handleSignOut} /></StaffPortalErrorBoundary>
         )}
 
         {currentView === 'founder-dashboard' && (
