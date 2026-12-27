@@ -244,9 +244,11 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
     internalEmailStatus==='sent'||externalEmailStatus==='sent'?'sent':'skipped';
 
   const notionReceipt=await env.DB.prepare("SELECT status FROM workflow_delivery_receipts WHERE event_id=? AND channel='notion_project'").bind(event.eventId).first<{status:string}>();
-  let notionStatus:'synced'|'skipped'|'failed'=notionReceipt?.status==='synced'?'synced':prior?.notion_status==='synced'?'synced':'skipped';
+  let notionStatus:'synced'|'skipped'|'failed'|'pending'=
+    notionReceipt?.status==='synced'||prior?.notion_status==='synced'?'synced':
+    notionReceipt?.status==='skipped'||prior?.notion_status==='skipped'?'skipped':'pending';
   let notionError='';
-  if(notionStatus!=='synced'&&notionReceipt?.status!=='skipped'&&prior?.notion_status!=='skipped'){
+  if(notionStatus==='pending'||notionStatus==='failed'){
     try{
       notionStatus=await syncProjectStageToNotion(env,event);
       await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,completed_at,updated_at) VALUES (?,'notion_project',?,1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status=excluded.status,attempts=workflow_delivery_receipts.attempts+1,last_error=NULL,completed_at=excluded.completed_at,updated_at=excluded.updated_at")
