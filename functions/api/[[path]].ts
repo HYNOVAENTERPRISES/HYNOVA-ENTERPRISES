@@ -1180,6 +1180,58 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     return json({ success: true, customer });
   }
 
+  const customerStatusMatch = path.match(/^\/api\/sheets\/customer\/([^/]+)\/status$/);
+  if (method === 'PATCH' && customerStatusMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'customers.manage');
+    if (denied) return denied;
+    if (!auth.tenantId) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
+    const customerId = decodeURIComponent(customerStatusMatch[1]);
+    const status = typeof body.status === 'string' ? body.status.trim() : '';
+    if (!['New','Active','Completed'].includes(status)) return json({ success: false, error: 'Choose New, Active or Completed.' }, 400);
+    const record = await env.DB.prepare(`SELECT tenant_id, organization_id, data_json FROM tenant_records
+      WHERE record_id = ? AND collection = 'customers' AND (tenant_id = ? OR organization_id = ?) LIMIT 1`)
+      .bind(customerId, auth.tenantId, auth.tenantId).first<{tenant_id:string;organization_id:string|null;data_json:string}>();
+    if (!record) return json({ success: false, error: 'Customer record not found.' }, 404);
+    let customer: Record<string, unknown>;
+    try { customer = JSON.parse(record.data_json) as Record<string, unknown>; }
+    catch { return json({ success: false, error: 'Customer record could not be read.' }, 500); }
+    customer.lifecycleStatus = status;
+    customer.statusUpdatedAt = new Date().toISOString();
+    const updated = await env.DB.prepare(`UPDATE tenant_records SET data_json = ?, updated_at = ?
+      WHERE record_id = ? AND collection = 'customers' AND tenant_id = ?`).bind(JSON.stringify(customer), customer.statusUpdatedAt, customerId, record.tenant_id).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Customer record could not be updated.' }, 409);
+    return json({ success: true, customerId, status });
+  }
+
+  const customerNoteMatch = path.match(/^\/api\/sheets\/customer\/([^/]+)\/notes$/);
+  if (method === 'POST' && customerNoteMatch) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const denied = requirePermission(auth, 'customers.manage');
+    if (denied) return denied;
+    if (!auth.tenantId) return json({ success: false, error: 'An active tenant membership is required.' }, 403);
+    const customerId = decodeURIComponent(customerNoteMatch[1]);
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    if (!note || note.length > 3000) return json({ success: false, error: 'Enter a note of 1 to 3,000 characters.' }, 400);
+    const record = await env.DB.prepare(`SELECT tenant_id, organization_id, data_json FROM tenant_records
+      WHERE record_id = ? AND collection = 'customers' AND (tenant_id = ? OR organization_id = ?) LIMIT 1`)
+      .bind(customerId, auth.tenantId, auth.tenantId).first<{tenant_id:string;organization_id:string|null;data_json:string}>();
+    if (!record) return json({ success: false, error: 'Customer record not found.' }, 404);
+    let customer: Record<string, unknown>;
+    try { customer = JSON.parse(record.data_json) as Record<string, unknown>; }
+    catch { return json({ success: false, error: 'Customer record could not be read.' }, 500); }
+    const notes = Array.isArray(customer.internalNotes) ? customer.internalNotes as Array<Record<string, unknown>> : [];
+    const createdAt = new Date().toISOString();
+    notes.unshift({ noteId: createRecordId('HYN-NOTE'), note, actorUserId: auth.user.user_id, actorEmail: auth.user.email || '', createdAt });
+    customer.internalNotes = notes.slice(0, 100);
+    const updated = await env.DB.prepare(`UPDATE tenant_records SET data_json = ?, updated_at = ?
+      WHERE record_id = ? AND collection = 'customers' AND tenant_id = ?`).bind(JSON.stringify(customer), createdAt, customerId, record.tenant_id).run();
+    if (!updated.meta.changes) return json({ success: false, error: 'Customer record could not be updated.' }, 409);
+    return json({ success: true, customerId, createdAt }, 201);
+  }
+
   if (method === 'POST' && path === '/api/sheets/quote/create') {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
