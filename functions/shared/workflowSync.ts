@@ -248,7 +248,7 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
     notionReceipt?.status==='synced'||prior?.notion_status==='synced'?'synced':
     notionReceipt?.status==='skipped'||prior?.notion_status==='skipped'?'skipped':'pending';
   let notionError='';
-  if(notionStatus==='pending'||notionStatus==='failed'){
+  if(notionStatus==='pending'){
     try{
       notionStatus=await syncProjectStageToNotion(env,event);
       await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,completed_at,updated_at) VALUES (?,'notion_project',?,1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status=excluded.status,attempts=workflow_delivery_receipts.attempts+1,last_error=NULL,completed_at=excluded.completed_at,updated_at=excluded.updated_at")
