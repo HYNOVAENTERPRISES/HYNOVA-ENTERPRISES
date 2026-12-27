@@ -1777,10 +1777,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const canViewQuotes=hasHynovaPermission(role,'quotes.view');
       const canViewProjects=hasHynovaPermission(role,'projects.view')||hasHynovaPermission(role,'jobs.view_assigned');
       const pipelines=[
-        {id:'website-enquiries',name:'Website enquiries',entityType:'lead',canMove:true,stages:['New','Contacted','Survey Requested','Survey Booked','Survey Completed','Quote Prepared','Converted','Closed']},
-        {id:'technician-onboarding',name:'Technician onboarding',entityType:'technician_application',canMove:true,stages:['PENDING REVIEW','UNDER VERIFICATION','ON HOLD','APPROVED','REJECTED']},
-        {id:'sales-quotes',name:'Sales · Quotations',entityType:'quote',canMove:false,stages:['Active Quote','Expired','Converted to Order','In Progress','Completed']},
-        {id:'project-delivery',name:'Project delivery',entityType:'job',canMove:canManageProjects||hasHynovaPermission(role,'jobs.manage_dispatch'),stages:['Queued for Dispatch','Assigned','In Progress','Completed','On Hold','Cancelled']}
+        {id:'website-enquiries',name:'Enquiries',entityType:'lead',canMove:true,stages:['New','Assigned','Contacted','Survey booked','Survey completed','Quote preparation','Quote sent','Won','Lost']},
+        {id:'technician-onboarding',name:'Technician onboarding',entityType:'technician_application',canMove:true,stages:['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected']},
+        {id:'sales-quotes',name:'Sales',entityType:'quote',canMove:hasHynovaPermission(role,'quotes.manage'),stages:['Qualification','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost']},
+        {id:'project-delivery',name:'Project delivery',entityType:'job',canMove:canManageProjects||hasHynovaPermission(role,'jobs.manage_dispatch'),stages:['Awaiting deposit','Procurement','Ready for dispatch','Scheduling','Installation','Testing','Handover','Completed','On hold']}
       ];
       const [leadRows,technicianRows,quoteRows,jobRows]=await Promise.all([
         canViewLeads?env.DB.prepare("SELECT lead_ref AS id,customer_name AS title,customer_email AS email,customer_phone AS phone,requested_service AS subtitle,county,town,follow_up_status AS stage,created_at FROM lead_enquiries WHERE organization_id=? OR (organization_id IS NULL AND ?='hynova-platform') ORDER BY created_at DESC LIMIT 500").bind(tenantId,tenantId).all<Record<string,unknown>>():Promise.resolve({results:[] as Record<string,unknown>[]}),
