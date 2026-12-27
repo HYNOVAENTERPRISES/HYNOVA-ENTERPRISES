@@ -2028,11 +2028,27 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         const row=await env.DB.prepare("SELECT follow_up_status,customer_name,customer_email FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{follow_up_status:string;customer_name:string;customer_email:string|null}>();
         if(!row)return json({success:false,error:'Enquiry not found.'},404);
         previousStage=String(row.follow_up_status||'New'); eventTitle=String(row.customer_name||entityId); externalRecipientEmail=String(row.customer_email||'').trim()||null; externalRecipientName=String(row.customer_name||'').trim()||null; externalAudience='customer';
+         let workflowApproval:{workflow_id:string;quote_ref:string;status:string}|null=null;
+         if(stage==='Quote issued'){
+           workflowApproval=await env.DB.prepare("SELECT workflow_id,quote_ref,status FROM project_workflows WHERE lead_ref=? AND organization_id=? ORDER BY created_at DESC LIMIT 1")
+             .bind(entityId,tenantId).first<{workflow_id:string;quote_ref:string;status:string}>();
+           if(!workflowApproval)return json({success:false,error:'Prepare and link the quotation workflow before issuing a quote for customer acceptance.'},409);
+           if(!['QUOTE_DRAFT','QUOTE_APPROVED'].includes(workflowApproval.status))return json({success:false,error:'This project workflow has already progressed beyond quote approval.'},409);
+           const linkedQuote=await env.DB.prepare("SELECT quote_ref FROM quotes WHERE quote_ref=? AND (tenant_id=? OR organization_id=?)")
+             .bind(workflowApproval.quote_ref,tenantId,tenantId).first<{quote_ref:string}>();
+           if(!linkedQuote)return json({success:false,error:'The linked quotation record must exist before management can issue it.'},409);
+         }
         const sourceStatus=({'New':'New','Assigned':'Contacted','Contacted':'Contacted','Survey booked':'Survey Booked','Survey completed':'Survey Completed','Qualification':'Contacted','Quote preparation':'Quote Prepared','Site survey':'Survey Requested','Costing':'Quote Prepared','Quote approval':'Quote Prepared','Quote issued':'Quote Prepared','Follow-up':'Quote Prepared','Won':'Converted','Lost':'Closed'} as Record<string,string>)[stage];
         await env.DB.batch([
           env.DB.prepare("UPDATE lead_enquiries SET follow_up_status=?,updated_at=? WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(sourceStatus,now,entityId,tenantId,tenantId),
           env.DB.prepare("INSERT INTO lead_enquiry_activity (activity_id,lead_ref,organization_id,actor_user_id,action,previous_status,new_status,created_at) VALUES (?,?,?,?,'STATUS_CHANGED',?,?,?)").bind(id('HYN-ACT'),entityId,tenantId,auth.user.user_id,row.follow_up_status,sourceStatus,now),
-          env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'lead',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.follow_up_status,stage,auth.user.user_id,now)
+          env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'lead',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.follow_up_status,stage,auth.user.user_id,now),
+           ...(workflowApproval?[
+             env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',management_approved_by=COALESCE(management_approved_by,?),management_approved_at=COALESCE(management_approved_at,?),management_approval_reason=COALESCE(?,management_approval_reason),updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_DRAFT','QUOTE_APPROVED')")
+               .bind(auth.user.user_id,now,typeof body.reason==='string'?body.reason.trim().slice(0,500)||null:null,now,workflowApproval.workflow_id,tenantId),
+             env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,?,'MANAGEMENT_APPROVED',?,?,? WHERE NOT EXISTS (SELECT 1 FROM project_workflow_events WHERE workflow_id=? AND event_type='MANAGEMENT_APPROVED')")
+               .bind(id('HYN-WFE'),workflowApproval.workflow_id,auth.user.user_id,JSON.stringify({quoteRef:workflowApproval.quote_ref,reason:typeof body.reason==='string'?body.reason.trim().slice(0,500)||null:null}),now,workflowApproval.workflow_id)
+           ]:[])
         ]);
       }else if(entityType==='technician_application'){
         if(!hasHynovaPermission(role,'technicians.manage')||tenantId!=='hynova-platform')return json({success:false,error:'Technician onboarding decisions require authorised platform operations staff.'},403);
