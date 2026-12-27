@@ -66,13 +66,15 @@ test('Role-by-role permission matrix preserves separation of duties', () => {
 });
 
 test('Finance and Operations see the same delivery record with different financial visibility', () => {
-  const source={jobs:[{jobId:'job-1',siteAddress:'Nairobi',deposit_required_kes:70000,paid_kes:70000,direct_cost_kes:50000}],payments:[{amountKes:70000}],customers:[{customerName:'Client',email:'client@example.com'}]};
+  const source={jobs:[{jobId:'job-1',siteAddress:'Nairobi',deposit_required_kes:70000,paid_kes:70000,invoice_id:'invoice-1',direct_cost_kes:50000}],payments:[{amountKes:70000}],customers:[{customerName:'Client',email:'client@example.com'}]};
   const operations=shapeWorkspaceCollections('OPERATIONS','ops-1','ops@example.com',source);
   const finance=shapeWorkspaceCollections('FINANCE','finance-1','finance@example.com',source);
   assert.equal(operations.jobs.length,1);
   assert.equal('deposit_required_kes' in (operations.jobs[0] as any),false);
+  assert.equal('invoice_id' in (operations.jobs[0] as any),false);
   assert.equal('direct_cost_kes' in (operations.jobs[0] as any),false);
   assert.equal(finance.jobs.length,1);
   assert.equal((finance.jobs[0] as any).deposit_required_kes,70000);
+  assert.equal((finance.jobs[0] as any).invoice_id,'invoice-1');
   assert.equal(finance.customers.length,0);
 });
