@@ -383,6 +383,11 @@ const recordVerifiedPaystackSuccess = async (
         AND (SELECT COALESCE(SUM(amount_kes), 0) FROM payment_attempts WHERE invoice_id = ? AND status = 'success') >= amount_kes`)
       .bind(invoiceId, invoiceId)
   ]);
+         if(workflowApproval){
+           const rawQuote=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
+             .bind(workflowApproval.quote_ref,tenantId,tenantId).first<{data_json:string}>();
+           if(rawQuote){try{const record=JSON.parse(rawQuote.data_json) as Record<string,unknown>;record.status='Active Quote';await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(record),now,workflowApproval.quote_ref,tenantId,tenantId).run();}catch{/* Normalized quote status remains authoritative. */}}
+         }
 
   const invoice = await env.DB.prepare(`
     SELECT i.quote_ref,i.deposit_amount_kes,i.amount_kes,o.order_id,o.organization_id,
@@ -2044,6 +2049,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
           env.DB.prepare("INSERT INTO lead_enquiry_activity (activity_id,lead_ref,organization_id,actor_user_id,action,previous_status,new_status,created_at) VALUES (?,?,?,?,'STATUS_CHANGED',?,?,?)").bind(id('HYN-ACT'),entityId,tenantId,auth.user.user_id,row.follow_up_status,sourceStatus,now),
           env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'lead',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.follow_up_status,stage,auth.user.user_id,now),
            ...(workflowApproval?[
+             env.DB.prepare("UPDATE quotes SET status='Active Quote' WHERE quote_ref=? AND (tenant_id=? OR organization_id=?) AND status NOT IN ('Accepted','Declined','Expired')")
+               .bind(workflowApproval.quote_ref,tenantId,tenantId),
              env.DB.prepare("UPDATE project_workflows SET status='QUOTE_APPROVED',management_approved_by=COALESCE(management_approved_by,?),management_approved_at=COALESCE(management_approved_at,?),management_approval_reason=COALESCE(?,management_approval_reason),updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('QUOTE_DRAFT','QUOTE_APPROVED')")
                .bind(auth.user.user_id,now,typeof body.reason==='string'?body.reason.trim().slice(0,500)||null:null,now,workflowApproval.workflow_id,tenantId),
              env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) SELECT ?,?,'MANAGEMENT_APPROVED',?,?,? WHERE NOT EXISTS (SELECT 1 FROM project_workflow_events WHERE workflow_id=? AND event_type='MANAGEMENT_APPROVED')")
