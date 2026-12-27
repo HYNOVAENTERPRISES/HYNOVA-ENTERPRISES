@@ -69,6 +69,10 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [customerProfileError,setCustomerProfileError] = useState('');
   const [financeRecords,setFinanceRecords] = useState<{invoices:any[];payments:any[]}>({invoices:[],payments:[]});
   const [crmTasks,setCrmTasks] = useState<Array<Record<string,any>>>([]);
+  const [notionSyncHealth,setNotionSyncHealth] = useState<Record<string,any>|null>(null);
+  const [notionSyncLoading,setNotionSyncLoading] = useState(false);
+  const [notionSyncAction,setNotionSyncAction] = useState('');
+  const [notionSyncError,setNotionSyncError] = useState('');
   const [crmConversations,setCrmConversations] = useState<Array<Record<string,any>>>([]);
   const [crmTaskTitle,setCrmTaskTitle] = useState('');
   const [crmTaskDescription,setCrmTaskDescription] = useState('');
@@ -137,6 +141,27 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [workspaceTheme,setWorkspaceTheme] = useState<'light'|'dark'|'brand'>(()=>{try{return (localStorage.getItem('hynova-workspace-theme') as 'light'|'dark'|'brand')||'brand';}catch{return 'brand';}});
   useEffect(()=>{try{localStorage.setItem('hynova-workspace-theme',workspaceTheme);}catch{}},[workspaceTheme]);
   const [expandedMenu,setExpandedMenu] = useState('CRM');
+  const refreshNotionSyncHealth = async () => {
+    setNotionSyncLoading(true); setNotionSyncError('');
+    try {
+      const response=await fetch(getApiUrl('/api/staff/crm/notion-sync/health'),{credentials:'include',headers:await getAuthHeaders()});
+      const data=await response.json() as Record<string,any>;
+      if(!response.ok||!data.success) throw new Error(String(data.error||'Could not load Notion delivery health.'));
+      setNotionSyncHealth(data);
+    } catch(error) { setNotionSyncError(error instanceof Error?error.message:'Notion delivery health is unavailable.'); }
+    finally { setNotionSyncLoading(false); }
+  };
+  const runNotionSyncAction = async (action:'process'|'import') => {
+    setNotionSyncAction(action); setNotionSyncError('');
+    try {
+      const response=await fetch(getApiUrl('/api/staff/crm/notion-sync/'+action),{method:'POST',credentials:'include',headers:{...(await getAuthHeaders()),'Content-Type':'application/json'},body:JSON.stringify({limit:25})});
+      const data=await response.json() as Record<string,any>;
+      if(!response.ok||!data.success) throw new Error(String(data.error||'Notion synchronisation action failed.'));
+      await refreshNotionSyncHealth();
+    } catch(error) { setNotionSyncError(error instanceof Error?error.message:'Notion synchronisation failed.'); }
+    finally { setNotionSyncAction(''); }
+  };
+  useEffect(()=>{ if(activeArea==='Project delivery') void refreshNotionSyncHealth(); },[activeArea]);
   const signInMethods = getCurrentSignInMethods();
   useEffect(() => {
     let active = true;
@@ -749,7 +774,24 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
           {quoteView==='board' && <div className="overflow-x-auto pb-3"><div className="flex min-w-max items-start gap-3">{['Active Quote','Expired','Converted to Order','In Progress','Completed'].map(stage=>{const quotes=(workspaceData?.quotes || []).filter((item:any)=>(item.status || 'Active Quote')===stage);return <div key={stage} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const ref=e.dataTransfer.getData('text/plain');if(ref)moveQuote(ref,stage)}} className="w-[280px] rounded-2xl border border-[#E7E1E1] bg-[#F3F1F1] p-3"><div className="mb-3 flex items-center justify-between"><h4 className="text-sm font-extrabold">{stage}</h4><span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-[#777]">{quotes.length}</span></div><div className="space-y-2">{quotes.map((item:any)=><article key={item.quoteRef || item.quote_ref || item.id} draggable={permissions.includes('quotes.prepare')} onDragStart={e=>e.dataTransfer.setData('text/plain',String(item.quoteRef || item.quote_ref || item.id))} className={`rounded-xl border border-[#E5DEDE] bg-white p-3 shadow-sm ${permissions.includes('quotes.prepare')?'cursor-grab active:cursor-grabbing':''}`}><p className="font-bold">{item.quoteRef || item.quote_ref || 'Quotation'}</p><p className="mt-1 text-sm">{item.purchaserName || item.customerName || ''}</p><p className="mt-1 text-xs text-[#666]">{item.projectScope || item.project_scope || ''}</p>{Number.isFinite(Number(item.grandTotalKES)) && <p className="mt-2 font-bold text-[#BB0D15]">KES {Number(item.grandTotalKES).toLocaleString('en-KE')}</p>}</article>)}{quotes.length===0&&<p className="rounded-xl border border-dashed border-[#D5D5D5] px-3 py-6 text-center text-xs text-[#999]">Drop quotations here</p>}</div></div>})}</div></div>}
           {quoteView==='list' && <div className="overflow-x-auto rounded-2xl border border-[#E7E1E1] bg-white"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-[#F8F5F5] text-xs uppercase text-[#777]"><tr><th className="p-3">Reference</th><th className="p-3">Customer</th><th className="p-3">Scope</th><th className="p-3">Status</th><th className="p-3">Amount</th></tr></thead><tbody>{(workspaceData?.quotes || []).map((item:any)=><tr key={item.quoteRef || item.quote_ref || item.id} className="border-t"><td className="p-3 font-bold">{item.quoteRef || item.quote_ref}</td><td className="p-3">{item.purchaserName || item.customerName}</td><td className="p-3">{item.projectScope || item.project_scope}</td><td className="p-3">{item.status || 'Active Quote'}</td><td className="p-3">{Number.isFinite(Number(item.grandTotalKES))? 'KES '+Number(item.grandTotalKES).toLocaleString('en-KE'):'—'}</td></tr>)}</tbody></table></div>}
         </section>}
-        {activeArea==='Project delivery' && permissions.includes('projects.view') && <section className="min-w-0 space-y-4 rounded-2xl border border-[#E7E1E1] bg-white p-3 sm:p-5">
+        {activeArea==='Project delivery' && permissions.includes('projects.view') && <section className="mb-4 rounded-2xl border border-[#E7E1E1] bg-white p-4 sm:p-5">
+           <div className="flex flex-wrap items-start justify-between gap-3">
+             <div><p className="text-xs font-extrabold uppercase tracking-wider text-[#BB0D15]">Integration health</p><h3 className="mt-1 text-lg font-extrabold text-[#2D2D2D]">Notion task synchronisation</h3><p className="mt-1 text-sm text-[#777]">Portal D1 remains authoritative. Notion receives task updates and returns edits only for linked tasks.</p></div>
+             <button type="button" onClick={()=>void refreshNotionSyncHealth()} disabled={notionSyncLoading} className="rounded-lg border border-[#D5D5D5] px-3 py-2 text-xs font-bold disabled:opacity-50">{notionSyncLoading?'Refreshing…':'Refresh health'}</button>
+           </div>
+           {notionSyncError&&<p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{notionSyncError}</p>}
+           <div className="mt-4 grid gap-3 sm:grid-cols-3">
+             <div className="rounded-xl bg-[#F7F5F5] p-3"><p className="text-xs text-[#777]">Notion credential</p><p className="mt-1 font-extrabold">{notionSyncHealth?.configured?'Configured':'Not configured'}</p></div>
+             <div className="rounded-xl bg-[#F7F5F5] p-3"><p className="text-xs text-[#777]">Queued / processing</p><p className="mt-1 text-xl font-extrabold tabular-nums">{notionSyncHealth?.pending??'—'}</p></div>
+             <div className="rounded-xl bg-[#F7F5F5] p-3"><p className="text-xs text-[#777]">Failed deliveries</p><p className="mt-1 text-xl font-extrabold tabular-nums">{(notionSyncHealth?.queue||[]).filter((x:any)=>x.status==='failed').reduce((n:number,x:any)=>n+Number(x.count||0),0)}</p></div>
+           </div>
+           <div className="mt-3 flex flex-wrap gap-2">
+             <button type="button" onClick={()=>void runNotionSyncAction('process')} disabled={!notionSyncHealth?.configured||Boolean(notionSyncAction)} className="rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">{notionSyncAction==='process'?'Processing…':'Process queued tasks'}</button>
+             <button type="button" onClick={()=>void runNotionSyncAction('import')} disabled={!notionSyncHealth?.configured||Boolean(notionSyncAction)} className="rounded-lg border border-[#D5D5D5] px-4 py-2 text-xs font-bold text-[#2D2D2D] disabled:opacity-40">{notionSyncAction==='import'?'Importing…':'Import Notion updates'}</button>
+           </div>
+           {(notionSyncHealth?.failed||[]).length>0&&<div className="mt-4"><h4 className="text-sm font-extrabold">Recent failed synchronisations</h4><div className="mt-2 space-y-2">{notionSyncHealth.failed.slice(0,8).map((item:any)=><div key={item.sync_event_id} className="rounded-lg border border-red-100 bg-red-50/60 p-3"><p className="text-xs font-bold">{item.operation} · {item.portal_task_id}</p><p className="mt-1 break-words text-xs text-red-800">{item.last_error||'No error details recorded'}</p><p className="mt-1 text-[10px] text-[#777]">Attempts: {item.attempts} · Retry: {item.next_attempt_at?new Date(item.next_attempt_at).toLocaleString():'Pending'}</p></div>)}</div></div>}
+         </section>}
+         {activeArea==='Project delivery' && permissions.includes('projects.view') && <section className="min-w-0 space-y-4 rounded-2xl border border-[#E7E1E1] bg-white p-3 sm:p-5">
           <div><h3 className="font-extrabold">Project delivery</h3><p className="text-sm text-[#777]">Jobs, surveys, maintenance, warranties and sign-offs linked to live delivery records.</p></div>
 
           {workspaceDataLoading&&<p className="text-sm text-[#777]">Loading project records…</p>}
