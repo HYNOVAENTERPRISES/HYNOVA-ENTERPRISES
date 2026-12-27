@@ -180,7 +180,7 @@ export const processNotionTaskSyncQueue = async (env: NotionTaskSyncEnv, limit =
       failed++;
     }
   }
-  const remaining = await env.DB.prepare("SELECT COUNT(*) AS count FROM notion_task_sync_outbox WHERE status IN ('pending','failed','processing')").first<{count:number}>();
+  const remaining = await env.DB.prepare("SELECT COUNT(*) AS count FROM notion_task_sync_outbox WHERE status IN ('pending','failed','processing')").bind().first<{count:number}>();
   return {processed,failed,remaining:Number(remaining?.count||0)};
 };
 
