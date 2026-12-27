@@ -985,7 +985,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (!allowedStatuses.includes(status)) return json({ success: false, error: 'Choose a valid enquiry status.' }, 400);
     const current = await env.DB.prepare(`SELECT follow_up_status FROM lead_enquiries
       WHERE lead_ref = ? AND (organization_id = ? OR (organization_id IS NULL AND ? = 'hynova-platform'))`).bind(leadRef, auth.tenantId, auth.tenantId)
-      .first<{follow_up_status:string;customer_name:string}>();
+      .first<{follow_up_status:string;customer_name:string;customer_email:string|null}>();
     if (!current) return json({ success: false, error: 'Enquiry not found.' }, 404);
     if (current.follow_up_status === 'Converted' && status !== 'Converted') {
       return json({ success: false, error: 'A converted enquiry cannot be moved backwards. Update the customer or project record instead.' }, 409);
@@ -1865,7 +1865,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         if(!hasHynovaPermission(role,'technicians.manage')||tenantId!=='hynova-platform')return json({success:false,error:'Technician onboarding decisions require authorised platform operations staff.'},403);
         const allowed=['Received','Initial review','Documents verification','Technical assessment','Management approval','Vetted','Active','Rejected'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid technician application stage.'},400);
-        const row=await env.DB.prepare("SELECT status,full_name,email FROM technician_applications WHERE application_ref=?").bind(entityId).first<{status:string;full_name:string}>();
+        const row=await env.DB.prepare("SELECT status,full_name,email FROM technician_applications WHERE application_ref=?").bind(entityId).first<{status:string;full_name:string;email:string|null}>();
         if(!row)return json({success:false,error:'Technician application not found.'},404);
         previousStage=String(row.status||'Received'); eventTitle=String(row.full_name||entityId); externalRecipientEmail=String(row.email||'').trim()||null; externalRecipientName=String(row.full_name||'').trim()||null; externalAudience='applicant';
         await env.DB.batch([env.DB.prepare("UPDATE technician_applications SET status=?,updated_at=? WHERE application_ref=?").bind(stage,now,entityId),env.DB.prepare("INSERT INTO technician_application_audit (audit_id,application_ref,actor_type,actor_ref,action,change_summary_json,created_at) VALUES (?,?, 'ADMIN',?,'STATUS_CHANGED',?,?)").bind(id('HYN-TAU'),entityId,auth.user.user_id,JSON.stringify({from:row.status,to:stage}),now),env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,'technician_application',?,?,?, ?,?)").bind(id('HYN-STG'),tenantId,tenantId,entityId,row.status,stage,auth.user.user_id,now)]);
