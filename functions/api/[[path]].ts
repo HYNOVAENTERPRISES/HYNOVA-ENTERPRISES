@@ -485,7 +485,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         || !altText || altText.length > 500 || caption.length > 500
         || (width !== null && (!Number.isSafeInteger(width) || width < 1 || width > 20000))
         || (height !== null && (!Number.isSafeInteger(height) || height < 1 || height > 20000))) {
-        return json({ success: false, error: 'Provide a valid media/ repository path, supported image type, file size, dimensions and descriptive alt text.' }, 400);
+        return json({ success: false, error: 'Provide a valid images/editorial/ repository path, supported image type, file size, dimensions and descriptive alt text.' }, 400);
       }
       const mediaId = 'med_' + randomHex(12);
       const now = new Date().toISOString();
