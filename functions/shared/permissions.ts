@@ -41,7 +41,7 @@ export const getHynovaPermissions = (role: string | null | undefined): HynovaPer
 
 const sensitiveCostKeys = /cost|margin|markup|profit|contribution|payroll|salary|compensation|supplierprice|unitprice|directcost|upfrontcost|hardware|labour|vat|raw_json|bom/i;
 const sensitiveCustomerKeys = /phone|email|address|nationalid|idnumber|personal|contact/i;
-const sensitivePaymentKeys = /^(payment|deposit|paid|escrow|invoice_amount|amount_kes|balance_due)/i;
+const sensitivePaymentKeys = /^(payment|deposit|paid|escrow|invoice|amount_kes|balance_due)/i;
 
 export const shapeWorkspaceCollections = (
   role: string,
