@@ -1685,6 +1685,203 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     }
   }
 
+
+  // HYNOVA CRM core APIs. Every query is scoped to the authenticated tenant.
+  if (path.startsWith('/api/staff/crm/')) {
+    const auth = await requireAuth(request, env);
+    if (isResponse(auth)) return auth;
+    const role = getEffectiveWorkspaceRole(auth);
+    const tenantId = auth.tenantId;
+    if (!tenantId || !hasHynovaPermission(role, 'workspace.view')) return json({ success:false, error:'Workspace access is required.' },403);
+    const now = new Date().toISOString();
+    const id = (prefix:string) => createRecordId(prefix);
+    const canViewCustomers = hasHynovaPermission(role,'customers.view');
+    const canManageCustomers = hasHynovaPermission(role,'customers.manage');
+    const canManageProjects = hasHynovaPermission(role,'projects.manage');
+
+    if (path === '/api/staff/crm/contacts' && method === 'GET') {
+      if (!canViewCustomers) return json({success:false,error:'Customer access is restricted.'},403);
+      const records = await env.DB.prepare("SELECT record_id, data_json, created_at, updated_at FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) ORDER BY updated_at DESC LIMIT 500").bind(tenantId,tenantId).all<{record_id:string;data_json:string;created_at:string;updated_at:string}>();
+      const contacts = records.results.map((row) => {
+        let data:Record<string,unknown> = {}; try { data = JSON.parse(row.data_json) as Record<string,unknown>; } catch {}
+        return {contactId:row.record_id,customerRecordId:row.record_id,firstName:String(data.purchaserName||data.customerName||data.name||'Customer'),lastName:'',email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserEmail||data.email||''),phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserPhone||data.phone||''),lifecycleStage:String(data.lifecycleStatus||'Customer'),source:String(data.source||'HYNOVA'),location:String(data.installationLocation||''),createdAt:row.created_at,updatedAt:row.updated_at};
+      });
+      return json({success:true,contacts,count:contacts.length});
+    }
+    if (path === '/api/staff/crm/contacts' && method === 'POST') {
+      if (!canManageCustomers) return json({success:false,error:'Your role cannot create contacts.'},403);
+      const firstName=typeof body.firstName==='string'?body.firstName.trim().slice(0,100):'';
+      const lastName=typeof body.lastName==='string'?body.lastName.trim().slice(0,100):'';
+      const email=typeof body.email==='string'?body.email.trim().toLowerCase().slice(0,200):'';
+      const phone=typeof body.phone==='string'?body.phone.trim().slice(0,40):'';
+      if (!firstName || (!email && !phone)) return json({success:false,error:'A contact name and either email or phone are required.'},400);
+      const duplicate=await env.DB.prepare("SELECT contact_id, first_name, last_name, email, phone FROM crm_contacts WHERE organization_id=? AND ((?<>'' AND lower(email)=?) OR (?<>'' AND phone=?)) LIMIT 1").bind(tenantId,email,email,phone,phone).first();
+      if (duplicate) return json({success:false,error:'A contact with this email or phone already exists.',duplicate},409);
+      const contactId=id('HYN-CON');
+      await env.DB.prepare("INSERT INTO crm_contacts (contact_id,tenant_id,organization_id,first_name,last_name,email,phone,lifecycle_stage,source,owner_user_id,custom_fields_json,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'Lead',?,?, '{}',?,?,?)").bind(contactId,tenantId,tenantId,firstName,lastName||null,email||null,phone||null,typeof body.source==='string'?body.source.slice(0,100):'Staff entry',auth.user.user_id,auth.user.user_id,now,now).run();
+      await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'contact',?,'CONTACT_CREATED','Contact created',?,?)").bind(id('HYN-ACT'),tenantId,tenantId,contactId,auth.user.user_id,now).run();
+      return json({success:true,contact:{contactId,firstName,lastName,email,phone,lifecycleStage:'Lead',createdAt:now}},201);
+    }
+    if (path === '/api/staff/crm/tasks' && method === 'GET') {
+      if (!hasHynovaPermission(role,'projects.view') && !hasHynovaPermission(role,'enquiries.view')) return json({success:false,error:'Task access is restricted.'},403);
+      const status=url.searchParams.get('status');
+      const rows=await env.DB.prepare("SELECT t.*,u.display_name AS assignee_name,u.email AS assignee_email FROM crm_tasks t LEFT JOIN users u ON u.user_id=t.assigned_to_user_id WHERE t.organization_id=? AND (? IS NULL OR t.status=?) AND (?=1 OR t.assigned_to_user_id=?) ORDER BY CASE t.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END, t.due_at IS NULL, t.due_at LIMIT 300").bind(tenantId,status,status,(['OWNER','ADMIN','EXECUTIVE','FINANCE'].includes(role)?1:0),auth.user.user_id).all();
+      return json({success:true,tasks:rows.results,count:rows.results.length});
+    }
+    if (path === '/api/staff/crm/tasks' && method === 'POST') {
+      if (!canManageProjects && !hasHynovaPermission(role,'enquiries.manage')) return json({success:false,error:'Your role cannot create tasks.'},403);
+      const title=typeof body.title==='string'?body.title.trim().slice(0,200):'';
+      const description=typeof body.description==='string'?body.description.trim().slice(0,5000):'';
+      const priority=['Low','Normal','High','Urgent'].includes(String(body.priority))?String(body.priority):'Normal';
+      const dueAt=typeof body.dueAt==='string'&&Number.isFinite(Date.parse(body.dueAt))?new Date(body.dueAt).toISOString():null;
+      const assignee=typeof body.assignedToUserId==='string'?body.assignedToUserId:'';
+      if (!title) return json({success:false,error:'Task title is required.'},400);
+      if (assignee) { const member=await env.DB.prepare("SELECT user_id FROM tenant_memberships WHERE user_id=? AND tenant_id=? AND status='active'").bind(assignee,tenantId).first(); if(!member) return json({success:false,error:'Assignee is not an active member of this workspace.'},400); }
+      const taskId=id('HYN-TSK');
+      await env.DB.prepare("INSERT INTO crm_tasks (task_id,tenant_id,organization_id,title,description,status,priority,due_at,related_contact_id,related_customer_id,related_lead_ref,assigned_to_user_id,created_by,created_at,updated_at) VALUES (?,?, ?,?,?,'Open',?,?,?,?,?,?,?, ?,?)").bind(taskId,tenantId,tenantId,title,description||null,priority,dueAt,typeof body.relatedContactId==='string'?body.relatedContactId:null,typeof body.relatedCustomerId==='string'?body.relatedCustomerId:null,typeof body.relatedLeadRef==='string'?body.relatedLeadRef:null,assignee||null,auth.user.user_id,now,now).run();
+      await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'task',?,'TASK_CREATED',?,?,?)").bind(id('HYN-ACT'),tenantId,tenantId,taskId,title,auth.user.user_id,now).run();
+      if(assignee) await env.DB.prepare("INSERT INTO crm_notifications (notification_id,tenant_id,organization_id,recipient_user_id,notification_type,title,body,entity_type,entity_id,created_at) VALUES (?,?,?,?,'TASK_ASSIGNED','Task assigned',?,'task',?,?)").bind(id('HYN-NTF'),tenantId,tenantId,assignee,title,taskId,now).run();
+      return json({success:true,task:{taskId,title,description,status:'Open',priority,dueAt,assignedToUserId:assignee||null,createdAt:now}},201);
+    }
+    const taskMatch=path.match(/^\/api\/staff\/crm\/tasks\/([^/]+)$/);
+    if(taskMatch && method==='PATCH') {
+      const taskId=decodeURIComponent(taskMatch[1]);
+      const task=await env.DB.prepare("SELECT * FROM crm_tasks WHERE task_id=? AND organization_id=?").bind(taskId,tenantId).first<Record<string,unknown>>();
+      if(!task) return json({success:false,error:'Task not found.'},404);
+      if(task.created_by!==auth.user.user_id && task.assigned_to_user_id!==auth.user.user_id && !['OWNER','ADMIN','OPERATIONS','DISPATCH'].includes(role)) return json({success:false,error:'You cannot update this task.'},403);
+      const status=['Open','In Progress','Waiting','Completed','Cancelled'].includes(String(body.status))?String(body.status):String(task.status);
+      const priority=['Low','Normal','High','Urgent'].includes(String(body.priority))?String(body.priority):String(task.priority);
+      const title=typeof body.title==='string'?body.title.trim().slice(0,200):String(task.title);
+      const assigned=typeof body.assignedToUserId==='string'?body.assignedToUserId:String(task.assigned_to_user_id||'');
+      if(assigned && assigned!==String(task.assigned_to_user_id||'')){const member=await env.DB.prepare("SELECT user_id FROM tenant_memberships WHERE user_id=? AND tenant_id=? AND status='active'").bind(assigned,tenantId).first();if(!member)return json({success:false,error:'Assignee is not an active workspace member.'},400);}
+      await env.DB.prepare("UPDATE crm_tasks SET title=?,status=?,priority=?,assigned_to_user_id=?,completed_at=?,updated_at=? WHERE task_id=? AND organization_id=?").bind(title,status,priority,assigned||null,status==='Completed'?now:null,now,taskId,tenantId).run();
+      await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'task','TASK_UPDATED',?,?,?,?)").bind(id('HYN-ACT'),tenantId,tenantId,taskId,'Task '+status,auth.user.user_id,now).run();
+      return json({success:true,taskId,status,priority,updatedAt:now});
+    }
+    if(path==='/api/staff/crm/notifications' && method==='GET') {
+      const rows=await env.DB.prepare("SELECT notification_id,notification_type,title,body,entity_type,entity_id,read_at,created_at FROM crm_notifications WHERE organization_id=? AND recipient_user_id=? ORDER BY created_at DESC LIMIT 100").bind(tenantId,auth.user.user_id).all();
+      return json({success:true,notifications:rows.results});
+    }
+    const notificationMatch=path.match(/^\/api\/staff\/crm\/notifications\/([^/]+)\/read$/);
+    if(notificationMatch && method==='POST') {
+      const result=await env.DB.prepare("UPDATE crm_notifications SET read_at=? WHERE notification_id=? AND organization_id=? AND recipient_user_id=?").bind(now,decodeURIComponent(notificationMatch[1]),tenantId,auth.user.user_id).run();
+      return result.meta.changes?json({success:true,readAt:now}):json({success:false,error:'Notification not found.'},404);
+    }
+    if(path==='/api/staff/crm/activities' && method==='GET') {
+      const entityType=url.searchParams.get('entityType')||'contact',entityId=url.searchParams.get('entityId')||'';
+      if(!entityId || !['contact','company','lead','task','project'].includes(entityType)) return json({success:false,error:'A valid entity type and ID are required.'},400);
+      const rows=await env.DB.prepare("SELECT activity_id,entity_type,entity_id,activity_type,summary,details,visibility,actor_user_id,created_at FROM crm_activities WHERE organization_id=? AND entity_type=? AND entity_id=? AND (visibility='customer' OR ?=1) ORDER BY created_at DESC LIMIT 200").bind(tenantId,entityType,entityId,(['OWNER','ADMIN','SALES','OPERATIONS','FINANCE'].includes(role)?1:0)).all();
+      return json({success:true,activities:rows.results});
+    }
+    if(path==='/api/staff/crm/activities' && method==='POST') {
+      if(!canManageCustomers && !hasHynovaPermission(role,'enquiries.manage')) return json({success:false,error:'Your role cannot add CRM activity.'},403);
+      const entityType=String(body.entityType||'contact'),entityId=String(body.entityId||''),summary=typeof body.summary==='string'?body.summary.trim().slice(0,300):'',details=typeof body.details==='string'?body.details.trim().slice(0,5000):'';
+      if(!entityId||!summary||!['contact','company','lead','task','project'].includes(entityType)) return json({success:false,error:'A valid entity and activity summary are required.'},400);
+      const visibility=body.visibility==='customer'?'customer':'internal',activityId=id('HYN-ACT');
+      await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,details,visibility,actor_user_id,created_at) VALUES (?,?,?,?,?,'NOTE',?,?,?,?,?)").bind(activityId,tenantId,tenantId,entityType,entityId,summary,details||null,visibility,auth.user.user_id,now).run();
+      return json({success:true,activityId,createdAt:now},201);
+    }
+    if(path==='/api/staff/crm/conversations' && method==='GET') {
+      if(!canViewCustomers && !hasHynovaPermission(role,'enquiries.view')) return json({success:false,error:'Conversation access is restricted.'},403);
+      const rows=await env.DB.prepare("SELECT c.*,COALESCE(x.first_name || ' ' || x.last_name,x.first_name) AS contact_name FROM crm_conversations c LEFT JOIN crm_contacts x ON x.contact_id=c.contact_id WHERE c.organization_id=? ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 200").bind(tenantId).all();
+      return json({success:true,conversations:rows.results});
+    }
+    if(path==='/api/staff/crm/conversations' && method==='POST') {
+      if(!canManageCustomers && !hasHynovaPermission(role,'enquiries.manage')) return json({success:false,error:'Your role cannot open conversations.'},403);
+      const channel=String(body.channel||'internal');
+      if(!['internal','email','whatsapp','phone','web'].includes(channel)) return json({success:false,error:'Unsupported conversation channel.'},400);
+      const contactId=typeof body.contactId==='string'?body.contactId:'';
+      if(contactId){const c=await env.DB.prepare("SELECT contact_id FROM crm_contacts WHERE contact_id=? AND organization_id=?").bind(contactId,tenantId).first();if(!c)return json({success:false,error:'Contact not found.'},404);}
+      const conversationId=id('HYN-CONV');
+      await env.DB.prepare("INSERT INTO crm_conversations (conversation_id,tenant_id,organization_id,contact_id,channel,subject,status,assigned_to_user_id,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,'Open',?,?,?,?)").bind(conversationId,tenantId,tenantId,contactId||null,channel,typeof body.subject==='string'?body.subject.trim().slice(0,200):null,auth.user.user_id,auth.user.user_id,now,now).run();
+      return json({success:true,conversationId},201);
+    }
+    const messageMatch=path.match(/^\/api\/staff\/crm\/conversations\/([^/]+)\/messages$/);
+    if(messageMatch && method==='GET') {
+      const conversationId=decodeURIComponent(messageMatch[1]);
+      const exists=await env.DB.prepare("SELECT conversation_id FROM crm_conversations WHERE conversation_id=? AND organization_id=?").bind(conversationId,tenantId).first();
+      if(!exists)return json({success:false,error:'Conversation not found.'},404);
+      const rows=await env.DB.prepare("SELECT message_id,direction,channel,body,delivery_status,sender_user_id,created_at FROM crm_messages WHERE conversation_id=? AND organization_id=? ORDER BY created_at ASC LIMIT 500").bind(conversationId,tenantId).all();
+      return json({success:true,messages:rows.results});
+    }
+    if(messageMatch && method==='POST') {
+      const conversationId=decodeURIComponent(messageMatch[1]);
+      const conversation=await env.DB.prepare("SELECT conversation_id,channel FROM crm_conversations WHERE conversation_id=? AND organization_id=?").bind(conversationId,tenantId).first<{conversation_id:string;channel:string}>();
+      if(!conversation)return json({success:false,error:'Conversation not found.'},404);
+      const message=typeof body.message==='string'?body.message.trim().slice(0,10000):'';
+      if(!message)return json({success:false,error:'Message text is required.'},400);
+      const channel=String(body.channel||conversation.channel);
+      if(channel!=='internal') return json({success:false,error:'External sending is not enabled until the approved email or WhatsApp provider credentials and sender identity are configured. No message has been sent.'},409);
+      const messageId=id('HYN-MSG');
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO crm_messages (message_id,tenant_id,organization_id,conversation_id,direction,channel,body,delivery_status,sender_user_id,created_at) VALUES (?,?,?,?,'internal','internal',?,'internal',?,?)").bind(messageId,tenantId,tenantId,conversationId,message,auth.user.user_id,now),
+        env.DB.prepare("UPDATE crm_conversations SET last_message_at=?,updated_at=? WHERE conversation_id=? AND organization_id=?").bind(now,now,conversationId,tenantId)
+      ]);
+      return json({success:true,messageId,deliveryStatus:'internal',createdAt:now},201);
+    }
+    if(path==='/api/staff/crm/companies' && method==='GET') {
+      if(!canViewCustomers)return json({success:false,error:'Company access is restricted.'},403);
+      const rows=await env.DB.prepare("SELECT * FROM crm_companies WHERE organization_id=? ORDER BY name LIMIT 500").bind(tenantId).all();
+      return json({success:true,companies:rows.results});
+    }
+    if(path==='/api/staff/crm/companies' && method==='POST') {
+      if(!canManageCustomers)return json({success:false,error:'Your role cannot create companies.'},403);
+      const name=typeof body.name==='string'?body.name.trim().slice(0,200):'';
+      if(!name)return json({success:false,error:'Company name is required.'},400);
+      const companyId=id('HYN-COM');
+      await env.DB.prepare("INSERT INTO crm_companies (company_id,tenant_id,organization_id,name,domain,phone,email,industry,website,notes,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(companyId,tenantId,tenantId,name,body.domain||null,body.phone||null,body.email||null,body.industry||null,body.website||null,body.notes||null,auth.user.user_id,now,now).run();
+      return json({success:true,companyId},201);
+    }
+    if(path==='/api/staff/crm/tags' && method==='GET') {
+      if(!canViewCustomers)return json({success:false,error:'Tag access is restricted.'},403);
+      const rows=await env.DB.prepare("SELECT * FROM crm_tags WHERE organization_id=? ORDER BY name").bind(tenantId).all();
+      return json({success:true,tags:rows.results});
+    }
+    if(path==='/api/staff/crm/tags' && method==='POST') {
+      if(!canManageCustomers)return json({success:false,error:'Your role cannot manage tags.'},403);
+      const name=typeof body.name==='string'?body.name.trim().slice(0,60):'';
+      if(!name)return json({success:false,error:'Tag name is required.'},400);
+      const tagId=id('HYN-TAG');
+      try { await env.DB.prepare("INSERT INTO crm_tags (tag_id,tenant_id,organization_id,name,colour,created_by,created_at) VALUES (?,?,?,?,?,?,?)").bind(tagId,tenantId,tenantId,name,typeof body.colour==='string'&&/^#[0-9A-Fa-f]{6}$/.test(body.colour)?body.colour:'#BB0D15',auth.user.user_id,now).run(); }
+      catch { return json({success:false,error:'A tag with this name already exists.'},409); }
+      return json({success:true,tagId},201);
+    }
+    if(path==='/api/staff/crm/automations' && method==='GET') {
+      if(!['OWNER','ADMIN'].includes(role))return json({success:false,error:'Automation administration is restricted to Owner and Admin.'},403);
+      const rows=await env.DB.prepare("SELECT * FROM crm_automation_rules WHERE organization_id=? ORDER BY created_at DESC").bind(tenantId).all();
+      return json({success:true,rules:rows.results});
+    }
+    if(path==='/api/staff/crm/automations' && method==='POST') {
+      if(!['OWNER','ADMIN'].includes(role))return json({success:false,error:'Only Owner or Admin may configure automations.'},403);
+      const name=typeof body.name==='string'?body.name.trim().slice(0,160):'';
+      const trigger=typeof body.triggerEvent==='string'?body.triggerEvent.trim().slice(0,100):'';
+      if(!name||!trigger)return json({success:false,error:'Rule name and trigger are required.'},400);
+      const ruleId=id('HYN-AUTO');
+      await env.DB.prepare("INSERT INTO crm_automation_rules (rule_id,tenant_id,organization_id,name,trigger_event,conditions_json,actions_json,enabled,requires_approval,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,0,1,?,?,?)").bind(ruleId,tenantId,tenantId,name,trigger,JSON.stringify(body.conditions||{}),JSON.stringify(body.actions||[]),auth.user.user_id,now,now).run();
+      return json({success:true,ruleId,enabled:false,requiresApproval:true},201);
+    }
+    const recordStageMatch=path.match(/^\/api\/staff\/crm\/records\/([^/]+)\/([^/]+)\/stage$/);
+    if(recordStageMatch && method==='PATCH') {
+      if(!canManageProjects && !hasHynovaPermission(role,'enquiries.manage'))return json({success:false,error:'Your role cannot move workflow records.'},403);
+      const collection=decodeURIComponent(recordStageMatch[1]),recordId=decodeURIComponent(recordStageMatch[2]);
+      const allowedCollections=['jobs','siteSurveys','maintenance','warranties','signoffs','quotes','dispatches'];
+      if(!allowedCollections.includes(collection))return json({success:false,error:'This record type cannot be moved through this endpoint.'},400);
+      const stage=typeof body.stage==='string'?body.stage.trim().slice(0,80):'';
+      if(!stage)return json({success:false,error:'A destination stage is required.'},400);
+      const row=await env.DB.prepare("SELECT data_json FROM tenant_records WHERE record_id=? AND collection=? AND (tenant_id=? OR organization_id=?)").bind(recordId,collection,tenantId,tenantId).first<{data_json:string}>();
+      if(!row)return json({success:false,error:'Workflow record not found.'},404);
+      let data:Record<string,unknown>;try{data=JSON.parse(row.data_json) as Record<string,unknown>}catch{return json({success:false,error:'Record data is invalid.'},409)}
+      const previous=String(data.status||data.lifecycleStatus||'Unassigned');
+      data.status=stage;
+      await env.DB.batch([
+        env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE record_id=? AND collection=? AND (tenant_id=? OR organization_id=?)").bind(JSON.stringify(data),now,recordId,collection,tenantId,tenantId),
+        env.DB.prepare("INSERT INTO crm_stage_history (history_id,tenant_id,organization_id,entity_type,entity_id,from_stage,to_stage,actor_user_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)").bind(id('HYN-STG'),tenantId,tenantId,collection,recordId,previous,stage,auth.user.user_id,now),
+        env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,details,actor_user_id,created_at) VALUES (?,?,?,'project',?,'STAGE_CHANGED',?,?,?,?)").bind(id('HYN-ACT'),tenantId,tenantId,recordId,previous+' → '+stage,collection,auth.user.user_id,now)
+      ]);
+      return json({success:true,recordId,collection,previousStage:previous,stage,updatedAt:now});
+    }
+  }
+
   return json({ success: false, error: `Cloudflare API route not migrated yet: ${method} ${path}` }, 501);
 };
 
