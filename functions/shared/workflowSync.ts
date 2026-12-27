@@ -19,7 +19,7 @@ export interface WorkflowStageEvent {
   eventId: string;
   tenantId: string;
   organizationId: string;
-  entityType: 'lead' | 'technician_application' | 'quote' | 'job';
+  entityType: 'lead' | 'sales_lead' | 'technician_application' | 'quote' | 'job';
   entityId: string;
   previousStage: string;
   newStage: string;
