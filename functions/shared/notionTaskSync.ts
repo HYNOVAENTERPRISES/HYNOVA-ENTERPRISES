@@ -209,13 +209,14 @@ export const importNotionTaskUpdates = async (env: NotionTaskSyncEnv, limit = 50
     const blocker = richTextValue(props?.['Dependencies / Blockers']);
     const evidence = String(props?.['Completion Evidence']?.url||'') || null;
     const nowUpdate = new Date().toISOString();
-    await env.DB.prepare(`
+    const write = await env.DB.prepare(`
       UPDATE crm_tasks
       SET status=?,due_at=?,start_at=?,assigned_to_user_id=?,notion_blockers=?,completion_evidence_url=?,
           completed_at=?,updated_at=?
       WHERE task_id=? AND organization_id=? AND updated_at<=?
     `).bind(status,dueRaw?.start||null,startRaw?.start||null,assigned,blocker||null,evidence,
       status==='Completed'?nowUpdate:null,nowUpdate,portalId,link.organization_id,notionEditedAt).run();
+    if (!write.meta.changes) { ignored++; continue; }
     await env.DB.prepare("UPDATE notion_task_links SET last_synced_at=?,last_sync_status='synced',last_sync_error=NULL,updated_at=? WHERE organization_id=? AND portal_task_id=?")
       .bind(notionEditedAt,nowUpdate,link.organization_id,portalId).run();
     await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,details,actor_user_id,created_at) VALUES (?,?,?,'task',?,'NOTION_TASK_UPDATED','Delivery task updated in Notion',?,?,?)")
