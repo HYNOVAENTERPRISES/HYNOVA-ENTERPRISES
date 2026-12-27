@@ -193,7 +193,7 @@
 .staff-workspace-root.hynova-theme-dark button:not([class*="bg-[#BB0D15]"]):not([class*="bg-[#2D2D2D]"]) {
   border-color:#4B454D;
 }
-.staff-workspace-root.hynova-theme-dark button:hover { background-color:#38333A!important; }
+.staff-workspace-root.hynova-theme-dark button:not([class*="bg-[#BB0D15]"]):hover { background-color:#38333A!important; }
 .staff-workspace-root.hynova-theme-dark [class*="bg-[#F9EDEE]"],
 .staff-workspace-root.hynova-theme-dark [class*="bg-[#F7E7E8]"] {
   background:#4A2026!important;color:#FFDADD!important;
