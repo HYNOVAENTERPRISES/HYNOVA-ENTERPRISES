@@ -1738,6 +1738,10 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
            await env.DB.prepare("UPDATE tenant_records SET data_json=?,updated_at=? WHERE collection='quotes' AND record_id=? AND (tenant_id=? OR organization_id=?)")
              .bind(JSON.stringify(record),approvalAt,quoteRef,tenantId,tenantId).run();
          }catch{/* The normalized quote row remains authoritative if a legacy projection is malformed. */}}
+          if(status==='Active Quote'&&quote.status!=='Active Quote'&&workflow){
+            const recipient=await env.DB.prepare("SELECT email FROM users WHERE user_id=?").bind(quote.user_id).first<{email:string}>();
+            await dispatchWorkflowStageEvent(env,{eventId:createRecordId('HYN-WFE'),tenantId,organizationId:quote.organization_id||quote.tenant_id,entityType:'quote',entityId:quoteRef,previousStage:quote.status,newStage:'Quote issued',actorUserId:auth.user.user_id,portalUrl:new URL(request.url).origin,title:`Quotation issued: ${quoteRef}`,createdAt:approvalAt,externalRecipientEmail:recipient?.email||null,externalRecipientName:quote.purchaser_name,externalAudience:'customer'});
+          }
        }
       if (status !== 'Accepted') return json({success:true,quoteRef,status});
       const now = new Date().toISOString();
