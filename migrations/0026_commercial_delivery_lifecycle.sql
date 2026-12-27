@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS project_warranties (
   warranty_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
   job_id TEXT NOT NULL REFERENCES jobs(job_id),
+  warranty_provider TEXT NOT NULL,
+  warranty_reference TEXT,
   coverage_summary TEXT NOT NULL,
   terms TEXT,
   status TEXT NOT NULL DEFAULT 'Active' CHECK(status IN ('Active','Expired','Voided')),
