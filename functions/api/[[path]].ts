@@ -1903,6 +1903,8 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const lastName=typeof body.lastName==='string'?body.lastName.trim().slice(0,100):'';
       const email=typeof body.email==='string'?body.email.trim().toLowerCase().slice(0,200):'';
       const phone=typeof body.phone==='string'?body.phone.trim().slice(0,40):'';
+      const companyId=typeof body.companyId==='string'?body.companyId:'';
+      if(companyId){const company=await env.DB.prepare("SELECT company_id FROM crm_companies WHERE company_id=? AND organization_id=?").bind(companyId,tenantId).first();if(!company)return json({success:false,error:'Company not found in this workspace.'},404);}
       if (!firstName || (!email && !phone)) return json({success:false,error:'A contact name and either email or phone are required.'},400);
       const duplicate=await env.DB.prepare("SELECT contact_id, first_name, last_name, email, phone FROM crm_contacts WHERE organization_id=? AND ((?<>'' AND lower(email)=?) OR (?<>'' AND phone=?)) LIMIT 1").bind(tenantId,email,email,phone,phone).first();
       if (duplicate) return json({success:false,error:'A contact with this email or phone already exists.',duplicate},409);
@@ -1912,7 +1914,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       const customer={customerId:customerRecordId,purchaserName:[firstName,lastName].filter(Boolean).join(' '),purchaserPhone:phone,purchaserEmail:email,installationRecipient:[firstName,lastName].filter(Boolean).join(' '),installationLocation:'',source:typeof body.source==='string'?body.source.slice(0,100):'Staff entry',createdDate:now.slice(0,10),lifecycleStatus:'Prospect'};
       await env.DB.batch([
         env.DB.prepare("INSERT INTO tenant_records (tenant_id,organization_id,collection,record_id,data_json,created_at,updated_at) VALUES (?,?, 'customers',?,?,?,?)").bind(tenantId,tenantId,customerRecordId,JSON.stringify(customer),now,now),
-        env.DB.prepare("INSERT INTO crm_contacts (contact_id,tenant_id,organization_id,customer_record_id,first_name,last_name,email,phone,lifecycle_stage,source,owner_user_id,custom_fields_json,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,'Lead',?,?, '{}',?,?,?)").bind(contactId,tenantId,tenantId,customerRecordId,firstName,lastName||null,email||null,phone||null,typeof body.source==='string'?body.source.slice(0,100):'Staff entry',auth.user.user_id,auth.user.user_id,now,now),
+        env.DB.prepare("INSERT INTO crm_contacts (contact_id,tenant_id,organization_id,customer_record_id,company_id,first_name,last_name,email,phone,lifecycle_stage,source,owner_user_id,custom_fields_json,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'Lead',?,?, '{}',?,?,?)").bind(contactId,tenantId,tenantId,customerRecordId,companyId||null,firstName,lastName||null,email||null,phone||null,typeof body.source==='string'?body.source.slice(0,100):'Staff entry',auth.user.user_id,auth.user.user_id,now,now),
         env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'contact',?,'CONTACT_CREATED','Contact created',?,?)").bind(id('HYN-ACT'),tenantId,tenantId,customerRecordId,auth.user.user_id,now)
       ]);
       return json({success:true,contact:{contactId,crmContactId:contactId,customerRecordId,firstName,lastName,email,phone,lifecycleStage:'Lead',createdAt:now}},201);
