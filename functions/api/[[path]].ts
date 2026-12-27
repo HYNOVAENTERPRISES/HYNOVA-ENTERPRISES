@@ -2076,7 +2076,6 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
          `).bind(entityId,tenantId,tenantId).first<{status:string;site_location:string;customer_email:string|null;customer_first_name:string|null;deposit_paid_kes:number;deposit_required_kes:number}>();
          if(!row)return json({success:false,error:'Delivery job not found.'},404);
          const depositRequired=Number(row.deposit_required_kes||0),depositPaid=Number(row.deposit_paid_kes||0);
-         const depositConfirmed=isDepositVerified(depositPaid,depositRequired);
          if(!canAdvanceDeliveryStage(stage,depositPaid,depositRequired))return json({success:false,error:'A verified 70% mobilisation deposit is required before this project can proceed to procurement or delivery.'},409);
          if(stage==='Completed')return json({success:false,error:'Use the project completion action after recording a signed handover.'},409);
          previousStage=String(row.status||'Awaiting deposit'); eventTitle=String(row.site_location||entityId); externalRecipientEmail=String(row.customer_email||'').trim()||null; externalRecipientName=String(row.customer_first_name||'').trim()||null; externalAudience='customer';
