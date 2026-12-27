@@ -27,6 +27,9 @@ export interface WorkflowStageEvent {
   portalUrl: string;
   title: string;
   createdAt: string;
+  externalRecipientEmail?: string | null;
+  externalRecipientName?: string | null;
+  externalAudience?: 'customer' | 'applicant' | null;
 }
 
 const PROJECTS_DATA_SOURCE = '44396fa1-37f7-81d1-ae1a-000ba833de5e';
@@ -44,6 +47,35 @@ const rolesForEvent = (event: WorkflowStageEvent): string[] => {
   if (['Ready for dispatch', 'Scheduling'].includes(event.newStage)) return ['DISPATCH', 'OPERATIONS', 'OWNER', 'ADMIN'];
   if (['Installation', 'Testing', 'Handover', 'Completed', 'On hold'].includes(event.newStage)) return ['OPERATIONS', 'DISPATCH', 'EXECUTIVE', 'OWNER', 'ADMIN'];
   return ['OPERATIONS', 'OWNER', 'ADMIN'];
+};
+
+const escapeHtml = (value: string): string => value.replace(/[&<>"]/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[character] || character));
+
+const externalTemplateFor = (event: WorkflowStageEvent): {subject:string;heading:string;body:string}|null => {
+  const stage = event.newStage;
+  if (event.entityType === 'lead') {
+    const templates: Record<string,{subject:string;heading:string;body:string}> = {
+      'Assigned': {subject:'Your HYNOVA enquiry has been assigned',heading:'Your enquiry is in progress',body:'A member of our team has been assigned to coordinate your enquiry. We will contact you with the next steps.'},
+      'Survey booked': {subject:'Your HYNOVA site survey is booked',heading:'Site survey scheduled',body:'Your enquiry has progressed to a site survey. Our team will coordinate the appointment details with you.'},
+      'Survey completed': {subject:'Your HYNOVA site survey is complete',heading:'Site survey completed',body:'Thank you for meeting with our team. We are reviewing the findings and preparing the next steps.'},
+      'Quote sent': {subject:'Your HYNOVA quotation is ready',heading:'Quotation issued',body:'Your quotation is ready for review. Please use the secure communication channel provided by your HYNOVA representative if you have questions.'},
+      'Won': {subject:'Thank you for choosing HYNOVA',heading:'Your project is moving forward',body:'Thank you for approving the proposed solution. Our team will coordinate the next steps, including the agreed deposit and project mobilisation.'},
+      'Lost': {subject:'Update on your HYNOVA enquiry',heading:'Enquiry update',body:'Your enquiry has been closed at this time. If you would like to revisit the proposed solution, please contact our team.'}
+    };
+    return templates[stage] || null;
+  }
+  if (event.entityType === 'technician_application') {
+    const templates: Record<string,{subject:string;heading:string;body:string}> = {
+      'Received': {subject:'HYNOVA has received your application',heading:'Application received',body:'Thank you for applying to join the HYNOVA technician network. Our operations team will review your submission.'},
+      'Documents verification': {subject:'HYNOVA application: document verification',heading:'Documents under verification',body:'Your application has progressed to document verification. Our team will contact you if additional information is required.'},
+      'Technical assessment': {subject:'HYNOVA application: technical assessment',heading:'Technical assessment',body:'Your application has progressed to technical assessment. Our team will share any assessment arrangements directly.'},
+      'Vetted': {subject:'HYNOVA technician network: vetting completed',heading:'Vetting completed',body:'Your vetting process has been completed. Our operations team will communicate the next onboarding steps.'},
+      'Active': {subject:'Welcome to the HYNOVA technician network',heading:'Your network status is active',body:'Your technician network profile is now active. Please coordinate assignments through the authorised HYNOVA channels.'},
+      'Rejected': {subject:'Update on your HYNOVA application',heading:'Application outcome',body:'Thank you for your interest in the HYNOVA technician network. We are unable to progress your application at this time.'}
+    };
+    return templates[stage] || null;
+  }
+  return null;
 };
 
 const notionRequest = async (token: string, path: string, method: string, body?: unknown): Promise<any> => {
@@ -138,8 +170,8 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
 
   let emailStatus: 'sent' | 'skipped' | 'failed' = 'skipped';
   let emailError = '';
-  if (env.RESEND_API_KEY && env.RESEND_FROM_EMAIL && recipients.results.some(row => row.email)) {
-    try {
+  try {
+    if (env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
       for (const recipient of recipients.results.filter(row => row.email)) {
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -148,16 +180,31 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
             from: env.RESEND_FROM_EMAIL,
             to: [recipient.email],
             subject: '[HYNOVA] ' + event.entityType.replace('_',' ') + ' moved to ' + event.newStage,
-            html: '<div style="font-family:Arial,sans-serif;color:#2d2d2d;max-width:600px"><div style="background:#2d2d2d;color:#fff;padding:20px"><strong style="color:#e6a4a7">HYNOVA ENTERPRISES</strong><h2>Workflow update</h2></div><div style="padding:20px"><p><strong>' + event.title.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]||c)) + '</strong></p><p>' + event.previousStage + ' → <strong>' + event.newStage + '</strong></p><p>A HYNOVA team member updated this record.</p><p><a href="' + event.portalUrl + '">Open HYNOVA Staff Portal</a></p><p style="color:#777;font-size:12px">LIMITLESS ACCESS</p></div></div>'
+            html: '<div style="font-family:Arial,sans-serif;color:#2d2d2d;max-width:600px"><div style="background:#2d2d2d;color:#fff;padding:20px"><strong style="color:#e6a4a7">HYNOVA ENTERPRISES</strong><h2>Workflow update</h2></div><div style="padding:20px"><p><strong>' + escapeHtml(event.title) + '</strong></p><p>' + escapeHtml(event.previousStage) + ' → <strong>' + escapeHtml(event.newStage) + '</strong></p><p>A HYNOVA team member updated this record.</p><p><a href="' + escapeHtml(event.portalUrl) + '">Open HYNOVA Staff Portal</a></p><p style="color:#777;font-size:12px">LIMITLESS ACCESS</p></div></div>'
           })
         });
-        if (!response.ok) throw new Error('Resend delivery failed: ' + (await response.text()).slice(0,300));
+        if (!response.ok) throw new Error('Internal Resend delivery failed: ' + (await response.text()).slice(0,300));
+      }
+      const externalTemplate = externalTemplateFor(event);
+      if (externalTemplate && event.externalRecipientEmail && event.externalAudience) {
+        const greeting = event.externalRecipientName ? 'Hello ' + escapeHtml(event.externalRecipientName) + ',' : 'Hello,';
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from: env.RESEND_FROM_EMAIL,
+            to: [event.externalRecipientEmail],
+            subject: externalTemplate.subject,
+            html: '<div style="font-family:Arial,sans-serif;color:#2d2d2d;max-width:600px"><div style="background:#2d2d2d;color:#fff;padding:22px"><strong style="color:#e6a4a7">HYNOVA ENTERPRISES</strong><h2>' + externalTemplate.heading + '</h2></div><div style="padding:22px">' + greeting + '<p>' + externalTemplate.body + '</p><p>Reference: ' + escapeHtml(event.entityId) + '</p><p>For assistance, reply to this email or contact the HYNOVA team.</p><p style="color:#777;font-size:12px">LIMITLESS ACCESS</p></div></div>'
+          })
+        });
+        if (!response.ok) throw new Error('External ' + event.externalAudience + ' email delivery failed: ' + (await response.text()).slice(0,300));
       }
       emailStatus = 'sent';
-    } catch (error) {
-      emailStatus = 'failed';
-      emailError = error instanceof Error ? error.message : 'Email delivery failed.';
     }
+  } catch (error) {
+    emailStatus = 'failed';
+    emailError = error instanceof Error ? error.message : 'Email delivery failed.';
   }
 
   let notionStatus: 'synced' | 'skipped' | 'failed' = 'skipped';
