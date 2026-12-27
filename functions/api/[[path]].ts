@@ -1714,8 +1714,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     const auth = await requireAuth(request, env);
     if (isResponse(auth)) return auth;
     const role = getEffectiveWorkspaceRole(auth);
-    if (!auth.tenantId || !hasHynovaPermission(role, 'technicians.view')) {
-      return json({ success:false, error:'Your role cannot view technician applications.' },403);
+    if (!auth.tenantId || !hasHynovaPermission(role, 'technicians.view') ||
+        (auth.tenantId !== 'hynova-platform' && !auth.platformAdmin)) {
+      return json({ success:false, error:'Technician applications are restricted to authorised HYNOVA platform staff.' },403);
     }
     const status = url.searchParams.get('status');
     const allowed = ['PENDING REVIEW','UNDER VERIFICATION','APPROVED','REJECTED','ON HOLD'];
