@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS notion_task_links (
 CREATE TABLE IF NOT EXISTS notion_task_sync_outbox (
   sync_event_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
-  portal_task_id TEXT NOT NULL,
+  portal_task_id TEXT NOT NULL REFERENCES crm_tasks(task_id) ON DELETE CASCADE,
   notion_page_id TEXT,
   operation TEXT NOT NULL CHECK (operation IN ('create','update','archive')),
   payload_json TEXT NOT NULL DEFAULT '{}',
@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS notion_task_sync_outbox (
 );
 CREATE INDEX IF NOT EXISTS idx_notion_task_sync_due
   ON notion_task_sync_outbox(status,next_attempt_at,created_at);
+CREATE INDEX IF NOT EXISTS idx_notion_task_sync_org_status_due
+  ON notion_task_sync_outbox(organization_id,status,next_attempt_at,created_at);
 
 CREATE TABLE IF NOT EXISTS project_lifecycle_events (
   lifecycle_event_id TEXT PRIMARY KEY,
