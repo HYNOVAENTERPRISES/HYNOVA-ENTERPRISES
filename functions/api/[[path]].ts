@@ -400,13 +400,13 @@ const recordVerifiedPaystackSuccess = async (
   const job = await env.DB.prepare("SELECT job_id,status FROM jobs WHERE order_id=? AND (organization_id=? OR tenant_id=?)")
     .bind(invoice.order_id,organizationId,organizationId).first<{job_id:string;status:string}>();
   if (!job) return;
-  if(invoice.workflow_id)await env.DB.batch([
+  if(invoice.workflow_id&&['Queued for Dispatch','Awaiting deposit'].includes(job.status))await env.DB.batch([
     env.DB.prepare("UPDATE project_workflows SET status='IN_PROGRESS',updated_at=? WHERE workflow_id=? AND organization_id=? AND status IN ('CUSTOMER_ACCEPTED','IN_PROGRESS')").bind(now,invoice.workflow_id,organizationId),
     env.DB.prepare("INSERT INTO project_workflow_events (event_id,workflow_id,event_type,actor_user_id,details_json,created_at) VALUES (?,?, 'DEPOSIT_CONFIRMED',?,?,?)").bind(createRecordId('HYN-WFE'),invoice.workflow_id,invoice.customer_user_id,JSON.stringify({invoiceId,quoteRef:invoice.quote_ref,verifiedDepositKes:Number(paid?.total||0)}),now)
   ]);
   const lifecycleWrites=await env.DB.batch([
-    env.DB.prepare("UPDATE orders SET payment_status='Deposit Paid',escrow_status='Funded',deposit_confirmed_at=COALESCE(deposit_confirmed_at,?) WHERE order_id=? AND organization_id=?")
-      .bind(now,invoice.order_id,organizationId),
+    env.DB.prepare("UPDATE orders SET payment_status=CASE WHEN ? >= ? THEN 'Paid' ELSE 'Deposit Paid' END,escrow_status='Funded',deposit_confirmed_at=COALESCE(deposit_confirmed_at,?) WHERE order_id=? AND organization_id=?")
+      .bind(Number(paid?.total||0),Number(invoice.amount_kes||0),now,invoice.order_id,organizationId),
     env.DB.prepare("UPDATE jobs SET status='Procurement' WHERE job_id=? AND organization_id=? AND status IN ('Queued for Dispatch','Awaiting deposit')")
       .bind(job.job_id,organizationId),
     env.DB.prepare("INSERT OR IGNORE INTO project_lifecycle_events (lifecycle_event_id,organization_id,job_id,event_type,source_ref,payload_json,created_at) VALUES (?,?,?,'DEPOSIT_CONFIRMED',?,?,?)")
@@ -1712,7 +1712,7 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if (!quote) return json({success:false,error:'Quote not found.'},404);
       const workflow=await env.DB.prepare("SELECT workflow_id,status FROM project_workflows WHERE quote_ref=? AND organization_id=?")
         .bind(quoteRef,quote.organization_id||quote.tenant_id).first<{workflow_id:string;status:string}>();
-      if(workflow&&workflow.status!=='QUOTE_APPROVED'&&workflow.status!=='CUSTOMER_ACCEPTED')return json({success:false,error:'This quotation has not passed the required management approval workflow.'},409);
+      if(workflow&&!['QUOTE_APPROVED','CUSTOMER_ACCEPTED','IN_PROGRESS','AWAITING_CUSTOMER_CONFIRMATION','COMPLETED'].includes(workflow.status))return json({success:false,error:'This quotation has not passed the required management approval workflow.'},409);
       const alreadyAccepted=auth.role==='CUSTOMER'&&quote.status==='Accepted'&&status==='Accepted';
       if(auth.role==='CUSTOMER'&&quote.status!=='Active Quote'&&!alreadyAccepted)return json({success:false,error:'This quotation is no longer awaiting your response.'},409);
       if(!alreadyAccepted){
