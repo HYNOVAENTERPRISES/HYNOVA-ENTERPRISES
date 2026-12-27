@@ -1705,17 +1705,17 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
     if (path === '/api/staff/crm/contacts' && method === 'GET') {
       if (!canViewCustomers) return json({success:false,error:'Customer access is restricted.'},403);
       const [records,crmRows] = await Promise.all([
-        env.DB.prepare("SELECT record_id, data_json, created_at, updated_at FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) ORDER BY updated_at DESC LIMIT 500").bind(tenantId,tenantId).all<{record_id:string;data_json:string;created_at:string;updated_at:string}>(),
+        env.DB.prepare("SELECT r.record_id, r.data_json, r.created_at, r.updated_at, c.contact_id AS crm_contact_id FROM tenant_records r LEFT JOIN crm_contacts c ON c.customer_record_id=r.record_id AND c.organization_id=? WHERE r.collection='customers' AND (r.tenant_id=? OR r.organization_id=?) ORDER BY r.updated_at DESC LIMIT 500").bind(tenantId,tenantId,tenantId).all<{record_id:string;data_json:string;created_at:string;updated_at:string;crm_contact_id:string|null}>(),
         env.DB.prepare("SELECT contact_id,customer_record_id,first_name,last_name,email,phone,lifecycle_stage,source,custom_fields_json,created_at,updated_at FROM crm_contacts WHERE organization_id=? ORDER BY updated_at DESC LIMIT 500").bind(tenantId).all<Record<string,unknown>>()
       ]);
       const contacts = records.results.map((row) => {
         let data:Record<string,unknown> = {}; try { data = JSON.parse(row.data_json) as Record<string,unknown>; } catch {}
-        return {contactId:row.record_id,customerRecordId:row.record_id,firstName:String(data.purchaserName||data.customerName||data.name||'Customer'),lastName:'',email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserEmail||data.email||''),phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserPhone||data.phone||''),lifecycleStage:String(data.lifecycleStatus||'Customer'),source:String(data.source||'HYNOVA'),location:String(data.installationLocation||''),createdAt:row.created_at,updatedAt:row.updated_at};
+        return {contactId:row.crm_contact_id||row.record_id,crmContactId:row.crm_contact_id||'',customerRecordId:row.record_id,firstName:String(data.purchaserName||data.customerName||data.name||'Customer'),lastName:'',email:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserEmail||data.email||''),phone:role==='EXECUTIVE'||role==='FOUNDER'?'':String(data.purchaserPhone||data.phone||''),lifecycleStage:String(data.lifecycleStatus||'Customer'),source:String(data.source||'HYNOVA'),location:String(data.installationLocation||''),createdAt:row.created_at,updatedAt:row.updated_at};
       });
       const legacyKeys=new Set(contacts.flatMap(c=>[String(c.email||'').toLowerCase(),String(c.phone||'')]).filter(Boolean));
       for(const row of crmRows.results){
         const email=String(row.email||''),phone=String(row.phone||'');
-        if((email&&legacyKeys.has(email.toLowerCase()))||(phone&&legacyKeys.has(phone)))continue;
+        if(row.customer_record_id||(email&&legacyKeys.has(email.toLowerCase()))||(phone&&legacyKeys.has(phone)))continue;
         contacts.push({contactId:String(row.contact_id),customerRecordId:String(row.customer_record_id||''),firstName:String(row.first_name||''),lastName:String(row.last_name||''),email:role==='EXECUTIVE'||role==='FOUNDER'?'':email,phone:role==='EXECUTIVE'||role==='FOUNDER'?'':phone,lifecycleStage:String(row.lifecycle_stage||'Lead'),source:String(row.source||''),location:'',createdAt:String(row.created_at||''),updatedAt:String(row.updated_at||'')});
       }
       return json({success:true,contacts,count:contacts.length});
@@ -1731,10 +1731,14 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
       if (duplicate) return json({success:false,error:'A contact with this email or phone already exists.',duplicate},409);
       const legacyDuplicate=await env.DB.prepare("SELECT record_id, json_extract(data_json,'$.purchaserName') AS name, json_extract(data_json,'$.purchaserEmail') AS email, json_extract(data_json,'$.purchaserPhone') AS phone FROM tenant_records WHERE collection='customers' AND (tenant_id=? OR organization_id=?) AND ((?<>'' AND lower(COALESCE(json_extract(data_json,'$.purchaserEmail'),''))=?) OR (?<>'' AND COALESCE(json_extract(data_json,'$.purchaserPhone'),'')=?)) LIMIT 1").bind(tenantId,tenantId,email,email,phone,phone).first();
       if(legacyDuplicate)return json({success:false,error:'This person already exists in Customer Records. Open the existing customer profile instead of creating a duplicate.',duplicate:legacyDuplicate},409);
-      const contactId=id('HYN-CON');
-      await env.DB.prepare("INSERT INTO crm_contacts (contact_id,tenant_id,organization_id,first_name,last_name,email,phone,lifecycle_stage,source,owner_user_id,custom_fields_json,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'Lead',?,?, '{}',?,?,?)").bind(contactId,tenantId,tenantId,firstName,lastName||null,email||null,phone||null,typeof body.source==='string'?body.source.slice(0,100):'Staff entry',auth.user.user_id,auth.user.user_id,now,now).run();
-      await env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'contact',?,'CONTACT_CREATED','Contact created',?,?)").bind(id('HYN-ACT'),tenantId,tenantId,contactId,auth.user.user_id,now).run();
-      return json({success:true,contact:{contactId,firstName,lastName,email,phone,lifecycleStage:'Lead',createdAt:now}},201);
+      const contactId=id('HYN-CON'),customerRecordId=id('HYN-CUS');
+      const customer={customerId:customerRecordId,purchaserName:[firstName,lastName].filter(Boolean).join(' '),purchaserPhone:phone,purchaserEmail:email,installationRecipient:[firstName,lastName].filter(Boolean).join(' '),installationLocation:'',source:typeof body.source==='string'?body.source.slice(0,100):'Staff entry',createdDate:now.slice(0,10),lifecycleStatus:'Prospect'};
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO tenant_records (tenant_id,organization_id,collection,record_id,data_json,created_at,updated_at) VALUES (?,?, 'customers',?,?,?,?)").bind(tenantId,tenantId,customerRecordId,JSON.stringify(customer),now,now),
+        env.DB.prepare("INSERT INTO crm_contacts (contact_id,tenant_id,organization_id,customer_record_id,first_name,last_name,email,phone,lifecycle_stage,source,owner_user_id,custom_fields_json,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,'Lead',?,?, '{}',?,?,?)").bind(contactId,tenantId,tenantId,customerRecordId,firstName,lastName||null,email||null,phone||null,typeof body.source==='string'?body.source.slice(0,100):'Staff entry',auth.user.user_id,auth.user.user_id,now,now),
+        env.DB.prepare("INSERT INTO crm_activities (activity_id,tenant_id,organization_id,entity_type,entity_id,activity_type,summary,actor_user_id,created_at) VALUES (?,?,?,'contact',?,'CONTACT_CREATED','Contact created',?,?)").bind(id('HYN-ACT'),tenantId,tenantId,customerRecordId,auth.user.user_id,now)
+      ]);
+      return json({success:true,contact:{contactId,crmContactId:contactId,customerRecordId,firstName,lastName,email,phone,lifecycleStage:'Lead',createdAt:now}},201);
     }
     if (path === '/api/staff/crm/tasks' && method === 'GET') {
       if (!hasHynovaPermission(role,'projects.view') && !hasHynovaPermission(role,'enquiries.view') && !hasHynovaPermission(role,'jobs.view_assigned')) return json({success:false,error:'Task access is restricted.'},403);
