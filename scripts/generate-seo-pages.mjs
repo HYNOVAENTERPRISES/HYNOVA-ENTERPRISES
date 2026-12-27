@@ -181,12 +181,20 @@ const template = fs.readFileSync(templatePath, 'utf8');
 function pageHtml(page) {
   const canonical = `${SITE}${normalisePath(page.path)}`;
   const extra = resourceExtras[page.path];
+  const editorialImages = {
+    '/resources/apartment-cctv-maintenance-kenya/': { src: '/images/editorial/hynova-apartment-cctv-maintenance-1672.webp', alt: 'HYNOVA technician adjusting a wall-mounted CCTV camera on an apartment building exterior', width: 1672, height: 941 },
+    '/resources/apartment-security-maintenance-plan/': { src: '/images/editorial/hynova-apartment-security-maintenance-plan-1672.webp', alt: 'Black Kenyan property professional reviewing a planned security-system maintenance checklist at an apartment property', width: 1672, height: 941 },
+    '/resources/automatic-gate-intercom-maintenance/': { src: '/images/editorial/hynova-automatic-gate-intercom-maintenance-1672.webp', alt: 'Black Kenyan technician inspecting an automated residential gate and intercom entrance system', width: 1672, height: 941 },
+    '/resources/property-security-systems-coordination/': { src: '/images/editorial/hynova-property-security-coordination-1672.webp', alt: 'Black Kenyan technical professionals coordinating CCTV, access control and perimeter security at a residential property', width: 1672, height: 941 },
+  };
+  const editorialImage = editorialImages[page.path];
+  const articleImageHtml = editorialImage ? '<figure class="article-hero"><img src="' + editorialImage.src + '" width="' + editorialImage.width + '" height="' + editorialImage.height + '" alt="' + escapeHtml(editorialImage.alt) + '" loading="eager" fetchpriority="high" decoding="async"></figure>' : '';
   const articleSections = extra ? fullArticleSections[page.path.split('/').filter(Boolean).pop()] : null;
   const renderedSections = articleSections || page.sections;
   const faqHtml = extra ? '<section id="article-faqs"><h2>Frequently asked questions</h2>' + extra.faqs.map(([q,a]) => '<details><summary>' + escapeHtml(q) + '</summary><p>' + escapeHtml(a) + '</p></details>').join('') + '</section>' : '';
   const relatedHtml = extra ? '<nav aria-label="Related guides"><h2>Related guides</h2><ul>' + extra.related.map((slug) => '<li><a href="/resources/' + slug + '/">' + escapeHtml(resourceTitles[slug]) + '</a></li>').join('') + '</ul></nav>' : '';
   const assessmentCta = extra ? '<section><h2>Need help assessing your property security systems?</h2><p>Share your property location, existing systems and the issues you are experiencing. HYNOVA will review your requirements and advise on the appropriate assessment and next steps.</p><p><a href="/apartment-security-system-maintenance-nairobi/#assess-property">Assess My Property</a></p></section>' : '';
-  const body = '<main id="seo-prerendered" class="seo-fallback"><article><p class="seo-eyebrow">HYNOVA ENTERPRISES · LIMITLESS ACCESS</p><h1>' + escapeHtml(page.heading) + '</h1><p class="seo-intro">' + escapeHtml(page.intro) + '</p>' + renderedSections.map(([heading, paragraph]) => '<section><h2>' + escapeHtml(heading) + '</h2><p>' + escapeHtml(paragraph) + '</p></section>').join('') + faqHtml + assessmentCta + relatedHtml + '<p><a href="/contact/">Contact HYNOVA</a> · <a href="/solutions/">Explore solutions</a> · <a href="/resources/">Read resources</a></p></article></main>';
+  const body = '<main id="seo-prerendered" class="seo-fallback"><article><p class="seo-eyebrow">HYNOVA ENTERPRISES · LIMITLESS ACCESS</p><h1>' + escapeHtml(page.heading) + '</h1><p class="seo-intro">' + escapeHtml(page.intro) + '</p>' + articleImageHtml + renderedSections.map(([heading, paragraph]) => '<section><h2>' + escapeHtml(heading) + '</h2><p>' + escapeHtml(paragraph) + '</p></section>').join('') + faqHtml + assessmentCta + relatedHtml + '<p><a href="/contact/">Contact HYNOVA</a> · <a href="/solutions/">Explore solutions</a> · <a href="/resources/">Read resources</a></p></article></main>';
   const graph = [
     { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'HYNOVA Enterprises Ltd.', url: SITE, slogan: 'LIMITLESS ACCESS', logo: `${SITE}/hynova-logo.svg`, telephone: '+254727547310', email: 'info@hynovaenterprises.com' },
     { '@type': 'LocalBusiness', '@id': `${SITE}/#localbusiness`, name: 'HYNOVA Enterprises', url: SITE, image, telephone: '+254727547310', address: { '@type': 'PostalAddress', addressLocality: 'Nairobi', addressCountry: 'KE' }, parentOrganization: { '@id': `${SITE}/#organization` } },
@@ -226,11 +234,11 @@ function pageHtml(page) {
   upsertMeta('property', 'og:title', page.title);
   upsertMeta('property', 'og:description', page.description);
   upsertMeta('property', 'og:url', canonical);
-  upsertMeta('property', 'og:image', image);
+  upsertMeta('property', 'og:image', editorialImage ? `${SITE}${editorialImage.src}` : image);
   upsertMeta('name', 'twitter:card', 'summary_large_image');
   upsertMeta('name', 'twitter:title', page.title);
   upsertMeta('name', 'twitter:description', page.description);
-  upsertMeta('name', 'twitter:image', image);
+  upsertMeta('name', 'twitter:image', editorialImage ? `${SITE}${editorialImage.src}` : image);
   html = html.replace('</head>', `<link rel="canonical" href="${canonical}" />\n    <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')}</script>\n  </head>`);
   // Keep the crawlable fallback outside React's managed root. createRoot() owns only the empty #root node, so the prerendered document remains available until the application has mounted.
   html = html.replace(/<div id="root"><\/div>/, `${body}<div id="root"></div>`);

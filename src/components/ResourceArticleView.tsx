@@ -74,6 +74,7 @@ export const ResourceArticleView: React.FC<ResourceArticleViewProps> = ({ slug, 
       </section>
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:px-8">
         <article className="max-w-3xl">
+          {article.image && <figure className="article-hero mb-8 overflow-hidden rounded-2xl"><img src={article.image.src} width={article.image.width} height={article.image.height} alt={article.image.alt} loading="eager" fetchPriority="high" decoding="async" className="h-auto w-full" /></figure>}
           <p className="mb-8 text-lg leading-relaxed text-[#332d2e]">{article.intro}</p>
           {article.sections.map((section) => (
             <section key={section.heading} className="mb-9">
