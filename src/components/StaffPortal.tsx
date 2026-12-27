@@ -73,6 +73,11 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
   const [notionSyncLoading,setNotionSyncLoading] = useState(false);
   const [notionSyncAction,setNotionSyncAction] = useState('');
   const [notionSyncError,setNotionSyncError] = useState('');
+  const [notionStaffMappings,setNotionStaffMappings] = useState<Array<Record<string,any>>>([]);
+  const [notionMappingUserId,setNotionMappingUserId] = useState('');
+  const [notionMappingId,setNotionMappingId] = useState('');
+  const [notionMappingBusy,setNotionMappingBusy] = useState(false);
+
   const [crmConversations,setCrmConversations] = useState<Array<Record<string,any>>>([]);
   const [crmTaskTitle,setCrmTaskTitle] = useState('');
   const [crmTaskDescription,setCrmTaskDescription] = useState('');
@@ -151,6 +156,35 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     } catch(error) { setNotionSyncError(error instanceof Error?error.message:'Notion delivery health is unavailable.'); }
     finally { setNotionSyncLoading(false); }
   };
+  const refreshNotionStaffMappings = async () => {
+    if (!['OWNER','ADMIN'].includes(String(identity?.role||'').toUpperCase())) return;
+    const response=await fetch(getApiUrl('/api/staff/crm/notion-sync/user-mappings'),{credentials:'include',headers:await getAuthHeaders()});
+    const data=await response.json() as {success?:boolean;members?:Array<Record<string,any>>;error?:string};
+    if(!response.ok||!data.success) throw new Error(String(data.error||'Could not load staff identity mappings.'));
+    setNotionStaffMappings(data.members||[]);
+  };
+  const saveNotionStaffMapping = async (event:React.FormEvent) => {
+    event.preventDefault();
+    if(!notionMappingUserId||!notionMappingId.trim()) return;
+    setNotionMappingBusy(true);setNotionSyncError('');
+    try {
+      const response=await fetch(getApiUrl('/api/staff/crm/notion-sync/user-mappings'),{method:'POST',credentials:'include',headers:{...(await getAuthHeaders()),'Content-Type':'application/json'},body:JSON.stringify({userId:notionMappingUserId,notionUserId:notionMappingId.trim()})});
+      const data=await response.json() as {success?:boolean;error?:string};
+      if(!response.ok||!data.success) throw new Error(String(data.error||'Could not save staff identity mapping.'));
+      setNotionMappingId('');await refreshNotionStaffMappings();
+    } catch(error) { setNotionSyncError(error instanceof Error?error.message:'Could not save staff identity mapping.'); }
+    finally { setNotionMappingBusy(false); }
+  };
+  const removeNotionStaffMapping = async (userId:string) => {
+    setNotionMappingBusy(true);setNotionSyncError('');
+    try {
+      const response=await fetch(getApiUrl('/api/staff/crm/notion-sync/user-mappings'),{method:'DELETE',credentials:'include',headers:{...(await getAuthHeaders()),'Content-Type':'application/json'},body:JSON.stringify({userId})});
+      const data=await response.json() as {success?:boolean;error?:string};
+      if(!response.ok||!data.success) throw new Error(String(data.error||'Could not remove staff identity mapping.'));
+      await refreshNotionStaffMappings();
+    } catch(error) { setNotionSyncError(error instanceof Error?error.message:'Could not remove staff identity mapping.'); }
+    finally { setNotionMappingBusy(false); }
+  };
   const runNotionSyncAction = async (action:'process'|'import') => {
     setNotionSyncAction(action); setNotionSyncError('');
     try {
@@ -161,7 +195,7 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
     } catch(error) { setNotionSyncError(error instanceof Error?error.message:'Notion synchronisation failed.'); }
     finally { setNotionSyncAction(''); }
   };
-  useEffect(()=>{ if(activeArea==='Project delivery') void refreshNotionSyncHealth(); },[activeArea]);
+  useEffect(()=>{ if(activeArea==='Project delivery'){void refreshNotionSyncHealth();if(['OWNER','ADMIN'].includes(String(identity?.role||'').toUpperCase()))void refreshNotionStaffMappings().catch(error=>setNotionSyncError(error instanceof Error?error.message:'Staff mappings are unavailable.'));} },[activeArea,identity?.role]);
   const signInMethods = getCurrentSignInMethods();
   useEffect(() => {
     let active = true;
@@ -789,6 +823,15 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
              <button type="button" onClick={()=>void runNotionSyncAction('process')} disabled={!notionSyncHealth?.configured||Boolean(notionSyncAction)} className="rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">{notionSyncAction==='process'?'Processing…':'Process queued tasks'}</button>
              <button type="button" onClick={()=>void runNotionSyncAction('import')} disabled={!notionSyncHealth?.configured||Boolean(notionSyncAction)} className="rounded-lg border border-[#D5D5D5] px-4 py-2 text-xs font-bold text-[#2D2D2D] disabled:opacity-40">{notionSyncAction==='import'?'Importing…':'Import Notion updates'}</button>
            </div>
+           {['OWNER','ADMIN'].includes(String(identity?.role||'').toUpperCase())&&<div className="mt-5 border-t border-[#E7E1E1] pt-4">
+             <div><h4 className="text-sm font-extrabold text-[#2D2D2D]">Staff identity mapping</h4><p className="mt-1 text-xs text-[#777]">Connect each HYNOVA staff account to its exact Notion user ID. Unmapped staff are never assigned by name or guesswork.</p></div>
+             <form onSubmit={saveNotionStaffMapping} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+               <select value={notionMappingUserId} onChange={e=>setNotionMappingUserId(e.target.value)} required className="min-w-0 rounded-lg border border-[#D5D5D5] bg-white px-3 py-2 text-sm text-[#2D2D2D]"><option value="">Select HYNOVA staff member</option>{notionStaffMappings.filter(member=>!member.notion_user_id||member.user_id===notionMappingUserId).map(member=><option key={member.user_id} value={member.user_id}>{member.display_name||member.email||member.user_id} · {member.role}</option>)}</select>
+               <input value={notionMappingId} onChange={e=>setNotionMappingId(e.target.value)} placeholder="Notion user UUID" required className="min-w-0 rounded-lg border border-[#D5D5D5] px-3 py-2 text-sm"/>
+               <button type="submit" disabled={notionMappingBusy||!notionSyncHealth?.configured} className="rounded-lg bg-[#2D2D2D] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">{notionMappingBusy?'Saving…':'Save mapping'}</button>
+             </form>
+             <div className="mt-3 space-y-2">{notionStaffMappings.filter(member=>member.notion_user_id).map(member=><div key={member.user_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7E1E1] px-3 py-2"><div><p className="text-sm font-semibold text-[#2D2D2D]">{member.display_name||member.email||member.user_id}</p><p className="text-xs text-[#777]">{member.role} · {member.notion_user_id}</p></div><button type="button" disabled={notionMappingBusy} onClick={()=>void removeNotionStaffMapping(String(member.user_id))} className="rounded-md border border-[#D5D5D5] px-3 py-1.5 text-xs font-semibold text-[#7B151A] disabled:opacity-40">Remove</button></div>)}</div>
+           </div>}
            {(notionSyncHealth?.failed||[]).length>0&&<div className="mt-4"><h4 className="text-sm font-extrabold">Recent failed synchronisations</h4><div className="mt-2 space-y-2">{(notionSyncHealth?.failed||[]).slice(0,8).map((item:any)=><div key={item.sync_event_id} className="rounded-lg border border-red-100 bg-red-50/60 p-3"><p className="text-xs font-bold">{item.operation} · {item.portal_task_id}</p><p className="mt-1 break-words text-xs text-red-800">{item.last_error||'No error details recorded'}</p><p className="mt-1 text-[10px] text-[#777]">Attempts: {item.attempts} · Retry: {item.next_attempt_at?new Date(item.next_attempt_at).toLocaleString():'Pending'}</p></div>)}</div></div>}
          </section>}
          {activeArea==='Project delivery' && permissions.includes('projects.view') && <section className="min-w-0 space-y-4 rounded-2xl border border-[#E7E1E1] bg-white p-3 sm:p-5">
