@@ -1818,6 +1818,9 @@ const handleRequest = async (request: Request, env: Env): Promise<Response> => {
         if(!hasHynovaPermission(role,'enquiries.manage'))return json({success:false,error:'Your role cannot move enquiry stages.'},403);
         const allowed=['New','Assigned','Contacted','Survey booked','Survey completed','Qualification','Quote preparation','Site survey','Costing','Quote approval','Quote issued','Follow-up','Won','Lost'];
         if(!allowed.includes(stage))return json({success:false,error:'Invalid sales or enquiry stage.'},400);
+        const salesStages=['Qualification','Quote preparation','Site survey','Costing','Quote approval','Quote issued','Follow-up'];
+        if(salesStages.includes(stage)&&!hasHynovaPermission(role,'quotes.prepare'))return json({success:false,error:'Your role cannot manage qualified sales stages.'},403);
+        if(stage==='Quote issued'&&!hasHynovaPermission(role,'quotes.approve'))return json({success:false,error:'Management approval is required before a quotation can be issued.'},403);
         const row=await env.DB.prepare("SELECT follow_up_status FROM lead_enquiries WHERE lead_ref=? AND (organization_id=? OR (organization_id IS NULL AND ?='hynova-platform'))").bind(entityId,tenantId,tenantId).first<{follow_up_status:string}>();
         if(!row)return json({success:false,error:'Enquiry not found.'},404);
         const sourceStatus=({'New':'New','Assigned':'Contacted','Contacted':'Contacted','Survey booked':'Survey Booked','Survey completed':'Survey Completed','Qualification':'Contacted','Quote preparation':'Quote Prepared','Site survey':'Survey Requested','Costing':'Quote Prepared','Quote approval':'Quote Prepared','Quote issued':'Quote Prepared','Follow-up':'Quote Prepared','Won':'Converted','Lost':'Closed'} as Record<string,string>)[stage];
