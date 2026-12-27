@@ -16,6 +16,8 @@ test('Customer delivery emails are allowlisted to approved lifecycle stages',()=
     assert.ok(template.subject.startsWith('HYNOVA')||template.subject.startsWith('Your HYNOVA'));
   }
   assert.equal(externalTemplateFor(event('job','On hold')),null);
+  assert.ok(externalTemplateFor(event('sales_lead','Quote issued')));
+  assert.ok(externalTemplateFor(event('quote','Quote issued')));
   assert.equal(externalTemplateFor(event('quote','Accepted')),null);
 });
 
