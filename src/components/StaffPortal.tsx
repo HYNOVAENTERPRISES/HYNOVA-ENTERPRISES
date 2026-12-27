@@ -407,13 +407,6 @@ export const StaffPortal: React.FC<Props> = ({ onSignOut }) => {
             </div>
           </section>
         </div>}
-><div className="flex justify-end"><button disabled={customerNoteSaving || !customerNote.trim()} className="rounded-lg bg-[#BB0D15] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{customerNoteSaving?'Saving…':'Add internal note'}</button></div></form>:<p className="mt-2 text-xs text-[#777]">Your role has view-only access to customer notes.</p>}
-                {customerProfileError&&<p role="alert" className="mt-2 text-sm text-red-700">{customerProfileError}</p>}
-                <div className="mt-4 space-y-2">{(selectedCustomer.internalNotes || []).map((note:any,index:number)=><article key={note.noteId || index} className="rounded-lg bg-[#F8F6F6] p-3"><p className="whitespace-pre-wrap text-sm">{note.note}</p><p className="mt-2 text-[10px] text-[#888]">{note.actorEmail || note.actorUserId || 'Staff'} · {note.createdAt || ''}</p></article>)}{!(selectedCustomer.internalNotes || []).length&&<p className="text-xs text-[#888]">No internal notes yet.</p>}</div>
-              </div>
-            </div>
-          </section>
-        </div>}
         {activeArea==='Quotations' && permissions.includes('quotes.view') && <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E1E1] bg-white p-5"><div><h3 className="font-extrabold">Quotations</h3><p className="text-sm text-[#777]">Track each quotation through its current sales and delivery stage.</p></div><div className="flex rounded-xl border border-[#E7E1E1] p-1"><button onClick={()=>setQuoteView('board')} className={`rounded-lg px-3 py-2 text-xs font-bold ${quoteView==='board'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>Board</button><button onClick={()=>setQuoteView('list')} className={`rounded-lg px-3 py-2 text-xs font-bold ${quoteView==='list'?'bg-[#BB0D15] text-white':'text-[#625B5B]'}`}>List</button></div></div>
           {workspaceDataLoading && <p className="text-sm text-[#777]">Loading quotations…</p>}
