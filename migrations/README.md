@@ -48,3 +48,8 @@ Before deploying the worker to the preview environment:
 4. Verify the worker's scheduled execution logs and the protected portal queue-health endpoint. Do not use the production D1 ID or production Worker configuration for this validation.
 
 The worker processes outbound portal task changes first, then imports edits only for pages already linked to portal task IDs. Portal D1 remains authoritative. Stale claims older than 15 minutes are released for retry. The worker is not deployed automatically by this PR and no production resource is changed by these commits.
+
+
+## 0027 — Project workflow foundation reconciliation
+
+Migration `0027_project_workflow_foundation_reconciliation.sql` makes the legacy `project_workflows` and `project_workflow_events` base schema explicit in the tracked migration chain. Some long-lived HYNOVA databases received these tables before their creation SQL was retained in the repository. The migration uses `CREATE TABLE IF NOT EXISTS` and therefore preserves existing workflow records. Apply it after 0026 in preview and include it in the complete release migration set.
