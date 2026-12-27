@@ -146,6 +146,7 @@ const syncProjectStageToNotion = async (env: WorkflowSyncEnv, event: WorkflowSta
 };
 
 export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: WorkflowStageEvent): Promise<void> => {
+  const prior = await env.DB.prepare("SELECT email_status,notion_status FROM workflow_event_outbox WHERE event_id=?").bind(event.eventId).first<{email_status:string;notion_status:string}>();
   const roles = rolesForEvent(event);
   const placeholders = roles.map(() => '?').join(',');
   const recipients = await env.DB.prepare(`
@@ -155,6 +156,8 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
     WHERE tm.tenant_id=? AND tm.status='active' AND tm.role IN (${placeholders})
   `).bind(event.tenantId,...roles).all<{user_id:string;email:string|null;display_name:string|null;role:string}>();
 
+  const inAppReceipt = await env.DB.prepare("SELECT status FROM workflow_delivery_receipts WHERE event_id=? AND channel='internal_in_app'").bind(event.eventId).first<{status:string}>();
+  if (inAppReceipt?.status !== 'sent') {
   for (const recipient of recipients.results) {
     await env.DB.prepare(`
       INSERT INTO crm_notifications
@@ -167,11 +170,14 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
       event.entityType,event.entityId,event.createdAt
     ).run();
   }
+  await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,completed_at,updated_at) VALUES (?,'internal_in_app','sent',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='sent',attempts=workflow_delivery_receipts.attempts+1,completed_at=excluded.completed_at,updated_at=excluded.updated_at")
+    .bind(event.eventId,event.createdAt,event.createdAt).run();
+  }
 
-  let emailStatus: 'sent' | 'skipped' | 'failed' = 'skipped';
+  let emailStatus: 'sent' | 'skipped' | 'failed' = prior?.email_status==='sent'?'sent':'skipped';
   let emailError = '';
   try {
-    if (env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
+    if (prior?.email_status !== 'sent' && env.RESEND_API_KEY && env.RESEND_FROM_EMAIL) {
       for (const recipient of recipients.results.filter(row => row.email)) {
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -207,10 +213,13 @@ export const dispatchWorkflowStageEvent = async (env: WorkflowSyncEnv, event: Wo
     emailError = error instanceof Error ? error.message : 'Email delivery failed.';
   }
 
-  let notionStatus: 'synced' | 'skipped' | 'failed' = 'skipped';
+  if (emailStatus === 'sent') await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,completed_at,updated_at) VALUES (?,'external_email','sent',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='sent',attempts=workflow_delivery_receipts.attempts+1,completed_at=excluded.completed_at,updated_at=excluded.updated_at").bind(event.eventId,event.createdAt,event.createdAt).run();
+  else if (emailStatus === 'failed') await env.DB.prepare("INSERT INTO workflow_delivery_receipts (event_id,channel,status,attempts,last_error,updated_at) VALUES (?,'external_email','failed',1,?,?) ON CONFLICT(event_id,channel) DO UPDATE SET status='failed',attempts=workflow_delivery_receipts.attempts+1,last_error=excluded.last_error,updated_at=excluded.updated_at").bind(event.eventId,emailError,event.createdAt).run();
+
+  let notionStatus: 'synced' | 'skipped' | 'failed' = prior?.notion_status==='synced'?'synced':'skipped';
   let notionError = '';
   try {
-    notionStatus = await syncProjectStageToNotion(env,event);
+    if (prior?.notion_status !== 'synced') notionStatus = await syncProjectStageToNotion(env,event);
   } catch (error) {
     notionStatus = 'failed';
     notionError = error instanceof Error ? error.message : 'Notion sync failed.';
