@@ -14,7 +14,7 @@ export const canAdvanceDeliveryStage = (stage: string, paidKes: number, required
   !DEPOSIT_GATED_STAGES.has(stage) || isDepositVerified(paidKes, requiredKes);
 
 export const canCompleteDeliveryProject = (jobStatus: string, signoffStatus: string | null | undefined): boolean =>
-  jobStatus === 'Completed' || (jobStatus === 'Handover' && signoffStatus === 'Signed');
+  (jobStatus === 'Handover' || jobStatus === 'Completed') && signoffStatus === 'Signed';
 
 export const warrantyEndDate = (startsAt: string, months: number): string => {
   if (!Number.isInteger(months) || months < 1 || months > 60) throw new Error('Warranty duration must be between 1 and 60 months.');
