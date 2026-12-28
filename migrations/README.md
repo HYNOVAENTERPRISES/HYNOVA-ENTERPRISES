@@ -53,3 +53,12 @@ The worker processes outbound portal task changes first, then imports edits only
 ## 0027 — Project workflow foundation reconciliation
 
 Migration `0027_project_workflow_foundation_reconciliation.sql` makes the legacy `project_workflows` and `project_workflow_events` base schema explicit in the tracked migration chain. Some long-lived HYNOVA databases received these tables before their creation SQL was retained in the repository. The migration uses `CREATE TABLE IF NOT EXISTS` and therefore preserves existing workflow records. Apply it after 0026 in preview and include it in the complete release migration set.
+
+
+## Production scheduled Notion task worker
+
+The production D1 database has migrations 0024–0027 applied. The production Worker configuration is `wrangler.notion-sync.production.jsonc` and targets only `hynova-enterprises-production`.
+
+The production Pages application already has a `NOTION_API_TOKEN` setting, but Cloudflare Pages environment secrets are not automatically shared with a separately deployed Worker. Before deploying the Worker, configure a Worker secret with the same Notion integration token using the Cloudflare Workers dashboard (Worker: `hynova-notion-sync`, Settings → Variables and Secrets → Add secret → `NOTION_API_TOKEN`). Do not place the token in source control, a config file, or chat. After the secret is saved, deploy with `npm run deploy:notion-sync:production`.
+
+The Worker runs every five minutes, processes outbound task changes before importing linked Notion task updates, and uses the production D1 database. Validate the first scheduled run, queue health, Notion task creation/update and inbound status reconciliation before considering item 6 complete.
