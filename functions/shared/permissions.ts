@@ -41,6 +41,7 @@ export const getHynovaPermissions = (role: string | null | undefined): HynovaPer
 
 const sensitiveCostKeys = /cost|margin|markup|profit|contribution|payroll|salary|compensation|supplierprice|unitprice|directcost|upfrontcost|hardware|labour|vat|raw_json|bom/i;
 const sensitiveCustomerKeys = /phone|email|address|nationalid|idnumber|personal|contact/i;
+const sensitivePaymentKeys = /^(payment|deposit|paid|escrow|invoice|amount_kes|balance_due)/i;
 
 export const shapeWorkspaceCollections = (
   role: string,
@@ -71,6 +72,9 @@ export const shapeWorkspaceCollections = (
     output[collection] = selected.map((record) => {
       if (!record || typeof record !== 'object' || Array.isArray(record)) return record;
       const safe = { ...(record as Record<string, unknown>) };
+      if (!allowed.has('payments.view')) {
+        for (const key of Object.keys(safe)) if (sensitivePaymentKeys.test(key)) delete safe[key];
+      }
       if (!allowed.has('costs.view')) {
         for (const key of Object.keys(safe)) if (sensitiveCostKeys.test(key)) delete safe[key];
       }
