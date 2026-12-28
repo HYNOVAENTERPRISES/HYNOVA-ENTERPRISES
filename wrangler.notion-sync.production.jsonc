@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hynova-notion-sync",
+  "main": "functions/workers/notion-sync-cron.ts",
+  "compatibility_date": "2026-12-15",
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hynova-enterprises-production",
+      "database_id": "a31791dd-cdb8-4ad4-9761-61ae53b64792"
+    }
+  ],
+  "vars": {
+    "NOTION_SYNC_BATCH_SIZE": "20"
+  }
+}
