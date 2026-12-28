@@ -15,7 +15,7 @@ interface Env extends NotionTaskSyncEnv {
 
 export const runScheduledSync = async (env: Env): Promise<void> => {
   if (!env.NOTION_API_TOKEN) {
-    console.warn('HYNOVA Notion sync is paused: NOTION_API_TOKEN is not configured in this preview environment.');
+    console.warn('HYNOVA Notion sync is paused: NOTION_API_TOKEN is not configured in this Worker environment.');
     return;
   }
   const configured = Number(env.NOTION_SYNC_BATCH_SIZE || 20);
